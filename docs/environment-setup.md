@@ -34,7 +34,7 @@
 
 
 ```
-cd C:\Users\d.weier\Doubao\chats\2026-12-25\new-chat-2\sonora
+cd D:\dev\Cielora
 $env:Path = 'C:\Users\d.weier\dev\flutter\bin;' + $env:Path
 flutter pub get
 flutter analyze
@@ -126,7 +126,7 @@ flutter doctor
 
 
 ```
-cd C:\Users\d.weier\Doubao\chats\2026-12-25\new-chat-2\sonora
+cd D:\dev\Cielora
 flutter run -d windows
 ```
 
@@ -138,7 +138,7 @@ flutter run -d windows
 flutter build windows --release
 ```
 
-产物：`build\windows\x64\runner\Release\sonora.exe`（同目录的 DLL 与 `data\` 必须一起分发）
+产物：`build\windows\x64\runner\Release\cielora.exe`（同目录的 DLL 与 `data\` 必须一起分发）
 
 > **已知现象**
 >
@@ -170,8 +170,8 @@ flutter build windows --release
 | 工具链 | Visual Studio 生成工具 2026 18.13.2 + CMake 4.3.1-msvc1 |
 | 首次全量构建 | 128.6 秒 |
 | 增量构建 | 17.7 秒 |
-| 产物 | `sonora.exe` 0.29 MB + `app.so` 13 MB + 6 个插件 DLL |
-| 启动 | 进程稳定，内存约 110 MB，窗口标题「Sonora」 |
+| 产物 | `cielora.exe` 0.29 MB + `app.so` 13 MB + 6 个插件 DLL |
+| 启动 | 进程稳定，内存约 110 MB，窗口标题「Cielora」 |
 
 构建耗时说明：`permission_handler_windows` 在 CMake 阶段会用 FetchContent 下载 `nuget.exe`，首次构建会出现
 `Nuget.exe not found, trying to download or use cached version.`，属正常，等待即可（会缓存到 `build\windows\x64\_deps`）。
@@ -311,7 +311,7 @@ iOS 真机自用装法（个人使用，不走 App Store）：
 
 
 ```
-$dst = 'C:\Users\d.weier\Doubao\chats\2026-12-25\new-chat-2\sonora'
+$dst = 'D:\dev\Cielora'
 $target = "$env:LOCALAPPDATA\Pub\Cache\hosted\pub.dev\connectivity_plus-7.3.1"
 $link = "$dst\windows\flutter\ephemeral\.plugin_symlinks\connectivity_plus"
 if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
@@ -367,7 +367,7 @@ $fs = [System.IO.File]::OpenRead($cmake); $b = New-Object byte[] 2; $null = $fs.
 
 | 项    | 判据                                     | 状态                      |
 | ---- | -------------------------------------- | ----------------------- |
-| 工程改名 | 包名 `io.github.xweier.sonora`，应用名 "Sonora" | ✅                       |
+| 工程改名 | 包标识 `io.github.xweier.sonora`（暂未改），应用名 "Cielora" | ✅                       |
 | 依赖解析 | `flutter pub get` 完成                   | ✅                       |
 | 静态分析 | `flutter analyze` 0 error              | ✅                       |
 | 全量编译 | `flutter build web --release` 通过       | ✅                       |

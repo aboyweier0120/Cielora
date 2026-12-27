@@ -1,190 +1,149 @@
-# 音源插件规范 v0.1
+# 音源插件规范
 
-Sonora的软件本体**不包含任何音乐源**。所有搜索、播放地址、歌词都来自用户自行导入的音源插件。
+Cielora（天空之音）的软件本体**不包含任何音乐源**，插件也不随仓库分发。搜索、榜单、歌单、播放地址、歌词全部来自你自行导入的插件。
 
-## 1. 插件是什么
+## 1. 支持的插件类型
 
-一个插件 = 一份 JSON 清单（manifest）。放进应用后，宿主按清单声明的接口取数据。
+| 类型 | 文件 | 状态 | 能力 |
+|---|---|---|---|
+| MusicFree 插件 | `.js` | ✅ 主力 | 搜索、榜单、歌单、歌手、专辑、每日推荐、取播放地址、歌词、封面 |
+| 洛雪（LX）自定义源 | `.js` | ⚠️ 仅保存 | 运行时尚未接入，导入后不参与搜索与播放 |
+
+两类插件都跑在同一套 **QuickJS** 引擎里（全平台单一引擎，不做 JavaScriptCore 双引擎），每个插件一个独立运行时，互不影响。
+
+## 2. 导入方式
+
+设置 →「音乐源」→「添加音源」，三种都支持：
+
+1. **粘贴脚本地址**：填 `.js` 的直链，应用下载后入库
+2. **选择本地文件**：也可以直接把 `.js` 拖进窗口
+3. **粘贴订阅索引**：MusicFree 生态常见的 `index.json`，一次把里面列出的插件全部导入
+
+订阅索引的结构（只列宿主用到的字段）：
 
 ```json
 {
-  "id": "my_source",
-  "name": "我的音源",
-  "version": "1.0.0",
-  "author": "your-name",
-  "description": "示例说明",
-  "type": "declarative",
-  "platforms": ["kw", "wy"],
-  "qualities": ["128k", "320k"],
-  "allowHosts": ["api.example.com"],
-  "config": { "endpoints": { } }
+  "name": "某个订阅源",
+  "baseUrl": "https://example.com/plugins/",
+  "plugins": [
+    { "name": "示例音源", "version": "1.2.0", "file": "wy.js", "url": "https://example.com/plugins/wy.js" }
+  ]
 }
 ```
 
-### 字段说明
+`url` 优先；没有 `url` 时用 `baseUrl` + `file` 拼。每个插件单独下载、单独入库，最后汇总「成功 N 个，失败 M 个」。
 
-| 字段 | 必填 | 说明 |
+下载地址如果是 GitHub raw 或 jsDelivr，直连失败时会自动换镜像重试一次。
+
+## 3. MusicFree 插件接口
+
+宿主按能力逐个探测插件导出的函数，插件只实现自己支持的那几个即可。**最小可播放集合是三个**：`search` / `getMediaSource` / `getLyric`。
+
+| 宿主能力 | 调用的插件函数 | 说明 |
 |---|---|---|
-| `id` | ✅ | 2–32 位小写字母/数字/`_`/`-`，全局唯一 |
-| `name` | ✅ | 显示名称 |
-| `type` | ✅ | `declarative`（声明式）或 `lx_script`（洛雪脚本，v0.3 起支持） |
-| `platforms` | ✅ | 支持的平台，见下表 |
-| `qualities` | ✅ | 支持的音质，见下表 |
-| `allowHosts` | ⭕ | 域名白名单。填了之后，超出白名单的请求会被直接拒绝 |
-| `config` | ✅ | 插件配置。声明式插件放 `endpoints`，脚本插件放 `script` |
+| 搜索 | `search(query, page, type)` | `type` 为 `music` / `album` / `artist` / `sheet` |
+| 取播放地址 | `getMediaSource(mediaItem, quality)` | 返回 URL 字符串，或 `{url, headers}` |
+| 歌词 | `getLyric(mediaItem)` | 返回 LRC 文本或 `{rawLrc, translation}` |
+| 榜单 | `getTopLists()` / `getTopListDetail(item, page)` | 排行榜页 |
+| 推荐歌单 | `getRecommendSheetTags()` / `getRecommendSheetsByTag(tag, page)` | 每日推荐与歌单广场 |
+| 歌单详情 | `getMusicSheetInfo(item)` / `getPlaylistInfo(item, page)` | 歌单里的曲目 |
+| 歌手作品 | `getArtistWorks(artistItem, page, type)` | 歌手页 |
+| 专辑信息 | `getAlbumInfo(albumItem)` | 专辑页 |
 
-### 平台与音质取值（必须与洛雪一致）
+插件声明的平台、音质会在导入后被宿主读取，用于搜索时的平台分组和取链时的降档。
+
+## 4. 平台键与音质键
 
 | 平台 | 含义 | | 音质 | 含义 |
 |---|---|---|---|---|
 | `kw` | 酷我 | | `128k` | 标准 |
 | `kg` | 酷狗 | | `320k` | 高品 |
-| `tx` | QQ音乐 | | `flac` | 无损 |
+| `tx` | QQ 音乐 | | `flac` | 无损 |
 | `wy` | 网易云 | | `flac24bit` | Hi-Res |
-| `sd` | 汽水音乐（Sonora 扩展） | | | |
 | `mg` | 咪咕 | | | |
+| `sd` | 汽水音乐 | | | |
 | `local` | 本地 | | | |
 
-> 取值对齐的意义：社区里现成的洛雪 `.js` 音源脚本，不需要改一行代码就能被Sonora加载。
->
-> `sd` 是 Sonora 的扩展键，洛雪协议里没有。社区脚本解析不到会直接忽略这个平台，
-> 不影响既有插件；自研汽水插件可以用它声明。默认优先级（见
-> `PlatformKey.priorityOrder`）是 `wy → tx → sd → kg → kw → mg → local`，即主推
-> 网易云、QQ 音乐，汽水次之，聚合搜索结果按此顺序展示。
+平台键沿用洛雪命名，社区的现成脚本不用改一行就能被识别。默认展示优先级见 `PlatformKey.priorityOrder`：`wy → tx → sd → kg → kw → mg → local`。
 
-## 2. 声明式插件：endpoints
+## 5. 沙箱提供的能力
 
-### 2.1 search（搜索）
+插件里可以直接用下面这些全局对象，不需要自带 polyfill：
 
-```json
-{
-  "search": {
-    "url": "https://api.example.com/search?kw={keyword}&page={page}&limit={limit}&platform={platform}",
-    "method": "GET",
-    "headers": { "Referer": "https://example.com" },
-    "list": "data.list",
-    "map": {
-      "id": "rid",
-      "title": "name",
-      "artist": "singer",
-      "album": "album",
-      "cover": "pic",
-      "duration": "interval"
-    },
-    "hasMore": true
-  }
-}
-```
-
-- `list`：从响应里取数组的路径
-- `map`：字段映射。值可以是单个路径，也可以是**候选路径数组**，按顺序取第一个非空值
-
-### 2.2 resolve（取播放地址）
-
-```json
-{
-  "resolve": {
-    "url": "https://api.example.com/url?id={songId}&quality={quality}&platform={platform}",
-    "urlPath": "data.url",
-    "headersPath": "data.headers"
-  }
-}
-```
-
-按音质分别配置（缺档位时自动往下降）：
-
-```json
-{
-  "resolve": {
-    "url": "https://api.example.com/url",
-    "query": { "id": "{songId}", "level": "{quality}" },
-    "qualities": {
-      "128k": "https://api.example.com/url?id={songId}&level=standard",
-      "320k": "https://api.example.com/url?id={songId}&level=high",
-      "flac": "https://api.example.com/url?id={songId}&level=lossless"
-    },
-    "urlPath": ["data.url", "data.playUrl", "url"]
-  }
-}
-```
-
-### 2.3 lyric（歌词）
-
-```json
-{
-  "lyric": {
-    "url": "https://api.example.com/lyric?id={songId}",
-    "lrcPath": "data.lyric",
-    "krcPath": "data.krc",
-    "translationPath": "data.tlyric",
-    "romaPath": "data.roma"
-  }
-}
-```
-
-### 2.4 playlist（歌单，可选）
-
-```json
-{
-  "playlist": {
-    "url": "https://api.example.com/playlist?id={playlistId}&page={page}",
-    "list": "data.songs",
-    "namePath": "data.name",
-    "coverPath": "data.cover",
-    "descPath": "data.desc",
-    "map": { "id": "id", "title": "name", "artist": "singer" }
-  }
-}
-```
-
-## 3. 模板占位符
-
-`url` / `query` / `body` / `headers` 里都可以用 `{name}` 占位：
-
-| 占位符 | 可用位置 | 含义 |
-|---|---|---|
-| `{platform}` | 全部 | 平台标识 `kw`/`kg`/`tx`/`wy`/`mg` |
-| `{keyword}` | search | 搜索关键词（URL 中自动百分号编码） |
-| `{page}` / `{limit}` | search、playlist | 分页 |
-| `{songId}` | resolve、lyric | 平台内歌曲 id |
-| `{quality}` | resolve | 音质标识 |
-| `{playlistId}` | playlist | 歌单 id |
-
-URL 模板中的占位值会做百分号编码；JSON body 中的占位值保持原文。未知占位符原样保留，方便发现清单写错。
-
-## 4. 取值路径语法
-
-支持三种写法：
-
-| 写法 | 说明 |
+| 能力 | 说明 |
 |---|---|
-| `data.list` | 逐层取字段 |
-| `data.songs[0].url` | 取数组第 0 项 |
-| `singers[].name` | 数组逐项取字段，结果为列表（拼歌手名常用） |
+| `fetch` / `axios` | `axios` 是内置 shim，`get` / `post` / `request` 可用；请求统一由 Dart 侧代发 |
+| `setTimeout` / `clearTimeout` | 用于插件内部的异步等待 |
+| `TextEncoder` / `atob` / `btoa` | 编码转换 |
+| `Buffer` | 最小实现，`Uint8Array` + base64 |
+| `require` | 最小 CommonJS 环境，内置 `axios`、`qs` 两个常用依赖 |
+| `crypto` | md5 / sha1 / sha224 / sha256 / sha384 / sha512、AES（含 CBC）、RSA |
+| `console.log` 等 | 转发到应用日志，`设置 → 日志` 里能看到，前缀带插件名 |
+| 私有存储 | 每个插件一份独立 JSON，按 key 读写，用于缓存 token / cookie |
 
-转文本时会自动处理：`[{name:"A"},{name:"B"}]` → `A / B`。
+## 6. 安全与限制
 
-## 5. 时长的解析约定
+- 请求只允许 `http` / `https`，其他协议直接拒绝
+- 单次请求默认 15s 超时，可在插件请求参数里调整
+- 单次响应体上限 **4 MB**，超出直接中断
+- 单源搜索整体 15s 超时，超时只影响该插件，不阻塞其它插件
+- 宿主会带上自己的 UA（`Cielora/<版本>`）；插件也可以覆盖
+- 每个插件一个独立 QuickJS 运行时，插件崩溃或死循环只影响自己
 
-`duration` 取值支持：秒数、毫秒数（≥100000 视为毫秒）、`mm:ss` 字符串。
+## 7. 取链与兜底策略
 
-## 6. 安全约束
+导入多个插件后由 `SourceManager` 统一调度，一首歌的取链顺序是：
 
-- 声明了 `allowHosts` 时，请求域名必须在白名单内（支持 `example.com` 及其子域）
-- 单请求默认 15s 超时，可在 endpoint 里用 `timeoutMs` 调整
-- 单源搜索整体 15s 超时，超时只影响该源，不阻塞其它源
+1. **直链缓存**：4 分钟内同一首歌复用上次的地址
+2. **原源取链**：按音质从高到低降档重试（`flac24bit → flac → 320k → 128k`）
+3. **同平台换源**：装了两个都支持网易云的插件时，第一个失败自动换第二个
+4. **跨平台兜底**：拿「歌名 + 歌手」指纹去**其它平台**的源里搜同一首歌再取链
 
-## 7. 洛雪脚本兼容（规划中，v0.3）
+第 4 步是关键：插件覆盖的平台往往互斥（汽水插件只管汽水、酷我插件只管酷我），只换源不换平台的话，某个平台一挂就彻底播不了。
 
-`type: "lx_script"` 的插件将被放进 QuickJS 沙箱执行，宿主提供以下垫片：
+结果按「歌名 + 歌手」指纹去重（忽略大小写、括号补充说明、标点与空白），聚合搜索结果里同一首歌只占一条。
 
-| 垫片 | 说明 |
+## 8. 失败类型与提示
+
+宿主把插件异常归类成下面几种，界面按这个给提示：
+
+| 类型 | 含义 |
 |---|---|
-| `lx.on(event, handler)` / `lx.send(event, data)` | 事件总线，与 `request` / `inited` 事件对接 |
-| `lx.request(url, options, callback)` | 由 Dart 侧代发请求 |
-| `fetch` / `XMLHttpRequest` | 同源 polyfill |
-| `Buffer` | `Uint8Array` + base64 补丁 |
-| `crypto` | md5 / sha1 / sha256 / AES / RSA |
-| `zlib` | 解压支持 |
+| `notReady` | 插件没加载起来 / 缺脚本内容 |
+| `unsupportedPlatform` | 插件不支持这个平台 |
+| `unsupportedQuality` | 插件没有这个音质 |
+| `noCopyright` | 上游无版权、已下架，或插件没返回地址 |
+| `notFound` | 没搜到 |
+| `network` / `timeout` | 网络失败 / 超时 |
+| `scriptError` | 插件脚本自身抛错 |
+| `expired` | 直链过期 |
 
-沙箱限制：初始化 6s 超时、解析 15s 超时、脚本体积上限、内存上限、域名白名单、禁止访问内网地址。
+**关于 HTTP 429**：不少插件取链时会请求作者自建的中转服务（常见于解析 VIP 直链）。这类服务额度用尽或被限流时返回 429，插件只会抛一句「后端返回异常」。宿主识别到这种情况会直接提示「这个音源自己的取链服务超额了（HTTP 429），换一个音源或稍后再试」——这是插件服务端的问题，换插件或等作者恢复即可。
+
+## 9. 已知限制
+
+- 洛雪 `.js` 运行时未接入，导入后只保存、不工作
+- 每日推荐、排行榜、歌单的曲目能不能播，取决于是否装了能取链的插件
+- 插件自建中转一旦挂掉，该插件的取链能力就随之失效，只能等作者恢复或换插件
+
+## 10. 自测插件是否可用
+
+仓库里带两个真实插件探针，装上 DLL 后可以直接跑，不用开界面：
+
+```powershell
+# 单个/批量插件：初始化、搜索、取链、歌词
+$env:LIBQUICKJSC_TEST_PATH='build\windows\x64\runner\Release\quickjs_c_bridge_plugin.dll'
+$env:SONORA_PROBE_DIR='D:\path\to\plugins'      # 放 .js 的目录
+$env:SONORA_PROBE_QUERY='晴天'
+flutter test test/real_plugin_batch_probe_test.dart
+
+# 跨平台兜底：验证某平台的曲子能否被其它平台的源接上
+$env:SONORA_PROBE_FROM='wy'
+$env:SONORA_PROBE_TITLE='独家记忆'
+$env:SONORA_PROBE_ARTIST='陈小春'
+flutter test test/real_cross_platform_probe_test.dart
+```
+
+打开 `$env:SONORA_DEBUG_HTTP='1'` 还能看到插件发出的每一条 HTTP 请求、状态码与响应片段，定位「搜索正常但取不到链」这类问题最快。
+
+> 这些测试用的环境变量前缀是 `SONORA_`，属于改名前的历史命名，代码里还没改，照抄即可。

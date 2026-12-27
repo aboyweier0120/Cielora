@@ -32,7 +32,7 @@ if (!kIsWeb && Platform.isLinux) {
 ```
 
 `AudioService.init(builder: MusicAudioHandler.new, ...)` 负责把 handler 注册进系统媒体框架，
-通知渠道名已是「Sonora 播放控制」。
+通知渠道名已是「Cielora 播放控制」。
 
 ## 3. 关键实现点（改代码前必须知道）
 
@@ -61,7 +61,7 @@ if (!kIsWeb && Platform.isLinux) {
 |---|---|---|
 | 引擎注册 | 四端各自走原生代理，Linux 走 libmpv | ✅ 代码核对通过 |
 | 后台播放配置 | Android 前台服务权限齐全、iOS `UIBackgroundModes: audio` | ✅ 配置齐全 |
-| 通知渠道 | 渠道名"Sonora 播放控制" | ✅ |
+| 通知渠道 | 渠道名"Cielora 播放控制" | ✅ |
 | 真机播放 | 能播本地文件、切后台不断、锁屏可控 | ⏳ 待 Windows/Android 构建后在真机验证 |
 
 ## 6. 与计划的差异说明
