@@ -1,0 +1,13 @@
+# 图片类资源统一走普通 Git，不进 Git LFS。
+#
+# 原因：项目由 UGit 生成的 .gitattributes 曾把 *.png / *.ico / *.jar / *.metadata
+# 全挂到 LFS，但本地 .git/lfs 对象在迁移中丢失，导致 LFS 对象永远补不回来，
+# 且没装 git-lfs 的 clone 只会拿到 130 字节的指针文本，图标与工程文件直接损坏。
+# 这些文件都只有几十到几百 KB，直接入库更稳，clone 后开箱即可编译。
+* text=auto
+
+*.png -filter -diff -merge binary
+*.ico -filter -diff -merge binary
+*.jar -filter -diff -merge binary
+*.pbxproj -filter -diff -merge text eol=lf
+.metadata -filter -diff -merge text eol=lf
