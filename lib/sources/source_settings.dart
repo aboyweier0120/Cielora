@@ -36,7 +36,8 @@ class SourceRouting {
   }
 
   /// 平台 key → 插件 id。
-  Map<String, String> get values => Map<String, String>.unmodifiable(_preferred);
+  Map<String, String> get values =>
+      Map<String, String>.unmodifiable(_preferred);
 
   String? preferredFor(String platformKey) => _preferred[platformKey];
 
@@ -65,6 +66,30 @@ class SourceRouting {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key, jsonEncode(_preferred));
+  }
+}
+
+/// 「内容浏览上次看的是哪家插件」。
+///
+/// 榜单页与每日推荐页各自记一份：这两页关注的内容不一样（听书插件也有
+/// 榜单，但每日推荐应该是音乐的），记错会让用户每次进来都要重新切一次。
+class SourceBrowseMemory {
+  SourceBrowseMemory._(this._prefs);
+
+  static const String _key = 'sources.browse.lastSource.v1';
+
+  final SharedPreferences _prefs;
+
+  static Future<SourceBrowseMemory> open() async {
+    return SourceBrowseMemory._(await SharedPreferences.getInstance());
+  }
+
+  static String _slot(int tab) => tab == 1 ? 'recommend' : 'topList';
+
+  String? lastSourceId(int tab) => _prefs.getString('$_key.${_slot(tab)}');
+
+  Future<void> remember(int tab, String sourceId) async {
+    await _prefs.setString('$_key.${_slot(tab)}', sourceId);
   }
 }
 

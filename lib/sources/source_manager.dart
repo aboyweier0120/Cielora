@@ -535,6 +535,34 @@ class SourceManager {
   List<MusicSource> get topListSources =>
       _sources.values.where((s) => s.isReady && s.supportsTopLists).toList();
 
+  /// 能提供「集合类内容」的插件（榜单或推荐任一能力即可）。
+  ///
+  /// 浏览器按插件分组展示，所以这里不做跨插件聚合——每个插件的榜单名
+  /// 高度重叠（热歌榜/新歌榜），混在一起用户根本分不清是哪家的。
+  List<MusicSource> get catalogSources => _sources.values
+      .where(
+        (s) => s.isReady && (s.supportsTopLists || s.supportsRecommendSheets),
+      )
+      .toList(growable: false);
+
+  /// 单个插件的榜单分组（不聚合，保留插件自己的分组标题）。
+  Future<List<SourceCollectionGroup>> topListsOfSource(
+    MusicSource source,
+  ) async {
+    if (!source.isReady || !source.supportsTopLists) {
+      return const <SourceCollectionGroup>[];
+    }
+    return source.topLists().timeout(_sourceTimeout);
+  }
+
+  /// 单个插件的推荐分类分组（含 pinned 每日推荐）。
+  Future<List<SourceCollectionGroup>> tagsOfSource(MusicSource source) async {
+    if (!source.isReady || !source.supportsRecommendSheets) {
+      return const <SourceCollectionGroup>[];
+    }
+    return source.recommendSheetTags().timeout(_sourceTimeout);
+  }
+
   /// 聚合所有插件的榜单，条目上带 sourceId，取详情时按它派发。
   Future<List<SourceCollectionGroup>> topLists() async {
     final groups = <SourceCollectionGroup>[];

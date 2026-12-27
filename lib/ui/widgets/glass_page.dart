@@ -1,5 +1,7 @@
 import 'dart:ui' show FontFeature;
 
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerSignalEvent, PointerScrollEvent;
 import 'package:flutter/material.dart';
 
 import '../adaptive_layout.dart';
@@ -39,7 +41,9 @@ class GlassPageScaffold extends StatelessWidget {
           ...slivers,
           // 给迷你播放条留出呼吸位，避免最后一行被压住。
           SliverToBoxAdapter(
-            child: SizedBox(height: embedded ? 32 : AppLayout.detailBottomPadding),
+            child: SizedBox(
+              height: embedded ? 32 : AppLayout.detailBottomPadding,
+            ),
           ),
         ],
       ),
@@ -629,7 +633,7 @@ class GlassEmptyState extends StatelessWidget {
 }
 
 /// 顶部横向胶囊条：榜单、筛选、快捷跳转共用。
-class GlassChipBar extends StatelessWidget {
+class GlassChipBar extends StatefulWidget {
   const GlassChipBar({
     super.key,
     required this.labels,
@@ -646,62 +650,97 @@ class GlassChipBar extends StatelessWidget {
   final IconData? leadingIcon;
 
   @override
+  State<GlassChipBar> createState() => _GlassChipBarState();
+}
+
+class _GlassChipBarState extends State<GlassChipBar> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 横向条在桌面端默认不吃滚轮（滚轮只喂纵向列表），这里手动把纵向滚轮
+  /// 转成横向滚动，否则条目一多右侧就被裁掉、鼠标也没有可用的翻页手段。
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_controller.hasClients) return;
+    final delta = event.scrollDelta.dy != 0
+        ? event.scrollDelta.dy
+        : event.scrollDelta.dx;
+    if (delta == 0) return;
+    final position = _controller.position;
+    final target = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == position.pixels) return;
+    _controller.jumpTo(target);
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: padding,
-        itemCount: labels.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final selected = index == selectedIndex;
-          return Center(
-            child: Material(
-              color: selected
-                  ? scheme.onSurface
-                  : scheme.onSurface.withValues(alpha: .05),
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: InkWell(
+    return Listener(
+      onPointerSignal: _onPointerSignal,
+      child: SizedBox(
+        height: 44,
+        child: ListView.separated(
+          controller: _controller,
+          scrollDirection: Axis.horizontal,
+          padding: widget.padding,
+          itemCount: widget.labels.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final selected = index == widget.selectedIndex;
+            return Center(
+              child: Material(
+                color: selected
+                    ? scheme.onSurface
+                    : scheme.onSurface.withValues(alpha: .05),
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                onTap: () => onSelected(index),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 32),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (selected && leadingIcon != null) ...[
-                        Icon(
-                          leadingIcon,
-                          size: 13,
-                          color: scheme.surface.withValues(alpha: .9),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  onTap: () => widget.onSelected(index),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (selected && widget.leadingIcon != null) ...[
+                          Icon(
+                            widget.leadingIcon,
+                            size: 13,
+                            color: scheme.surface.withValues(alpha: .9),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          widget.labels[index],
+                          maxLines: 1,
+                          style: textTheme.labelMedium?.copyWith(
+                            color: selected ? scheme.surface : scheme.onSurface,
+                            fontWeight: selected
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                          ),
                         ),
-                        const SizedBox(width: 6),
                       ],
-                      Text(
-                        labels[index],
-                        maxLines: 1,
-                        style: textTheme.labelMedium?.copyWith(
-                          color: selected ? scheme.surface : scheme.onSurface,
-                          fontWeight: selected
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

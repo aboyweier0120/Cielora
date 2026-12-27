@@ -175,6 +175,26 @@ class SourceRuntime {
 
   // ------------------------------------------------------------ 集合类浏览
 
+  /// 可浏览集合内容的插件列表（按插件优先级排好）。
+  static Future<List<MusicSource>> catalogSources() async {
+    final manager = await ensure();
+    return manager.catalogSources;
+  }
+
+  /// 单个插件的榜单分组。
+  static Future<List<SourceCollectionGroup>> topListsOf(
+    MusicSource source,
+  ) async {
+    final manager = await ensure();
+    return manager.topListsOfSource(source);
+  }
+
+  /// 单个插件的推荐分类分组。
+  static Future<List<SourceCollectionGroup>> tagsOf(MusicSource source) async {
+    final manager = await ensure();
+    return manager.tagsOfSource(source);
+  }
+
   /// 聚合榜单（供榜单/发现页使用）。
   static Future<List<SourceCollectionGroup>> topLists() async {
     final manager = await ensure();
@@ -204,6 +224,17 @@ class SourceRuntime {
     final detail = await manager.collectionDetail(collection, page: page);
     if (detail == null) return const <Song>[];
     return songsFrom(detail.tracks);
+  }
+
+  /// 把音源侧异常翻译成一句能直接给用户看的话。
+  static String describeError(Object error) {
+    if (error is SourceFailure) {
+      final detail = error.message.trim();
+      return detail.isEmpty
+          ? error.userMessage
+          : '${error.userMessage}：$detail';
+    }
+    return '$error';
   }
 
   /// 集合详情原样返回（需要标题/封面等元信息时用）。
