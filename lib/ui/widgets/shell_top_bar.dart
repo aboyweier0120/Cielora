@@ -142,46 +142,67 @@ class _ShellTopBarState extends State<ShellTopBar> {
     final contentWidth = SkeletonScope.widthOf(context);
 
     // 搜索框不占满：按内容区宽度取比例，再夹到上下限（docs §2.1）。
-    final searchWidth = (contentWidth *
-            (widget.searchMode
-                ? LayoutSkeleton.searchWidthRatioSearching
-                : LayoutSkeleton.searchWidthRatio))
-        .clamp(
-          widget.searchMode
-              ? LayoutSkeleton.searchWidthMinSearching
-              : LayoutSkeleton.searchWidthMin,
-          widget.searchMode
-              ? LayoutSkeleton.searchWidthMaxSearching
-              : LayoutSkeleton.searchWidthMax,
-        );
+    final searchWidth =
+        (contentWidth *
+                (widget.searchMode
+                    ? LayoutSkeleton.searchWidthRatioSearching
+                    : LayoutSkeleton.searchWidthRatio))
+            .clamp(
+              widget.searchMode
+                  ? LayoutSkeleton.searchWidthMinSearching
+                  : LayoutSkeleton.searchWidthMin,
+              widget.searchMode
+                  ? LayoutSkeleton.searchWidthMaxSearching
+                  : LayoutSkeleton.searchWidthMax,
+            );
 
     return SizedBox(
       height: LayoutSkeleton.topBarHeight,
-      child: Row(
+      child: Stack(
         children: [
-          // ------------------------------------------------ 问候行 + 音源徽标
-          Expanded(
-            child: _greetingBlock(
-              context,
-              compact: contentWidth < LayoutSkeleton.greetingCompactBreakpoint,
+          // 背景层：整条顶栏都是窗口拖动区。无边框之后系统标题栏没有了，
+          // 用户在本机测试时反馈"只有问候行能拖"，所以把顶栏的空白处
+          // （两段之间的留白、功能区两侧）一起接上手势。
+          // 用底层而不是包一层：搜索框、图标按钮、窗口三按钮命中自己，
+          // 空白处才落到这一层，点击不会被抢走。
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (_) => WindowBridge.startDrag(),
+              // 无边框窗口丢掉了系统「双击标题栏最大化」，这里补回来。
+              onDoubleTap: () => WindowBridge.toggleMaximize(),
             ),
           ),
-          // ------------------------------------------------------ 功能区
-          _searchField(context, searchWidth),
-          const SizedBox(width: LayoutSkeleton.spaceXs),
-          _TopIconButton(
-            tooltip: isDark ? '切换到白天' : '切换到夜间',
-            icon: isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-            onTap: widget.onToggleBrightness,
+          Row(
+            children: [
+              // -------------------------------------------- 问候行 + 音源徽标
+              Expanded(
+                child: _greetingBlock(
+                  context,
+                  compact:
+                      contentWidth < LayoutSkeleton.greetingCompactBreakpoint,
+                ),
+              ),
+              // -------------------------------------------------- 功能区
+              _searchField(context, searchWidth),
+              const SizedBox(width: LayoutSkeleton.spaceXs),
+              _TopIconButton(
+                tooltip: isDark ? '切换到白天' : '切换到夜间',
+                icon: isDark
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+                onTap: widget.onToggleBrightness,
+              ),
+              _TopIconButton(
+                tooltip: '设置',
+                icon: Icons.settings_outlined,
+                onTap: widget.onOpenSettings,
+              ),
+              const SizedBox(width: LayoutSkeleton.spaceXs),
+              // 贴着窗口右上角，和顶栏等高。
+              const WindowControls(),
+            ],
           ),
-          _TopIconButton(
-            tooltip: '设置',
-            icon: Icons.settings_outlined,
-            onTap: widget.onOpenSettings,
-          ),
-          const SizedBox(width: LayoutSkeleton.spaceXs),
-          // 贴着窗口右上角，和顶栏等高。
-          const WindowControls(),
         ],
       ),
     );
@@ -195,7 +216,8 @@ class _ShellTopBarState extends State<ShellTopBar> {
     return Row(
       children: [
         Flexible(
-          flex: 999,          child: GestureDetector(
+          flex: 999,
+          child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onPanStart: (_) => WindowBridge.startDrag(),
             // 无边框窗口丢掉了系统「双击标题栏最大化」，这里补回来。
@@ -359,9 +381,7 @@ class _SearchConfirmButtonState extends State<_SearchConfirmButton> {
       message: '搜索（Enter）',
       waitDuration: const Duration(milliseconds: 400),
       child: MouseRegion(
-        cursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.text,
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.text,
         onEnter: (_) {
           if (enabled) setState(() => _hover = true);
         },
@@ -438,11 +458,7 @@ class _TopIconButtonState extends State<_TopIconButton> {
                   : Colors.transparent,
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              widget.icon,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            child: Icon(widget.icon, size: 18, color: scheme.onSurfaceVariant),
           ),
         ),
       ),
@@ -492,11 +508,7 @@ class _InlineIconButtonState extends State<_InlineIconButton> {
                   : Colors.transparent,
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              widget.icon,
-              size: 17,
-              color: scheme.onSurfaceVariant,
-            ),
+            child: Icon(widget.icon, size: 17, color: scheme.onSurfaceVariant),
           ),
         ),
       ),
