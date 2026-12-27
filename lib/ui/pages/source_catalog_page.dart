@@ -1,24 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
+import '../../sources/catalog_aggregator.dart';
 import '../../sources/music_source.dart';
 import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
-import '../../sources/source_settings.dart';
 import '../design_tokens.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
 import 'collection_detail_page.dart';
 
-/// 插件内容浏览页：把当前音源插件提供的「榜单」和「推荐歌单」摆出来。
+/// 插件内容浏览页：把用户导入的插件提供的「榜单」和「推荐歌单」摆出来。
 ///
 /// 这一页完全是空壳逻辑——不内置任何榜单地址，标题、封面、曲目全部来自
-/// 用户自己导入的插件；插件不支持某块能力时，对应的入口就不会出现。
+/// 插件；插件不支持某块能力时，对应的入口不会出现。
 ///
-/// 二级维度是「插件」而不是把所有插件的榜单平铺：酷我/QQ/网易/汽水都有
-/// 「热歌榜」，混在一个胶囊条里用户根本分不清是哪家的。
+/// 版面口径（用户 2026-12-27 拍板，方案 A）：按内容维度聚合，而不是按插件
+/// 分组。酷我/网易/酷狗都有「热歌榜」，这里只出现一行、标出「3 源」，
+/// 进到曲目页可以在顶栏原地换源。名字对不上的榜单不硬合，带来源后缀
+/// 单独占一行，避免把「酷我华语榜」和「网易华语榜」当成同一张榜。
 class SourceCatalogPage extends StatefulWidget {
   const SourceCatalogPage({
     super.key,
@@ -44,23 +48,43 @@ class SourceCatalogPage extends StatefulWidget {
   State<SourceCatalogPage> createState() => _SourceCatalogPageState();
 }
 
+/// 一个插件一次拿到的榜单与推荐分类。
+class _SourceCatalog {
+  const _SourceCatalog({
+    required this.source,
+    required this.tops,
+    required this.tags,
+  });
+
+  final MusicSource source;
+  final List<SourceCollection> tops;
+  final List<SourceCollection> tags;
+}
+
 class _SourceCatalogPageState extends State<SourceCatalogPage> {
+  /// 单个插件的一次调用最多等这么久：某家插件卡住时不能拖着整页转圈。
+  static const Duration _sourceTimeout = Duration(seconds: 8);
+
   /// 0 = 榜单，1 = 推荐歌单
   int _tab = 0;
   bool _loading = true;
   String? _error;
 
-  SourceBrowseMemory? _memory;
   List<MusicSource> _sources = const <MusicSource>[];
-  MusicSource? _source;
+  List<CatalogBucket> _rankBuckets = const <CatalogBucket>[];
+  List<CatalogBucket> _tagBuckets = const <CatalogBucket>[];
 
-  List<SourceCollection> _topItems = const <SourceCollection>[];
-  SourceCollection? _selectedTop;
+  int _rankIndex = 0;
 
-  List<SourceCollection> _tags = const <SourceCollection>[];
-  SourceCollection? _selectedTag;
+  /// 当前榜单选的是哪一家出的那份（换源用）。
+  int _rankSourceIndex = 0;
+
+  int _tagIndex = 0;
+  List<CatalogItem> _sheets = const <CatalogItem>[];
+  bool _sheetsLoading = false;
+  String? _sheetsError;
   bool _dailyAvailable = false;
-  List<SourceCollection> _sheets = const <SourceCollection>[];
+
   SourceCollection? _selectedSheet;
 
   List<Song> _songs = const <Song>[];
@@ -70,23 +94,43 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   bool _hasMore = false;
   bool _moreLoading = false;
 
-  /// 每次切换内容源都自增，用于丢弃过期回调（切音源时旧请求还在飞）。
+  /// 每次切换内容都自增，用于丢弃过期回调（切榜单时旧请求还在飞）。
   int _loadSeq = 0;
 
   @override
   void initState() {
     super.initState();
     _tab = widget.initialTab == 1 ? 1 : 0;
-    _bootstrap();
+    _loadCatalog();
   }
 
-  Future<void> _bootstrap() async {
+  CatalogBucket? get _rankBucket =>
+      _rankIndex >= 0 && _rankIndex < _rankBuckets.length
+      ? _rankBuckets[_rankIndex]
+      : null;
+
+  CatalogBucket? get _tagBucket =>
+      _tagIndex >= 0 && _tagIndex < _tagBuckets.length
+      ? _tagBuckets[_tagIndex]
+      : null;
+
+  SourceCollection? get _rankCollection {
+    final bucket = _rankBucket;
+    if (bucket == null || bucket.items.isEmpty) return null;
+    final index = _rankSourceIndex.clamp(0, bucket.items.length - 1);
+    return bucket.items[index].collection;
+  }
+
+  Future<T> _guard<T>(Future<T> future) => future.timeout(_sourceTimeout);
+
+  /// 首屏：并发问每一家插件（同一插件内部仍是串行），失败的插件直接跳过。
+  Future<void> _loadCatalog({bool force = false}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
+    if (force) CatalogCache.clear();
     try {
-      _memory ??= await SourceBrowseMemory.open();
       final sources = await SourceRuntime.catalogSources();
       if (!mounted) return;
       if (sources.isEmpty) {
@@ -97,122 +141,109 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
         });
         return;
       }
-      _sources = sources;
-      final preferredId = _memory?.lastSourceId(_tab);
-      _source = sources.firstWhere(
-        (s) => s.id == preferredId,
-        orElse: () => _defaultSource(sources),
+      final results = await Future.wait(
+        sources.map((source) => _fetchSource(source, force: force)),
       );
-      await _loadSourceContent();
+      if (!mounted) return;
+      final usable = results.whereType<_SourceCatalog>().toList(
+        growable: false,
+      );
+      _sources = sources;
+      _rankBuckets = groupTopLists(<(MusicSource, List<SourceCollection>)>[
+        for (final item in usable) (item.source, item.tops),
+      ]);
+      // 推荐分类按「先音乐后有声」排：听书/电台插件也有每日推荐，
+      // 但内容是儿童故事和评书，占满整屏会让用户以为推错了。
+      final tagOrder = <_SourceCatalog>[...usable]
+        ..sort((a, b) => _musicRank(a.source).compareTo(_musicRank(b.source)));
+      _tagBuckets = groupTags(<(MusicSource, List<SourceCollection>)>[
+        for (final item in tagOrder) (item.source, item.tags),
+      ]);
+      _dailyAvailable = _tagBuckets.any(
+        (bucket) => bucket.title.contains('每日'),
+      );
+
+      if (_rankBuckets.isEmpty && _tagBuckets.isEmpty) {
+        setState(() {
+          _loading = false;
+          _error = '你导入的插件都没有提供榜单或推荐歌单。\n可以在「设置 → 音源」里再导入一个，或者直接用搜索找歌。';
+        });
+        return;
+      }
+
+      setState(() {
+        _loading = false;
+        _error = null;
+        _rankIndex = _rankBuckets.isEmpty ? 0 : _pickRank();
+        _rankSourceIndex = 0;
+        _tagIndex = _tagBuckets.isEmpty ? 0 : _pickTag();
+        _sheets = const <CatalogItem>[];
+      });
+
+      if (_tab == 0) {
+        final collection = _rankCollection;
+        if (collection != null) await _loadSongs(collection);
+      } else {
+        await _loadSheets();
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '$error';
+        _error = SourceRuntime.describeError(error);
       });
     }
   }
 
-  /// 默认音源：榜单页取第一个能出榜单的插件；
-  /// 每日推荐页避开听书/有声这类非音乐插件——这类插件也有「每日推荐」，
-  /// 但内容是相声和儿童故事，放在音乐播放器的每日推荐里明显不对。
-  MusicSource _defaultSource(List<MusicSource> sources) {
-    if (_tab == 0) {
-      for (final source in sources) {
-        if (source.supportsTopLists) return source;
-      }
-      return sources.first;
-    }
-    for (final source in sources) {
-      if (!source.supportsRecommendSheets) continue;
-      if (_looksLikeAudiobookOrRadio(source.name)) continue;
-      return source;
-    }
-    for (final source in sources) {
-      if (source.supportsRecommendSheets) return source;
-    }
-    return sources.first;
-  }
-
-  static bool _looksLikeAudiobookOrRadio(String name) {
+  /// 推荐内容里音乐插件优先，听书/有声/电台类排到最后。
+  static int _musicRank(MusicSource source) {
     const hints = <String>['听书', '有声', '评书', '相声', '小说', '电台'];
-    return hints.any(name.contains);
+    return hints.any(source.name.contains) ? 1 : 0;
   }
 
-  /// 拉当前音源的榜单分组与推荐分类，然后按分页自动选中首个条目。
-  Future<void> _loadSourceContent() async {
-    final source = _source;
-    if (source == null) return;
-    final seq = ++_loadSeq;
-    setState(() {
-      _loading = true;
-      _error = null;
-      _topItems = const <SourceCollection>[];
-      _tags = const <SourceCollection>[];
-      _sheets = const <SourceCollection>[];
-      _songs = const <Song>[];
-      _selectedTop = null;
-      _selectedTag = null;
-      _selectedSheet = null;
-      _dailyAvailable = false;
-      _hasMore = false;
-      _page = 1;
-    });
-
-    List<SourceCollectionGroup> topGroups = const <SourceCollectionGroup>[];
-    List<SourceCollectionGroup> tagGroups = const <SourceCollectionGroup>[];
-    // 串行取：插件的运行时同一时刻只认一个调用，而且一边失败不该拖垮另一边。
-    try {
-      topGroups = await SourceRuntime.topListsOf(source);
-    } catch (_) {
-      // 这个插件没实现榜单，或者榜单接口挂了
+  /// 默认榜单：优先多家共有的（chip 上带角标的）。
+  int _pickRank() {
+    for (var i = 0; i < _rankBuckets.length; i++) {
+      if (_rankBuckets[i].multi) return i;
     }
-    if (!mounted || seq != _loadSeq) return;
+    return 0;
+  }
+
+  /// 默认推荐分类：带「每日」的第一个。
+  int _pickTag() {
+    for (var i = 0; i < _tagBuckets.length; i++) {
+      if (_tagBuckets[i].title.contains('每日')) return i;
+    }
+    return 0;
+  }
+
+  Future<_SourceCatalog?> _fetchSource(
+    MusicSource source, {
+    bool force = false,
+  }) async {
+    final key = 'catalog:${source.id}';
+    if (!force) {
+      final cached = CatalogCache.read<_SourceCatalog>(key);
+      if (cached != null) return cached;
+    }
+    List<SourceCollection> tops = const <SourceCollection>[];
+    List<SourceCollection> tags = const <SourceCollection>[];
     try {
-      tagGroups = await SourceRuntime.tagsOf(source);
+      final groups = await _guard(SourceRuntime.topListsOf(source));
+      tops = groups.expand((group) => group.items).toList(growable: false);
+    } catch (_) {
+      // 这家插件没实现榜单，或者榜单接口挂了：不影响其它插件
+    }
+    try {
+      final groups = await _guard(SourceRuntime.tagsOf(source));
+      tags = groups.expand((group) => group.items).toList(growable: false);
     } catch (_) {
       // 推荐分类取不到不影响榜单
     }
-    if (!mounted || seq != _loadSeq) return;
-
-    final tags = tagGroups
-        .expand((group) => group.items)
-        .toList(growable: false);
-    setState(() {
-      _topItems = topGroups
-          .expand((group) => group.items)
-          .toList(growable: false);
-      _tags = tags;
-      _dailyAvailable = tags.any((tag) => tag.title.contains('每日'));
-      _loading = false;
-      _error = _topItems.isEmpty && _tags.isEmpty
-          ? '「${source.name}」没有提供榜单或推荐歌单'
-          : null;
-    });
-
-    if (_error != null) return;
-
-    if (_tab == 0 && _topItems.isNotEmpty) {
-      await _selectTop(_topItems.first, switchTab: false);
-    } else if (_tab == 1) {
-      final target = _preferredTag();
-      if (target != null) await _selectTag(target);
-    }
-  }
-
-  /// 优先选带「每日」的分类（每日推荐），没有就退回第一个分类。
-  SourceCollection? _preferredTag() {
-    for (final tag in _tags) {
-      if (tag.title.contains('每日')) return tag;
-    }
-    return _tags.isEmpty ? null : _tags.first;
-  }
-
-  Future<void> _switchSource(MusicSource source) async {
-    if (source.id == _source?.id) return;
-    setState(() => _source = source);
-    await _memory?.remember(_tab, source.id);
-    await _loadSourceContent();
+    if (tops.isEmpty && tags.isEmpty) return null;
+    final data = _SourceCatalog(source: source, tops: tops, tags: tags);
+    CatalogCache.write(key, data);
+    return data;
   }
 
   Future<void> _switchTab(int tab) async {
@@ -223,59 +254,94 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       _songsError = null;
       _hasMore = false;
       _page = 1;
+      _sheets = const <CatalogItem>[];
+      _selectedSheet = null;
+      _sheetsError = null;
     });
-    final remembered = _memory?.lastSourceId(tab);
-    MusicSource? rememberedSource;
-    for (final source in _sources) {
-      if (source.id == remembered) {
-        rememberedSource = source;
-        break;
-      }
-    }
-    if (rememberedSource != null && rememberedSource.id != _source?.id) {
-      setState(() => _source = rememberedSource);
-      await _loadSourceContent();
-      return;
-    }
-    // 同一插件下只是在两页之间切换：用已缓存的数据直接呈现，避免重新请求。
     if (tab == 0) {
-      if (_topItems.isNotEmpty) await _selectTop(_topItems.first);
-    } else {
-      final target = _preferredTag();
-      if (target != null) await _selectTag(target);
+      final collection = _rankCollection;
+      if (collection != null) await _loadSongs(collection);
+    } else if (_sheets.isEmpty) {
+      await _loadSheets();
     }
   }
 
-  Future<void> _selectTop(
-    SourceCollection item, {
-    bool switchTab = true,
-  }) async {
+  Future<void> _selectRank(int index) async {
+    if (index == _rankIndex && _selectedSheet == null) return;
     setState(() {
-      _selectedTop = item;
+      _rankIndex = index;
+      _rankSourceIndex = 0;
       _selectedSheet = null;
-      if (switchTab) _tab = 0;
+      _tab = 0;
     });
-    await _loadSongs(item);
+    final collection = _rankCollection;
+    if (collection != null) await _loadSongs(collection);
   }
 
-  Future<void> _selectTag(SourceCollection tag) async {
+  /// 在同一张榜单的不同音源之间换源：标题不变，曲目换一家的。
+  Future<void> _selectRankSource(int index) async {
+    final bucket = _rankBucket;
+    if (bucket == null || index == _rankSourceIndex) return;
+    if (index < 0 || index >= bucket.items.length) return;
+    setState(() => _rankSourceIndex = index);
+    await _loadSongs(bucket.items[index].collection);
+  }
+
+  Future<void> _selectTag(int index) async {
+    if (index == _tagIndex && _sheets.isNotEmpty) return;
     setState(() {
-      _selectedTag = tag;
+      _tagIndex = index;
       _selectedSheet = null;
-      _sheets = const <SourceCollection>[];
       _songs = const <Song>[];
       _songsError = null;
       _hasMore = false;
       _page = 1;
     });
-    final sheets = await SourceRuntime.recommendSheets(tag);
-    if (!mounted || _selectedTag?.id != tag.id) return;
-    setState(() => _sheets = sheets);
+    await _loadSheets();
   }
 
-  Future<void> _selectSheet(SourceCollection sheet) async {
-    setState(() => _selectedSheet = sheet);
-    await _loadSongs(sheet);
+  /// 取这个推荐分类下各家的歌单，跨源去重后按音源优先级排列。
+  Future<void> _loadSheets() async {
+    final bucket = _tagBucket;
+    if (bucket == null) return;
+    final seq = ++_loadSeq;
+    setState(() {
+      _sheetsLoading = true;
+      _sheetsError = null;
+      _sheets = const <CatalogItem>[];
+    });
+    final lists = await Future.wait(
+      bucket.items.map((item) async {
+        try {
+          final sheets = await _guard(
+            SourceRuntime.recommendSheets(item.collection),
+          );
+          return sheets
+              .map(
+                (sheet) => CatalogItem(
+                  source: item.source,
+                  sourceName: item.sourceName,
+                  collection: sheet,
+                ),
+              )
+              .toList(growable: false);
+        } catch (_) {
+          return const <CatalogItem>[];
+        }
+      }),
+    );
+    if (!mounted || seq != _loadSeq) return;
+    final merged = dedupeSheets(lists.expand((list) => list).toList());
+    setState(() {
+      _sheets = merged;
+      _sheetsLoading = false;
+      _sheetsError = merged.isEmpty ? '这个分类下暂时没有歌单' : null;
+    });
+  }
+
+  Future<void> _selectSheet(CatalogItem item) async {
+    setState(() => _selectedSheet = item.collection);
+    await _loadSongs(item.collection);
   }
 
   /// 取集合第一页曲目。
@@ -289,7 +355,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       _page = 1;
     });
     try {
-      final page = await SourceRuntime.collectionPage(collection);
+      final page = await _guard(SourceRuntime.collectionPage(collection));
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _songs = SourceRuntime.songsFrom(page?.tracks ?? const []);
@@ -307,16 +373,15 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
 
   /// 追加下一页（榜单/歌单动辄 100 首，只给第一页等于只能听前 30 首）。
   Future<void> _loadMore() async {
-    final collection = _tab == 0 ? _selectedTop : _selectedSheet;
+    final collection = _selectedSheet ?? _rankCollection;
     if (collection == null || !_hasMore || _moreLoading || _songsLoading) {
       return;
     }
     final seq = _loadSeq;
     setState(() => _moreLoading = true);
     try {
-      final page = await SourceRuntime.collectionPage(
-        collection,
-        page: _page + 1,
+      final page = await _guard(
+        SourceRuntime.collectionPage(collection, page: _page + 1),
       );
       if (!mounted || seq != _loadSeq) return;
       final seen = _songs.map((song) => song.id).toSet();
@@ -341,7 +406,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     if (index < 0 || index >= _songs.length) return;
     final song = _songs[index];
     if (song.needsVip) {
-      _toast('「${song.title}」是会员曲目，插件取不到免费地址；换一首试试');
+      _toast('「${song.title}」是会员曲目，插件取不到免费地址；换一首或换个音源试试');
       return;
     }
     await widget.player.playSong(song, queue: _songs);
@@ -390,7 +455,8 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             hasScrollBody: false,
             child: Center(child: CircularProgressIndicator()),
           )
-        else if (_sources.isEmpty)
+        else if (_sources.isEmpty ||
+            (_rankBuckets.isEmpty && _tagBuckets.isEmpty))
           SliverFillRemaining(
             hasScrollBody: false,
             child: GlassEmptyState(
@@ -398,44 +464,31 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
               title: '这里还没有内容',
               message: _error ?? '还没有可用的音源插件',
               actionLabel: '重新加载',
-              onAction: _bootstrap,
+              onAction: () => _loadCatalog(force: true),
             ),
           )
         else ...[
-          SliverToBoxAdapter(child: _tabBar()),
-          if (_sources.length > 1) SliverToBoxAdapter(child: _sourceBar()),
-          if (_error != null)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: GlassEmptyState(
-                icon: Icons.extension_outlined,
-                title: '这家插件没有这类内容',
-                message: '$_error\n可以在上面换一个音源，或到「设置 → 音源」导入新插件。',
-                actionLabel: '重新加载',
-                onAction: _loadSourceContent,
-              ),
-            )
-          else ...[
-            SliverToBoxAdapter(child: _chipSection()),
-            ..._contentSlivers(),
-          ],
+          if (_rankBuckets.isNotEmpty || _tagBuckets.isNotEmpty)
+            SliverToBoxAdapter(child: _tabBar()),
+          SliverToBoxAdapter(child: _bucketBar()),
+          ..._contentSlivers(),
         ],
       ],
     );
   }
 
   Widget _header() {
-    final source = _source;
+    final sourceCount = _sources.length;
     return GlassPageHeader(
       title: widget.title,
-      subtitle: source == null
+      subtitle: sourceCount == 0
           ? '内容全部来自你导入的音源插件'
-          : '内容来自「${source.name}」· 不内置任何榜单',
+          : '内容来自你导入的 $sourceCount 个音源 · 不内置任何榜单',
       showBack: widget.embedded ? false : null,
       actions: [
         IconButton(
           tooltip: '刷新',
-          onPressed: _loading ? null : _bootstrap,
+          onPressed: _loading ? null : () => _loadCatalog(force: true),
           icon: const Icon(Icons.refresh_rounded),
         ),
       ],
@@ -447,9 +500,13 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
       child: Row(
         children: [
-          _tabButton('榜单', 0, _topItems.isNotEmpty),
+          _tabButton('排行榜', 0, _rankBuckets.isNotEmpty),
           const SizedBox(width: 8),
-          _tabButton('推荐歌单', 1, _tags.isNotEmpty),
+          _tabButton(
+            _dailyAvailable ? '每日推荐' : '推荐歌单',
+            1,
+            _tagBuckets.isNotEmpty,
+          ),
         ],
       ),
     );
@@ -483,64 +540,70 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     );
   }
 
-  /// 音源（插件）选择条：只在装了多个插件时出现。
-  Widget _sourceBar() {
-    final index = _sources.indexWhere((s) => s.id == _source?.id);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: GlassChipBar(
-        labels: [for (final source in _sources) source.name],
-        selectedIndex: index < 0 ? 0 : index,
-        leadingIcon: Icons.extension_rounded,
-        onSelected: (i) => _switchSource(_sources[i]),
-      ),
-    );
-  }
-
-  Widget _chipSection() {
-    if (_tab == 0) {
-      if (_topItems.isEmpty) return const SizedBox.shrink();
-      final index = _topItems.indexWhere((e) => e.id == _selectedTop?.id);
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: GlassChipBar(
-          labels: [for (final item in _topItems) item.title],
-          selectedIndex: index < 0 ? 0 : index,
-          onSelected: (i) => _selectTop(_topItems[i]),
-        ),
-      );
-    }
-
-    if (_tags.isEmpty) return const SizedBox.shrink();
-    final index = _tags.indexWhere((e) => e.id == _selectedTag?.id);
+  /// 分类条：榜单页是合并后的榜单，推荐页是合并后的推荐分类。
+  Widget _bucketBar() {
+    final buckets = _tab == 0 ? _rankBuckets : _tagBuckets;
+    if (buckets.isEmpty) return const SizedBox.shrink();
+    final selected = _tab == 0 ? _rankIndex : _tagIndex;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: GlassChipBar(
-        labels: [for (final tag in _tags) tag.title],
-        selectedIndex: index,
-        onSelected: (i) => _selectTag(_tags[i]),
+        labels: [
+          for (final bucket in buckets)
+            bucket.badge.isEmpty
+                ? bucket.title
+                : '${bucket.title} · ${bucket.badge}',
+        ],
+        selectedIndex: selected,
+        onSelected: (index) =>
+            _tab == 0 ? _selectRank(index) : _selectTag(index),
       ),
     );
   }
 
   List<Widget> _contentSlivers() {
     if (_tab == 0) {
+      final bucket = _rankBucket;
+      if (bucket == null) {
+        return [const SliverToBoxAdapter(child: _Hint('没有取到榜单，换个音源插件试试'))];
+      }
       return [
-        SliverToBoxAdapter(child: _songsHeader(_selectedTop?.title ?? '榜单')),
+        SliverToBoxAdapter(
+          child: _songsHeader(
+            bucket.title,
+            // 同一张榜单有多家时，在标题下面直接换源：不用退回列表。
+            sourceBar: bucket.multi
+                ? GlassChipBar(
+                    labels: [for (final item in bucket.items) item.sourceName],
+                    selectedIndex: _rankSourceIndex.clamp(
+                      0,
+                      bucket.items.length - 1,
+                    ),
+                    leadingIcon: Icons.swap_horiz_rounded,
+                    onSelected: _selectRankSource,
+                  )
+                : null,
+          ),
+        ),
         ..._songSlivers(),
       ];
     }
 
-    return [
-      if (_selectedSheet == null) ...[
+    if (_selectedSheet == null) {
+      return [
         if (!_dailyAvailable)
           SliverToBoxAdapter(
-            child: _Hint('「${_source?.name ?? '这个音源'}」没有提供每日推荐，下面是它的推荐歌单。'),
+            child: _Hint('「${_tagBucket?.title ?? '这个分类'}」不是每日推荐，这里是各家的推荐歌单。'),
           ),
-        if (_selectedTag == null)
-          const SliverToBoxAdapter(child: _Hint('先选一个推荐分类'))
-        else if (_sheets.isEmpty)
-          const SliverToBoxAdapter(child: _Hint('这个分类下暂时没有歌单'))
+        if (_sheetsLoading)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          )
+        else if (_sheetsError != null)
+          SliverToBoxAdapter(child: _Hint(_sheetsError!))
         else
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
@@ -549,7 +612,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
                 maxCrossAxisExtent: 240,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: 1.15,
+                childAspectRatio: 1.1,
               ),
               delegate: SliverChildBuilderDelegate(
                 (context, index) => _sheetCard(_sheets[index]),
@@ -557,57 +620,65 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
               ),
             ),
           ),
-      ] else ...[
-        SliverToBoxAdapter(
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: '返回歌单列表',
-                onPressed: () => setState(() {
-                  _selectedSheet = null;
-                  _songs = const <Song>[];
-                  _songsError = null;
-                  _hasMore = false;
-                  _page = 1;
-                }),
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              Expanded(child: _songsHeader(_selectedSheet!.title)),
-            ],
-          ),
+      ];
+    }
+
+    return [
+      SliverToBoxAdapter(
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: '返回歌单列表',
+              onPressed: () => setState(() {
+                _selectedSheet = null;
+                _songs = const <Song>[];
+                _songsError = null;
+                _hasMore = false;
+                _page = 1;
+              }),
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+            Expanded(child: _songsHeader(_selectedSheet!.title)),
+          ],
         ),
-        ..._songSlivers(),
-      ],
+      ),
+      ..._songSlivers(),
     ];
   }
 
-  Widget _songsHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 10, 14, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ),
-          if (_songs.isNotEmpty)
-            FilledButton.icon(
-              onPressed: _playAll,
-              icon: const Icon(Icons.play_arrow_rounded, size: 18),
-              label: Text(_playAllLabel()),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+  Widget _songsHeader(String title, {Widget? sourceBar}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 14, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
-            ),
-        ],
-      ),
+              if (_songs.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: _playAll,
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text(_playAllLabel()),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (sourceBar != null) sourceBar,
+      ],
     );
   }
 
@@ -631,13 +702,8 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             message: _songsError!,
             actionLabel: '重试',
             onAction: () {
-              final top = _selectedTop;
-              final sheet = _selectedSheet;
-              if (_tab == 0 && top != null) {
-                _loadSongs(top);
-              } else if (sheet != null) {
-                _loadSongs(sheet);
-              }
+              final collection = _selectedSheet ?? _rankCollection;
+              if (collection != null) _loadSongs(collection);
             },
           ),
         ),
@@ -777,15 +843,16 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     );
   }
 
-  Widget _sheetCard(SourceCollection sheet) {
+  Widget _sheetCard(CatalogItem item) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final sheet = item.collection;
     return Material(
       color: scheme.onSurface.withValues(alpha: .045),
       borderRadius: BorderRadius.circular(AppRadius.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        onTap: () => _selectSheet(sheet),
+        onTap: () => _selectSheet(item),
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Column(
@@ -825,19 +892,21 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              if (sheet.description != null && sheet.description!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    sheet.description!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
+              // 角标：这张歌单是哪家给的，混排后必须让用户看得见。
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  sheet.description?.isNotEmpty == true
+                      ? '${item.sourceName} · ${sheet.description}'
+                      : item.sourceName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 11,
                   ),
                 ),
+              ),
             ],
           ),
         ),
