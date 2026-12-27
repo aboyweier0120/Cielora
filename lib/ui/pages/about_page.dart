@@ -30,7 +30,7 @@ class AboutPage extends StatefulWidget {
 
   /// 仓库地址：唯一一处写死的地方，换账号只改这里。
   static const String repoOwner = 'aboyweier0120';
-  static const String repoName = 'cielora';
+  static const String repoName = 'Cielora';
   static final Uri repository = Uri.parse(
     'https://github.com/$repoOwner/$repoName',
   );
