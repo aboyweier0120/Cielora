@@ -31,6 +31,9 @@ class FlutterWindow : public Win32Window {
   // 注册 `cielora/window` 通道：标题栏配色、收进托盘、真正退出。
   void InstallWindowChannel();
 
+  // 给 Flutter 视图子窗口装上边框穿透，让无边框窗口的拖拽缩放能被系统接手。
+  void InstallBorderHitPassthrough();
+
   // 托盘图标的增删与菜单。
   void ShowTrayIcon();
   void HideTrayIcon();
@@ -59,6 +62,9 @@ class FlutterWindow : public Win32Window {
 
   // 拿到「真正退出」指令后置位，让 WM_CLOSE 不再被拦截。
   bool force_close_ = false;
+
+  // 上次上报给 Dart 的最大化状态，用于只在变化时通知一次。
+  bool is_maximized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

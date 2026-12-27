@@ -23,6 +23,9 @@ class WindowBridge {
   /// 托盘菜单指令：'show' 恢复窗口，'quit' 真正退出。
   static void Function(String command)? onTrayCommand;
 
+  /// 最大化状态变化：自绘的最大化/还原按钮据此换图标。
+  static void Function(bool maximized)? onMaximizedChanged;
+
   static Future<void> install() async {
     if (!isSupported || _installed) return;
     _installed = true;
@@ -35,6 +38,10 @@ class WindowBridge {
         case 'onTrayCommand':
           final command = call.arguments;
           if (command is String) onTrayCommand?.call(command);
+          return null;
+        case 'maximizedChanged':
+          final flag = call.arguments;
+          if (flag is bool) onMaximizedChanged?.call(flag);
           return null;
       }
       return null;
@@ -77,5 +84,55 @@ class WindowBridge {
     } catch (_) {
       exit(0);
     }
+  }
+
+  /// 最小化到任务栏。
+  static Future<void> minimize() async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('windowMinimize');
+    } catch (_) {}
+  }
+
+  /// 在最大化与还原之间切换，返回切换后是否最大化。
+  static Future<bool> toggleMaximize() async {
+    if (!isSupported) return false;
+    try {
+      final result = await _channel.invokeMethod<bool>('windowToggleMaximize');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 自绘关闭按钮：和系统关闭走同一条路（Dart 先拿到 onCloseRequested）。
+  static Future<void> close() async {
+    if (!isSupported) {
+      exit(0);
+    }
+    try {
+      await _channel.invokeMethod<void>('windowClose');
+    } catch (_) {
+      exit(0);
+    }
+  }
+
+  /// 当前是否最大化，用于首帧对齐按钮图标。
+  static Future<bool> isMaximized() async {
+    if (!isSupported) return false;
+    try {
+      final result = await _channel.invokeMethod<bool>('windowIsMaximized');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 自绘顶栏的空白处按住时调用：交给系统去拖窗口。
+  static Future<void> startDrag() async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('windowStartDrag');
+    } catch (_) {}
   }
 }
