@@ -314,11 +314,20 @@ class MusicFreeSource extends MusicSource {
     String keyword, {
     int page = 1,
     int limit = 30,
+    SourceSearchScope scope = SourceSearchScope.song,
   }) async {
+    // 集合类范围请走 searchCollections，这里只负责单曲。
+    if (scope.isCollective) {
+      return SearchResult(
+        platform: platform,
+        tracks: const <TrackRef>[],
+        hasMore: false,
+      );
+    }
     try {
       final raw = await _mfCall(
         'search',
-        args: <Object?>[keyword, page, 'music'],
+        args: <Object?>[keyword, page, scope.protocolType],
         timeout: timeout,
       );
       final parsed = parseMfSearchResult(
@@ -331,6 +340,33 @@ class MusicFreeSource extends MusicSource {
         platform: platform,
         tracks: parsed.tracks,
         hasMore: parsed.hasMore,
+      );
+    } catch (error) {
+      throw _asFailure(error, 'search');
+    }
+  }
+
+  @override
+  Future<List<SourceCollection>> searchCollections(
+    SourceSearchScope scope,
+    String keyword, {
+    int page = 1,
+  }) async {
+    if (!scope.isCollective) return const <SourceCollection>[];
+    try {
+      final raw = await _mfCall(
+        'search',
+        args: <Object?>[keyword, page, scope.protocolType],
+        timeout: timeout,
+      );
+      return parseMfCollections(
+        raw,
+        sourceId: id,
+        kind: switch (scope) {
+          SourceSearchScope.album => SourceCollectionKind.album,
+          SourceSearchScope.artist => SourceCollectionKind.artist,
+          _ => SourceCollectionKind.sheet,
+        },
       );
     } catch (error) {
       throw _asFailure(error, 'search');

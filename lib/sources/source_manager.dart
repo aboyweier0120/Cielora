@@ -193,6 +193,51 @@ class SourceManager {
 
   // ---------------------------------------------------------------- 搜索
 
+  /// 指定单个插件的单曲搜索。
+  ///
+  /// 搜索结果页是「选一个音源看它的结果」，不是混排，所以这里按 sourceId 直派。
+  Future<SearchResult> searchInSource(
+    String sourceId,
+    String keyword, {
+    int page = 1,
+    int limit = 30,
+  }) async {
+    final source = _sources[sourceId];
+    if (source == null || !source.isReady) {
+      throw SourceFailure(
+        SourceFailureKind.notReady,
+        '这个音源还没准备好',
+        sourceId: sourceId,
+      );
+    }
+    final platform = source.platforms.isEmpty
+        ? PlatformKey.kw
+        : source.platforms.first;
+    return source
+        .search(platform, keyword.trim(), page: page, limit: limit)
+        .timeout(_sourceTimeout);
+  }
+
+  /// 指定单个插件的集合类搜索（专辑 / 歌手 / 歌单）。
+  Future<List<SourceCollection>> searchCollectionsInSource(
+    String sourceId,
+    SourceSearchScope scope,
+    String keyword, {
+    int page = 1,
+  }) async {
+    final source = _sources[sourceId];
+    if (source == null || !source.isReady) {
+      throw SourceFailure(
+        SourceFailureKind.notReady,
+        '这个音源还没准备好',
+        sourceId: sourceId,
+      );
+    }
+    return source
+        .searchCollections(scope, keyword.trim(), page: page)
+        .timeout(_sourceTimeout);
+  }
+
   /// 多源并发搜索 + 去重合并。
   ///
   /// [platforms] 为空表示所有可用平台。

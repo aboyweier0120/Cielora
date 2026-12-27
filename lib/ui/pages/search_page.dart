@@ -1,47 +1,37 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../widgets/liquid_glass_ui.dart';
-import '../widgets/app_section.dart';
-import '../design_tokens.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
-import '../../controllers/theme_controller.dart';
-import '../../core/api_client.dart';
 import '../../models/music_models.dart';
+import '../../sources/music_source.dart';
+import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
-import '../../services/music_api.dart';
 import '../../services/search_history_service.dart';
-import '../../services/search_ui_settings.dart';
-import '../widgets/artwork.dart';
-import '../widgets/song_artwork.dart';
+import '../design_tokens.dart';
+import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
-import '../widgets/favorite_button.dart';
-import '../widgets/now_playing_badge.dart';
-import '../widgets/song_action_sheets.dart';
+import '../widgets/source_collection_card.dart';
 import '../widgets/toast.dart';
-import '../widgets/marquee_text.dart';
-import '../widgets/scroll_to_top_button.dart';
-import '../widgets/state_selector.dart';
-import '../adaptive_layout.dart';
-import 'artist_detail_page.dart';
-import 'playlist_detail_page.dart';
-import 'song_detail_page.dart';
-import 'dart:math' as math;
+import 'collection_detail_page.dart';
 
+/// 搜索页。
+///
+/// 版面口径（用户 2026-12-27 拍板，参照青听）：
+/// 顶部「单曲 / 专辑 / 歌手 / 歌单」四个类型 → 一行音源 chip → 该音源的结果。
+/// 不做跨音源混排，因为各家的同首歌质量差别很大，混排后用户不知道自己在听谁；
+/// 也不再有「歌词 / MV」类型，也不再有酷狗 / 网易这类内置接口的平台切换——
+/// Cielora 不内置音源，搜索能力全部来自用户导入的插件。
 class SearchPage extends StatefulWidget {
   const SearchPage({
     super.key,
-    required this.api,
     required this.auth,
     required this.player,
     this.initialKeyword = '',
   });
 
   final String initialKeyword;
-  final MusicApi api;
   final AuthController auth;
   final PlayerController player;
 
@@ -49,1812 +39,612 @@ class SearchPage extends StatefulWidget {
   State<SearchPage> createState() => _SearchPageState();
 }
 
-/// 搜索平台。
-enum _SearchPlatform { kugou, netease }
-
-/// 搜索类型。
-enum _SearchType { song, album }
-
 class _SearchPageState extends State<SearchPage> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
-  final _resultsScrollController = ScrollController();
-  Timer? _debounce;
+  final _history = SearchHistoryService();
+  final _scroll = ScrollController();
 
-  List<SearchHotCategory> _hotCategories = const [];
-  var _hotLoading = false;
-  List<String> _suggestions = const [];
-  bool _suggestLoading = false;
-  List<Song> _results = const [];
-  List<ArtistAlbum> _albums = const [];
+  List<MusicSource> _sources = const [];
+  MusicSource? _source;
+  List<String> _historyWords = const [];
+
+  SourceSearchScope _scope = SourceSearchScope.song;
+  String _keyword = '';
+  bool _loadingSources = true;
   bool _loading = false;
   bool _searched = false;
-  String? _searchError;
+  String? _error;
+  bool _noSource = false;
 
-  /// 最近一次真正发起搜索的关键词。
-  ///
-  /// 用来区分「输入框里是新词」和「已经搜过这个词」：用户改了关键词但还没
-  /// 点搜索时，不应该继续展示上一次的旧结果，而是回到联想词列表。
-  String _lastSearchedKeyword = '';
+  List<Song> _songs = const [];
+  List<SourceCollection> _collections = const [];
+  int _page = 1;
+  bool _hasMore = false;
+  bool _moreLoading = false;
+  int _serial = 0;
 
-  /// 正式搜索的请求代次。
-  ///
-  /// 快速搜 A、B 时 A 可能后返回并覆盖 B 的结果，还会把 A 写进搜索历史。
-  /// 每次发起搜索自增，返回时校验代次 + 关键词 + 类型 + 平台，过期结果直接丢弃。
-  int _searchSerial = 0;
-
-  _SearchPlatform _platform = _SearchPlatform.kugou;
-  _SearchType _type = _SearchType.song;
-
-  // 搜索历史
-  final _historyService = SearchHistoryService();
-  final _searchUi = SearchUiSettings.instance;
-
-  /// 是否展示热搜（设置项，默认开启）。关闭时搜索页不请求也不渲染热搜。
-  bool get _showHotSearch => _searchUi.showHotSearch.value;
-  List<String> _searchHistory = const [];
+  /// 每次查询的 canvas key，用来丢弃过期回调（切 tab / 切源都会并发）。
+  int _tab = 0;
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialKeyword.isEmpty) _focusNode.requestFocus();
     _focusNode.addListener(_onFocusChanged);
-    _searchUi.showHotSearch.addListener(_onShowHotSearchChanged);
-    _loadHotKeywords();
-    _loadSearchHistory();
-    if (widget.initialKeyword.isNotEmpty) {
-      _onKeywordTap(widget.initialKeyword);
-    }
-    _lastRawText = _controller.text;
-    _controller.addListener(_onTextChanged);
-  }
-
-  void _onFocusChanged() {
-    if (mounted) setState(() {});
-  }
-
-  void _onShowHotSearchChanged() {
-    if (!mounted) return;
-    setState(() {});
-    _loadHotKeywords();
+    _controller.addListener(() => setState(() {}));
+    _loadHistory();
+    _boot(initial: widget.initialKeyword.trim());
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _focusNode.removeListener(_onFocusChanged);
-    _searchUi.showHotSearch.removeListener(_onShowHotSearchChanged);
     _controller.dispose();
     _focusNode.dispose();
-    _resultsScrollController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _loadHotKeywords() async {
-    if (!_showHotSearch || _hotLoading || _hotCategories.isNotEmpty) return;
-    _hotLoading = true;
+  void _onFocusChanged() => setState(() {});
+
+  Future<void> _loadHistory() async {
+    final words = await _history.getHistory();
+    if (!mounted) return;
+    setState(() => _historyWords = words);
+  }
+
+  Future<void> _boot({String initial = ''}) async {
     try {
-      final categories = await widget.api.searchHotKeywords();
-      if (mounted) {
-        setState(() {
-          _hotCategories = categories;
-          _hotLoading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _hotLoading = false);
-      }
-    }
-  }
-
-  /// 加载本地搜索历史。
-  Future<void> _loadSearchHistory() async {
-    final history = await _historyService.getHistory();
-    if (mounted) setState(() => _searchHistory = history);
-  }
-
-  String _lastRawText = '';
-
-  void _onTextChanged() {
-    final rawText = _controller.text;
-    if (rawText == _lastRawText) return;
-    _lastRawText = rawText;
-    _debounce?.cancel();
-    final text = rawText.trim();
-    // 修改后再改回原词，也不能让旧请求回填结果或写入历史。光标移动不算修改。
-    if (text.isEmpty || (_searched && text != _lastSearchedKeyword)) {
-      _searchSerial++;
+      final sources = await SourceRuntime.searchableSources();
+      if (!mounted) return;
       setState(() {
-        _suggestions = const [];
-        _suggestLoading = false;
-        _results = const [];
-        _albums = const [];
-        _searched = false;
-        _loading = false;
-        _lastSearchedKeyword = '';
-        _searchError = null;
+        _sources = sources;
+        _source = sources.isEmpty ? null : sources.first;
+        _noSource = sources.isEmpty;
+        _loadingSources = false;
       });
-      if (text.isEmpty) return;
-    } else {
-      setState(() {});
-    }
-    _debounce = Timer(const Duration(milliseconds: 300), () {
-      _fetchSuggestions(text);
-    });
-  }
-
-  Future<void> _fetchSuggestions(String keywords) async {
-    setState(() => _suggestLoading = true);
-    try {
-      final suggestions = await widget.api.searchSuggest(keywords);
-      // 请求返回时输入框可能已经变了，丢弃过期联想词
-      if (mounted && _controller.text.trim() == keywords) {
-        setState(() {
-          _suggestions = suggestions;
-          _suggestLoading = false;
-        });
+      if (initial.isNotEmpty) {
+        _controller.text = initial;
+        await _search(initial);
       }
     } catch (_) {
-      if (mounted && _controller.text.trim() == keywords) {
-        setState(() {
-          _suggestions = const [];
-          _suggestLoading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _loadingSources = false;
+        _noSource = true;
+      });
     }
   }
 
-  /// 先走用户导入的音源插件，插件没结果或全都失败时再回退旧服务端接口。
-  ///
-  /// Cielora 不内置音源，插件为空时这里会直接落到旧通道，报错照常展示。
-  Future<List<Song>> _searchSongs(
-    String keywords,
-    _SearchPlatform platform,
-  ) async {
-    try {
-      final pluginSongs = await SourceRuntime.search(keywords);
-      if (pluginSongs.isNotEmpty) return pluginSongs;
-    } catch (_) {
-      // 插件失败不应该挡住旧通道，继续往下走。
-    }
-    return platform == _SearchPlatform.netease
-        ? widget.api.searchNetEaseSongs(keywords)
-        : widget.api.searchSongs(keywords);
-  }
+  bool get _focused => _focusNode.hasFocus;
 
-  Future<void> _search(String keywords) async {
-    if (keywords.isEmpty) return;
+  Future<void> _submit() async {
+    final word = _controller.text.trim();
+    if (word.isEmpty) {
+      _focusNode.requestFocus();
+      return;
+    }
     _focusNode.unfocus();
-    _debounce?.cancel();
-    if (_resultsScrollController.hasClients) {
-      _resultsScrollController.jumpTo(0.0);
+    await _search(word);
+  }
+
+  Future<void> _search(String word) async {
+    final source = _source;
+    if (source == null) {
+      setState(() => _noSource = true);
+      return;
     }
-    final serial = ++_searchSerial;
-    final type = _type;
-    final platform = _platform;
+    final seq = ++_serial;
+    final scope = _scope;
+    final tab = ++_tab;
     setState(() {
+      _keyword = word;
       _loading = true;
-      _searchError = null;
-      _suggestions = const [];
-      _suggestLoading = false;
       _searched = true;
-      _lastSearchedKeyword = keywords;
+      _error = null;
+      _songs = const [];
+      _collections = const [];
+      _page = 1;
+      _hasMore = false;
     });
+    unawaited(_history.add(word));
+    unawaited(_loadHistory());
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     try {
-      if (type == _SearchType.album) {
-        final albums = await widget.api.searchAlbums(keywords);
-        if (!_isCurrentSearch(serial, keywords, type, platform)) return;
+      if (scope == SourceSearchScope.song) {
+        final songs = await SourceRuntime.searchInSource(source.id, word);
+        if (!mounted || seq != _serial || tab != _tab) return;
         setState(() {
-          _albums = albums;
-          _results = const [];
+          _songs = songs;
+          _hasMore = songs.length >= 30;
+          _loading = false;
         });
       } else {
-        final songs = await _searchSongs(keywords, platform);
-        if (!_isCurrentSearch(serial, keywords, type, platform)) return;
+        final items = await SourceRuntime.searchCollectionsInSource(
+          source.id,
+          scope,
+          word,
+        );
+        if (!mounted || seq != _serial || tab != _tab) return;
         setState(() {
-          _results = songs;
-          _albums = const [];
+          _collections = items;
+          _hasMore = items.length >= 30;
+          _loading = false;
         });
       }
     } catch (error) {
-      if (!_isCurrentSearch(serial, keywords, type, platform)) return;
+      if (!mounted || seq != _serial || tab != _tab) return;
       setState(() {
-        _results = const [];
-        _albums = const [];
-        _searchError = switch (error) {
-          http.ClientException() => '无法连接，请检查网络',
-          TimeoutException() => '请求超时，请检查网络后重试',
-          ApiException(statusCode: 401 || 403) => '搜索请求被拒绝',
-          // 只有本地超时和会话切换等提示没有 HTTP 状态码，不能显示服务端原文。
-          ApiException(statusCode: null, :final message) => message,
-          _ => '搜索服务暂时不可用',
-        };
+        _loading = false;
+        _error = SourceRuntime.describeError(error);
       });
-      return;
-    } finally {
-      if (mounted && serial == _searchSerial) {
-        setState(() => _loading = false);
-      }
     }
+  }
 
-    // 历史写入独立于搜索结果，本机存储异常不能让已取得的列表消失。
+  Future<void> _loadMore() async {
+    final source = _source;
+    if (source == null || _moreLoading) return;
+    final seq = _serial;
+    final tab = _tab;
+    setState(() => _moreLoading = true);
     try {
-      await _historyService.add(keywords);
-      if (_isCurrentSearch(serial, keywords, type, platform)) {
-        await _loadSearchHistory();
+      final next = _page + 1;
+      if (_scope == SourceSearchScope.song) {
+        final songs = await SourceRuntime.searchInSource(
+          source.id,
+          _keyword,
+          page: next,
+        );
+        if (!mounted || seq != _serial || tab != _tab) return;
+        final seen = _songs.map((s) => s.id).toSet();
+        final more = songs.where((s) => seen.add(s.id)).toList(growable: false);
+        setState(() {
+          _songs = <Song>[..._songs, ...more];
+          _page = next;
+          _hasMore = more.isNotEmpty;
+          _moreLoading = false;
+        });
+      } else {
+        final items = await SourceRuntime.searchCollectionsInSource(
+          source.id,
+          _scope,
+          _keyword,
+          page: next,
+        );
+        if (!mounted || seq != _serial || tab != _tab) return;
+        final seen = _collections.map((c) => c.id).toSet();
+        final more = items.where((c) => seen.add(c.id)).toList(growable: false);
+        setState(() {
+          _collections = <SourceCollection>[..._collections, ...more];
+          _page = next;
+          _hasMore = more.isNotEmpty;
+          _moreLoading = false;
+        });
       }
-    } catch (_) {
-      debugPrint('[Cielora][search] 无法更新搜索历史');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _moreLoading = false);
+      Toast.show('加载更多失败：${SourceRuntime.describeError(error)}');
     }
   }
 
-  /// 请求返回时校验是否仍是最新一次搜索：代次、关键词、类型、平台都要一致。
-  ///
-  /// 还要校验输入框内容：用户改了关键词但没重新搜索时，旧结果不应回填。
-  bool _isCurrentSearch(
-    int serial,
-    String keywords,
-    _SearchType type,
-    _SearchPlatform platform,
-  ) {
-    return mounted &&
-        serial == _searchSerial &&
-        keywords == _lastSearchedKeyword &&
-        _controller.text.trim() == keywords &&
-        type == _type &&
-        platform == _platform;
+  void _switchScope(SourceSearchScope scope) {
+    if (scope == _scope) return;
+    setState(() => _scope = scope);
+    if (_keyword.isNotEmpty) unawaited(_search(_keyword));
   }
 
-  void _onSubmit() {
-    final text = _controller.text.trim();
-    if (text.isNotEmpty) _search(text);
+  void _switchSource(MusicSource source) {
+    if (source.id == _source?.id) return;
+    setState(() => _source = source);
+    if (_keyword.isNotEmpty) unawaited(_search(_keyword));
   }
 
-  void _onKeywordTap(String keyword) {
-    _controller.text = keyword;
-    _controller.selection = TextSelection.fromPosition(
-      TextPosition(offset: keyword.length),
-    );
-    _search(keyword);
-  }
-
-  void _switchPlatform(_SearchPlatform platform) {
-    if (_platform == platform) return;
-    setState(() => _platform = platform);
-    // 如果已有搜索关键词，切换平台后自动重新搜索
-    final text = _controller.text.trim();
-    if (text.isNotEmpty && _searched) {
-      _search(text);
-    }
-  }
-
-  void _switchType(_SearchType type) {
-    if (_type == type) return;
-    setState(() => _type = type);
-    // 已有搜索关键词时切换类型后自动重新搜索
-    final text = _controller.text.trim();
-    if (text.isNotEmpty && _searched) {
-      _search(text);
-    }
-  }
-
-  /// 打开专辑：复用歌单详情页展示专辑曲目。
-  void _openAlbum(ArtistAlbum album) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlaylistDetailPage(
-          api: widget.api,
-          auth: widget.auth,
-          player: widget.player,
-          playlist: PlaylistSummary.fromAlbum(album),
-        ),
-      ),
-    );
-  }
-
-  void _playSong(Song song) {
-    widget.player.playSong(song, queue: _results);
-  }
-
-  void _openArtist(Song song) {
-    if (song.source != SongSource.kugou) {
-      Toast.info('其他平台歌曲暂不支持查看歌手');
+  Future<void> _playAt(int index) async {
+    if (index < 0 || index >= _songs.length) return;
+    final song = _songs[index];
+    if (song.needsVip) {
+      Toast.show('「${song.title}」是会员曲目，插件取不到免费地址；换一首试试');
       return;
     }
-    final artist = song.artists.firstWhere(
-      (a) => a.name.isNotEmpty,
-      orElse: () => const ArtistRef(id: '', name: ''),
-    );
-    if (artist.name.isEmpty) return;
+    await widget.player.playSong(song, queue: _songs);
+  }
+
+  void _openCollection(SourceCollection collection) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ArtistDetailPage(
-          api: widget.api,
-          auth: widget.auth,
-          artist: artist,
+        builder: (_) => CollectionDetailPage(
           player: widget.player,
+          auth: widget.auth,
+          collection: collection,
         ),
       ),
-    );
-  }
-
-  Widget _buildCarSearchHeader(BuildContext context, ColorScheme colorScheme) {
-    return Row(
-      children: [
-        IconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Container(
-            height: 46,
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(alpha: .54),
-              borderRadius: BorderRadius.circular(AppRadius.xxl),
-            ),
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                TextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _onSubmit(),
-                  textAlignVertical: TextAlignVertical.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: (!_focusNode.hasFocus && _controller.text.isNotEmpty)
-                        ? Colors.transparent
-                        : colorScheme.onSurface,
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 46,
-                      minHeight: 46,
-                    ),
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: 46,
-                      minHeight: 46,
-                    ),
-                    suffixIcon: _controller.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            padding: EdgeInsets.zero,
-                            onPressed: () {
-                              _controller.clear();
-                              _focusNode.requestFocus();
-                            },
-                          )
-                        : null,
-                    hintText: '搜索歌曲、歌手、专辑',
-                    hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                ),
-                if (!_focusNode.hasFocus && _controller.text.isNotEmpty)
-                  Positioned.fill(
-                    left: 46,
-                    right: 46,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: () => _focusNode.requestFocus(),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: IgnorePointer(
-                          child: MarqueeText(
-                            text: _controller.text,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        ElevatedButton(
-          onPressed: _controller.text.trim().isNotEmpty
-              ? _onSubmit
-              : () => Navigator.of(context).pop(),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: colorScheme.primary,
-            foregroundColor: colorScheme.onPrimary,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.xxl),
-            ),
-          ),
-          child: Text(
-            _controller.text.trim().isNotEmpty ? '搜索' : '取消',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
-      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height;
-    final colorScheme = Theme.of(context).colorScheme;
-    // 车机式搜索栏仅在车机模式开启时使用，普通横屏用标准布局。
-    final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
-
-    if (isCarMode) {
-      return Scaffold(
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-            child: Column(
-              children: [
-                _buildCarSearchHeader(context, colorScheme),
-                const SizedBox(height: 16),
-                Expanded(child: _buildBody(context)),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return LiquidGlassBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          toolbarHeight: 64,
-          titleSpacing: 4,
-          title: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              border: Border.all(color: colorScheme.outlineVariant),
-            ),
-            child: SizedBox(
-              height: 42,
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  TextField(
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _onSubmit(),
-                    textAlignVertical: TextAlignVertical.center,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w500,
-                      color:
-                          (!_focusNode.hasFocus && _controller.text.isNotEmpty)
-                          ? Colors.transparent
-                          : colorScheme.onSurface,
-                    ),
-                    cursorColor: colorScheme.primary,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 36,
-                        minHeight: 38,
-                      ),
-                      // 搜索按钮：点一下即用当前输入主动发起搜索，
-                      // 与键盘上的「搜索」键、回车行为一致。
-                      prefixIcon: IconButton(
-                        icon: Icon(
-                          Icons.search_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                          size: 20,
-                        ),
-                        padding: EdgeInsets.zero,
-                        splashRadius: 16,
-                        tooltip: '搜索',
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 38,
-                        ),
-                        onPressed: _onSubmit,
-                      ),
-                      suffixIconConstraints: const BoxConstraints(
-                        minWidth: 36,
-                        minHeight: 38,
-                      ),
-                      suffixIcon: _controller.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              padding: EdgeInsets.zero,
-                              splashRadius: 16,
-                              constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 38,
-                              ),
-                              onPressed: () {
-                                _controller.clear();
-                                _focusNode.requestFocus();
-                              },
-                            )
-                          : null,
-                      hintText: '搜索歌曲、歌手、专辑',
-                      hintStyle: TextStyle(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 14,
-                      ),
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 0,
-                      ),
-                    ),
-                  ),
-                  if (!_focusNode.hasFocus && _controller.text.isNotEmpty)
-                    Positioned.fill(
-                      left: 36,
-                      right: 36,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: () => _focusNode.requestFocus(),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: IgnorePointer(
-                            child: MarqueeText(
-                              text: _controller.text,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w500,
-                                color: colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            // 有内容时右上角是「搜索」，点一下主动发起搜索；
-            // 输入框清空后变回「取消」，点了关闭搜索页。
-            TextButton(
-              onPressed: _controller.text.trim().isNotEmpty
-                  ? _onSubmit
-                  : () => Navigator.of(context).pop(),
-              child: Text(
-                _controller.text.trim().isNotEmpty ? '搜索' : '取消',
-                style: TextStyle(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-          ],
-        ),
-        body: AdaptiveContentPadding(
-          child: Stack(
-            children: [
-              Positioned.fill(child: _buildBody(context)),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: MediaQuery.paddingOf(context).bottom + 10,
-                child: MiniPlayer(player: widget.player, auth: widget.auth),
-              ),
-              Positioned(
-                right: 20,
-                bottom:
-                    MediaQuery.paddingOf(context).bottom +
-                    AppLayout.miniPlayerHeight +
-                    AppLayout.miniPlayerGap +
-                    8,
-                child: ScrollToTopButton(controller: _resultsScrollController),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody(BuildContext context) {
-    final text = _controller.text.trim();
-
-    return Column(
-      children: [
-        // 类型/平台切换栏（仅搜索状态下显示）
-        if (text.isNotEmpty || _searched) ...[
-          _TypeSelector(type: _type, onChanged: _switchType),
-          // 专辑搜索目前仅酷狗源支持，歌曲搜索才显示平台切换
-          if (_type == _SearchType.song)
-            _PlatformSelector(platform: _platform, onChanged: _switchPlatform),
-        ],
-        Expanded(child: _buildContent(context, text)),
-      ],
-    );
-  }
-
-  Widget _buildContent(BuildContext context, String text) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    // 只有输入框内容与上次搜索词一致时才展示结果，否则回到联想词，
-    // 保证「改了词就能看到新的联想词」而不是停留在旧结果上。
-    final showResults =
-        _searched && text.isNotEmpty && text == _lastSearchedKeyword;
-
-    if (showResults) {
-      if (_searchError case final error?) {
-        return _SearchFeedback(title: error, onRetry: _onSubmit);
-      }
-      if (_type == _SearchType.album) {
-        return _albums.isEmpty
-            ? _SearchFeedback(title: '没有找到「$text」相关专辑')
-            : _AlbumResults(
-                albums: _albums,
-                onTap: _openAlbum,
-                controller: _resultsScrollController,
-              );
-      }
-      return _results.isEmpty
-          ? _SearchFeedback(title: '没有找到「$text」相关歌曲')
-          : _SearchResults(
-              songs: _results,
-              onPlay: _playSong,
-              isLiked: (song) => widget.auth.isLiked(song),
-              onLikeTap: (song) =>
-                  FavoriteAction.toggle(context, widget.auth, song),
-              auth: widget.auth,
-              player: widget.player,
-              onViewArtist: _openArtist,
-              controller: _resultsScrollController,
-            );
-    }
-
-    if (text.isEmpty) {
-      if (_showHotSearch && _hotLoading) {
-        return const _HotSearchSkeleton();
-      }
-
-      final size = MediaQuery.sizeOf(context);
-      final isLandscape = size.width > size.height;
-      // 三列热搜布局是车机专属，普通横屏走下面的标准布局。
-      final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
-
-      if (isCarMode) {
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(0, 8, 0, 16),
-          children: [
-            if (_searchHistory.isNotEmpty) ...[
-              AppSectionHeader(
-                title: '搜索历史',
-                action: IconButton(
-                  tooltip: '清空搜索历史',
-                  onPressed: () async {
-                    await _historyService.clear();
-                    _loadSearchHistory();
-                    if (mounted) {
-                      Toast.show('已清空搜索历史', type: ToastType.info);
-                    }
-                  },
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _searchHistory.map((keyword) {
-                  return _HistoryChip(
-                    keyword: keyword,
-                    onTap: () => _onKeywordTap(keyword),
-                    onDelete: () async {
-                      await _historyService.remove(keyword);
-                      _loadSearchHistory();
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 24),
-            ],
-            if (_showHotSearch && _hotCategories.isNotEmpty) ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (
-                    var i = 0;
-                    i < math.min(3, _hotCategories.length);
-                    i++
-                  ) ...[
-                    Expanded(
-                      child: _CarHotSearchColumn(
-                        category: _hotCategories[i],
-                        onTap: _onKeywordTap,
-                      ),
-                    ),
-                    if (i < math.min(3, _hotCategories.length) - 1)
-                      const SizedBox(width: 24),
-                  ],
-                ],
-              ),
-            ],
-          ],
-        );
-      }
-
-      // 历史记录 + 热搜面板共存于一个可滚动列表
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 160),
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: Column(
         children: [
-          if (_searchHistory.isNotEmpty) ...[
-            AppSectionHeader(
-              title: '搜索历史',
-              action: IconButton(
-                tooltip: '清空搜索历史',
-                onPressed: () async {
-                  await _historyService.clear();
-                  _loadSearchHistory();
-                  if (mounted) {
-                    Toast.show('已清空搜索历史', type: ToastType.info);
-                  }
-                },
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
+          _searchBar(scheme),
+          if (_searched) _scopeTabs(scheme),
+          if (_searched && _sources.length > 1)
+            GlassChipBar(
+              labels: <String>[for (final s in _sources) s.name],
+              selectedIndex: _sources.indexWhere((s) => s.id == _source?.id),
+              onSelected: (index) => _switchSource(_sources[index]),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              leadingIcon: Icons.cloud_done_rounded,
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _searchHistory.map((keyword) {
-                return _HistoryChip(
-                  keyword: keyword,
-                  onTap: () => _onKeywordTap(keyword),
-                  onDelete: () async {
-                    await _historyService.remove(keyword);
-                    _loadSearchHistory();
-                  },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 24),
-          ],
-          if (!_showHotSearch || _hotCategories.isEmpty)
-            const SizedBox.shrink()
-          else
-            // 热搜面板内部使用 Column + Expanded 结构，
-            // 这里用固定高度 SizedBox 提供布局边界。
-            SizedBox(
-              height: 550,
-              child: _HotSearchPanel(
-                categories: _hotCategories,
-                onTap: _onKeywordTap,
-              ),
-            ),
-        ],
-      );
-    }
-
-    if (_suggestLoading && _suggestions.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(top: 24),
-        child: Center(
-          child: SizedBox.square(
-            dimension: 22,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-
-    // 联想词列表：首行固定给出「搜索 <关键词>」，即使接口没返回联想词，
-    // 也能明确地主动发起搜索；其余行点击后填入并直接搜索。
-    return _SuggestionList(
-      keyword: text,
-      suggestions: _suggestions,
-      onTap: _onKeywordTap,
-      onSubmit: _onSubmit,
-    );
-  }
-}
-
-/// 联想词列表。
-///
-/// 交互：点击任意一行 → 填入该词并立即搜索；首行永远是当前输入词本身，
-/// 用于在接口没给联想词时也能直接搜索。
-class _SuggestionList extends StatelessWidget {
-  const _SuggestionList({
-    required this.keyword,
-    required this.suggestions,
-    required this.onTap,
-    required this.onSubmit,
-  });
-
-  final String keyword;
-  final List<String> suggestions;
-  final ValueChanged<String> onTap;
-  final VoidCallback onSubmit;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    // 去掉与输入词完全相同的联想词，避免首行重复
-    final items = suggestions
-        .where((item) => item.trim() != keyword)
-        .toList(growable: false);
-
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 160),
-      itemCount: items.length + 1,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        indent: 58,
-        color: colorScheme.outlineVariant.withValues(alpha: .4),
-      ),
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return ListTile(
-            leading: Icon(Icons.search_rounded, color: colorScheme.primary),
-            title: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: '搜索 ',
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  TextSpan(
-                    text: keyword,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Icon(
-              Icons.arrow_forward_rounded,
-              size: 18,
-              color: colorScheme.onSurfaceVariant,
-            ),
-            onTap: onSubmit,
-          );
-        }
-        final item = items[index - 1];
-        return ListTile(
-          leading: Icon(
-            Icons.search_rounded,
-            color: colorScheme.onSurfaceVariant,
-          ),
-          title: _HighlightedKeyword(text: item, keyword: keyword),
-          onTap: () => onTap(item),
-        );
-      },
-    );
-  }
-}
-
-/// 联想词文本：命中关键词的片段用主题色加粗，方便一眼看清补全内容。
-class _HighlightedKeyword extends StatelessWidget {
-  const _HighlightedKeyword({required this.text, required this.keyword});
-
-  final String text;
-  final String keyword;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final base = theme.textTheme.bodyLarge?.copyWith(
-      fontWeight: FontWeight.w600,
-    );
-    final lowerText = text.toLowerCase();
-    final lowerKeyword = keyword.toLowerCase();
-    final index = lowerKeyword.isEmpty ? -1 : lowerText.indexOf(lowerKeyword);
-
-    if (index < 0) {
-      return Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: base,
-      );
-    }
-
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: text.substring(0, index), style: base),
-          TextSpan(
-            text: text.substring(index, index + keyword.length),
-            style: base?.copyWith(
-              color: colorScheme.primary,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          TextSpan(text: text.substring(index + keyword.length), style: base),
+          Expanded(child: _body(scheme)),
+          MiniPlayer(player: widget.player, auth: widget.auth),
         ],
       ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
-}
-
-/// 类型切换选择器（单曲/专辑）。
-class _TypeSelector extends StatelessWidget {
-  const _TypeSelector({required this.type, required this.onChanged});
-
-  final _SearchType type;
-  final ValueChanged<_SearchType> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 4),
-      child: AppSegmentedControl<_SearchType>(
-        values: _SearchType.values,
-        selected: type,
-        labelBuilder: (value) => value == _SearchType.song ? '单曲' : '专辑',
-        onSelected: onChanged,
-      ),
-    );
-  }
-}
-
-/// 平台切换选择器。
-class _PlatformSelector extends StatelessWidget {
-  const _PlatformSelector({required this.platform, required this.onChanged});
-
-  final _SearchPlatform platform;
-  final ValueChanged<_SearchPlatform> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
-      child: AppSegmentedControl<_SearchPlatform>(
-        values: _SearchPlatform.values,
-        selected: platform,
-        labelBuilder: (value) => value == _SearchPlatform.kugou ? '酷狗' : '网易云',
-        onSelected: onChanged,
-      ),
-    );
-  }
-}
-
-class _HotSearchSkeleton extends StatefulWidget {
-  const _HotSearchSkeleton();
-
-  @override
-  State<_HotSearchSkeleton> createState() => _HotSearchSkeletonState();
-}
-
-class _HotSearchSkeletonState extends State<_HotSearchSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-    _animation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeInOutSine,
     );
   }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseColor = Theme.of(context).colorScheme.onSurface;
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, _) {
-        final alpha = isDark
-            ? .06 + _animation.value * .08
-            : .08 + _animation.value * .10;
-        final color = baseColor.withValues(alpha: alpha);
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 160),
+  Widget _searchBar(ColorScheme scheme) {
+    final hasText = _controller.text.trim().isNotEmpty;
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+        child: Row(
           children: [
-            _SkeletonBlock(height: 22, width: 80, color: color),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 36,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: 6,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (_, _) => _SkeletonBlock(
-                  height: 32,
-                  width: 72,
-                  radius: 16,
-                  color: color,
-                ),
-              ),
+            IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
             ),
-            const SizedBox(height: 22),
-            for (var i = 0; i < 10; i++) ...[
-              Padding(
-                padding: EdgeInsets.only(bottom: i < 9 ? 10 : 0),
+            Expanded(
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: .5),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
                 child: Row(
                   children: [
-                    _SkeletonBlock(height: 16, width: 22, color: color),
-                    const SizedBox(width: 14),
-                    Expanded(child: _SkeletonBlock(height: 16, color: color)),
+                    // 聚焦时放大镜让位：光标里已经说明这里是输入框，
+                    // 再挂一个图标反而挤掉正文。
+                    AnimatedOpacity(
+                      duration: AppMotion.fast,
+                      opacity: _focused ? 0 : 1,
+                      child: AnimatedSize(
+                        duration: AppMotion.fast,
+                        child: _focused
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Icon(
+                                  Icons.search_rounded,
+                                  size: 18,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        focusNode: _focusNode,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _submit(),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w500,
+                          color: scheme.onSurface,
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          hintText: _focused ? '搜歌曲、歌手、歌单、专辑' : '搜索歌曲、歌手、歌单',
+                          hintStyle: TextStyle(
+                            fontSize: 14.5,
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: .8,
+                            ),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_focused && hasText)
+                      IconButton(
+                        tooltip: '搜索',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 28,
+                          height: 28,
+                        ),
+                        iconSize: 18,
+                        onPressed: _submit,
+                        icon: Icon(
+                          Icons.arrow_forward_rounded,
+                          color: scheme.onSurface,
+                        ),
+                      )
+                    else if (!_focused && hasText)
+                      IconButton(
+                        tooltip: '清空',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 28,
+                          height: 28,
+                        ),
+                        iconSize: 16,
+                        onPressed: () {
+                          _controller.clear();
+                          setState(() {
+                            _searched = false;
+                            _songs = const [];
+                            _collections = const [];
+                            _keyword = '';
+                          });
+                        },
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ],
+            ),
           ],
-        );
-      },
-    );
-  }
-}
-
-class _SkeletonBlock extends StatelessWidget {
-  const _SkeletonBlock({
-    this.height = 16,
-    this.width,
-    this.radius = 4,
-    required this.color,
-  });
-
-  final double height;
-  final double? width;
-  final double radius;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      width: width,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(radius),
-      ),
-    );
-  }
-}
-
-class _HotSearchPanel extends StatefulWidget {
-  const _HotSearchPanel({required this.categories, required this.onTap});
-
-  final List<SearchHotCategory> categories;
-  final ValueChanged<String> onTap;
-
-  @override
-  State<_HotSearchPanel> createState() => _HotSearchPanelState();
-}
-
-class _HotSearchPanelState extends State<_HotSearchPanel> {
-  late final PageController _pageController;
-  var _page = 0;
-  var _pageScrolling = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController();
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final categories = widget.categories;
-    if (categories.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: AppSectionHeader(title: '热搜'),
         ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.zero,
-            itemCount: categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (context, index) {
-              final active = index == _page;
-              return _CategoryTab(
-                label: categories[index].name,
-                active: active,
-                onTap: () {
-                  _pageScrolling = true;
-                  _pageController.animateToPage(
-                    index,
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
-                  );
-                },
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              if (notification is ScrollStartNotification) {
-                _pageScrolling = true;
-              } else if (notification is ScrollEndNotification) {
-                final page = (_pageController.page ?? _page.toDouble())
-                    .round()
-                    .clamp(0, categories.length - 1);
-                setState(() {
-                  _page = page;
-                  _pageScrolling = false;
-                });
-              }
-              return false;
-            },
-            child: PageView.builder(
-              controller: _pageController,
-              onPageChanged: (page) {
-                if (!_pageScrolling) setState(() => _page = page);
-              },
-              itemCount: categories.length,
-              itemBuilder: (context, index) {
-                return _CategoryKeywordList(
-                  keywords: categories[index].keywords,
-                  onTap: widget.onTap,
-                );
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CategoryTab extends StatelessWidget {
-  const _CategoryTab({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: active,
-      onSelected: (_) => onTap(),
-      showCheckmark: false,
-    );
-  }
-}
-
-class _CategoryKeywordList extends StatelessWidget {
-  const _CategoryKeywordList({required this.keywords, required this.onTap});
-
-  final List<SearchHotKeyword> keywords;
-  final ValueChanged<String> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return AppPanel(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: ListView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemCount: keywords.length,
-        itemBuilder: (context, index) {
-          final item = keywords[index];
-          final rank = index + 1;
-          return InkWell(
-            onTap: () => onTap(item.keyword),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 28,
-                    child: Text(
-                      '$rank',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: _rankWeight(rank),
-                        color: _rankColor(rank, colorScheme),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      item.keyword,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (rank <= 3 &&
-                      item.reason != null &&
-                      item.reason!.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _rankColor(
-                          rank,
-                          colorScheme,
-                        ).withValues(alpha: .14),
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
-                      ),
-                      child: Text(
-                        '热',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: _rankColor(rank, colorScheme),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }
 
-  FontWeight _rankWeight(int rank) {
-    return rank <= 3 ? FontWeight.w900 : FontWeight.w600;
-  }
-
-  Color _rankColor(int rank, ColorScheme colorScheme) {
-    return switch (rank) {
-      1 => const Color(0xFFFF2D55),
-      2 => const Color(0xFFFF6B35),
-      3 => const Color(0xFFFFB020),
-      _ => colorScheme.onSurfaceVariant,
-    };
-  }
-}
-
-/// 专辑搜索结果列表。
-class _AlbumResults extends StatelessWidget {
-  const _AlbumResults({
-    required this.albums,
-    required this.onTap,
-    this.controller,
-  });
-
-  final List<ArtistAlbum> albums;
-  final ValueChanged<ArtistAlbum> onTap;
-  final ScrollController? controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return ListView.separated(
-      controller: controller,
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 160),
-      itemCount: albums.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 2),
-      itemBuilder: (context, index) {
-        final album = albums[index];
-        final subtitle = [
-          if (album.authorName != null && album.authorName!.isNotEmpty)
-            album.authorName!,
-          if (album.publishDate != null && album.publishDate!.isNotEmpty)
-            album.publishDate!,
-        ].join(' · ');
-        return InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          onTap: () => onTap(album),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-            child: Row(
-              children: [
-                Artwork(url: album.coverUrl, size: 58, borderRadius: 8),
-                const SizedBox(width: 12),
-                Expanded(
+  Widget _scopeTabs(ColorScheme scheme) {
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        children: [
+          for (final scope in SourceSearchScope.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 18),
+              child: Center(
+                child: GestureDetector(
+                  onTap: () => _switchScope(scope),
+                  behavior: HitTestBehavior.opaque,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        album.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14.5,
+                        scope.label,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: scope == _scope
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                          color: scope == _scope
+                              ? scheme.onSurface
+                              : scheme.onSurfaceVariant,
                         ),
                       ),
-                      if (subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w500,
-                                fontSize: 13,
-                              ),
+                      const SizedBox(height: 4),
+                      AnimatedContainer(
+                        duration: AppMotion.fast,
+                        height: 3,
+                        width: scope == _scope ? 18 : 0,
+                        decoration: BoxDecoration(
+                          color: scheme.onSurface,
+                          borderRadius: BorderRadius.circular(2),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                Icon(Icons.chevron_right_rounded, color: colorScheme.outline),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SearchResults extends StatelessWidget {
-  const _SearchResults({
-    required this.songs,
-    required this.onPlay,
-    required this.isLiked,
-    required this.onLikeTap,
-    required this.auth,
-    required this.player,
-    required this.onViewArtist,
-    this.controller,
-  });
-
-  final List<Song> songs;
-  final void Function(Song song) onPlay;
-  final bool Function(Song song) isLiked;
-  final void Function(Song song) onLikeTap;
-  final AuthController auth;
-  final PlayerController player;
-  final void Function(Song song) onViewArtist;
-  final ScrollController? controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return ListView.separated(
-      controller: controller,
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 160),
-      itemCount: songs.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 2),
-      itemBuilder: (context, index) {
-        final song = songs[index];
-        // 其他平台歌曲（如网易云）仅支持播放，不支持收藏等操作
-        final isExternal = song.source != SongSource.kugou;
-        final artwork = SongArtwork(song: song, size: 58, borderRadius: 8);
-        return ListenableSelector<({bool active, bool playing})>(
-          listenable: player.playbackTrackNotifier,
-          selector: () {
-            final active = player.currentSong?.hash == song.hash;
-            return (active: active, playing: active && player.isPlaying);
-          },
-          child: artwork,
-          builder: (context, trackState, cachedArtwork) {
-            final active = trackState.active;
-            final activeColor = colorScheme.primary;
-            final titleStyle = Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: active ? activeColor : null,
-              fontWeight: FontWeight.w700,
-              fontSize: 14.5,
-            );
-            return InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              onTap: () => onPlay(song),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(
-                  vertical: 9,
-                  horizontal: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: active
-                      ? activeColor.withValues(alpha: .08)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
-                child: Row(
-                  children: [
-                    Stack(
-                      children: [
-                        cachedArtwork!,
-                        if (active)
-                          Positioned(
-                            right: 5,
-                            bottom: 5,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface
-                                    .withValues(alpha: .88),
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(3),
-                                child: NowPlayingBadge(
-                                  active: active,
-                                  playing: trackState.playing,
-                                  color: activeColor,
-                                  size: 14,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: active
-                                    ? MarqueeText(
-                                        text: song.title,
-                                        style: titleStyle,
-                                      )
-                                    : Text(
-                                        song.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: titleStyle,
-                                      ),
-                              ),
-                                  if (song.needsVip) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.error.withValues(
-                                          alpha: .16,
-                                        ),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        'VIP',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: colorScheme.error,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 10,
-                                            ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                song.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(
-                                      color: active
-                                          ? activeColor.withValues(alpha: .72)
-                                          : colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 13,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        if (!isExternal)
-                          AnimatedBuilder(
-                            animation: auth,
-                            builder: (context, _) {
-                              final liked = isLiked(song);
-                              return IconButton(
-                                onPressed: () => onLikeTap(song),
-                                icon: Icon(
-                                  liked
-                                      ? Icons.favorite_rounded
-                                      : Icons.favorite_border_rounded,
-                                  color: liked
-                                      ? Colors.redAccent
-                                      : colorScheme.outline,
-                                  size: 27,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              );
-                            },
-                          ),
-                        // 三点菜单对全部源开放：网易云歌曲自 PR #192 起可播
-                        // 可下载（wyy /song/url 解析），不再「仅支持播放」。
-                        // 收藏按钮保留仅酷狗：依赖酷狗账号收藏体系。
-                        IconButton(
-                          tooltip: '更多',
-                          onPressed: () {
-                            showSongActionSheet(
-                              context: context,
-                              song: song,
-                              actions: [
-                                SongSheetAction(
-                                  icon: Icons.queue_music_rounded,
-                                  title: '下一首播放',
-                                  onTap: () => addSongToQueueWithFeedback(
-                                    context: context,
-                                    player: player,
-                                    song: song,
-                                  ),
-                                ),
-                                if (!isExternal) ...[
-                                  SongSheetAction(
-                                    icon: Icons.playlist_add_rounded,
-                                    title: '添加到歌单',
-                                    onTap: () => showAddToPlaylistSheet(
-                                      context: context,
-                                      auth: auth,
-                                      song: song,
-                                    ),
-                                  ),
-                                  SongSheetAction(
-                                    icon: Icons.person_rounded,
-                                    title: '查看歌手',
-                                    onTap: () => onViewArtist(song),
-                                  ),
-                                ],
-                                SongSheetAction(
-                                  icon: Icons.info_outline_rounded,
-                                  title: '详细信息',
-                                  subtitle: '专辑、发行日期、时长、音源',
-                                  onTap: () => openSongDetailPage(
-                                    context,
-                                    song,
-                                    api: player.api,
-                                  ),
-                                ),
-                                if (player.downloadController != null)
-                                  SongSheetAction(
-                                    icon:
-                                        player.downloadController!.isDownloaded(
-                                          song,
-                                        )
-                                        ? Icons.download_done_rounded
-                                        : Icons.download_rounded,
-                                    title:
-                                        player.downloadController!.isDownloaded(
-                                          song,
-                                        )
-                                        ? '已下载'
-                                        : '下载',
-                                    onTap: () => player.downloadController!
-                                        .download(song, player.downloadQuality),
-                                  ),
-                              ],
-                            );
-                          },
-                          icon: const Icon(Icons.more_horiz_rounded),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        );
-  }
-}
-
-class _SearchFeedback extends StatelessWidget {
-  const _SearchFeedback({required this.title, this.onRetry});
-
-  final String title;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final compact = MediaQuery.orientationOf(context) == Orientation.landscape;
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(28, compact ? 12 : 60, 28, 100),
-      child: Column(
-        children: [
-          if (!compact) ...[
-            Icon(
-              onRetry == null
-                  ? Icons.search_off_rounded
-                  : Icons.error_outline_rounded,
-              size: 48,
-              color: colorScheme.primary.withValues(alpha: .64),
-            ),
-            const SizedBox(height: 14),
-          ],
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          if (onRetry != null)
-            TextButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('重试'),
-            )
-          else
-            Text(
-              '换个关键词试试',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
               ),
             ),
         ],
       ),
     );
   }
-}
 
-/// 搜索历史标签 Chip。
-///
-/// 左侧为关键词，右侧带一个删除小图标；整体可点击触发搜索。
-class _HistoryChip extends StatelessWidget {
-  const _HistoryChip({
-    required this.keyword,
-    required this.onTap,
-    required this.onDelete,
-  });
+  Widget _body(ColorScheme scheme) {
+    if (_loadingSources) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_noSource) return _noSourceState(scheme);
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error case final error?) {
+      return _feedback(scheme, '搜索失败', error, retry: true);
+    }
+    if (!_searched) return _historyView(scheme);
 
-  final String keyword;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
+    final empty = _scope == SourceSearchScope.song
+        ? _songs.isEmpty
+        : _collections.isEmpty;
+    if (empty) {
+      return _feedback(
+        scheme,
+        '「${_source?.name ?? ''}」没有找到「$_keyword」相关${_scope.label}',
+        '这个音源可能不支持这类内容，换一个音源或者换个关键词试试',
+      );
+    }
+    return _scope == SourceSearchScope.song ? _songList() : _collectionGrid();
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return InputChip(
-      label: Text(keyword),
-      onPressed: onTap,
-      onDeleted: onDelete,
-      deleteIcon: Icon(
-        Icons.close_rounded,
-        size: 16,
-        color: colorScheme.onSurfaceVariant,
+  Widget _songList() {
+    final currentId = widget.player.currentSong?.id;
+    final playing = widget.player.isPlaying;
+    return ListView.builder(
+      controller: _scroll,
+      padding: const EdgeInsets.only(bottom: 12),
+      itemCount: _songs.length + (_hasMore ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index >= _songs.length) return _moreButton();
+        final song = _songs[index];
+        return GlassSongRow(
+          song: song,
+          index: index + 1,
+          active: song.id == currentId,
+          playing: playing,
+          onTap: () => _playAt(index),
+        );
+      },
+    );
+  }
+
+  Widget _collectionGrid() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = (constraints.maxWidth / 180).floor().clamp(2, 6);
+        return GridView.builder(
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 14,
+            childAspectRatio: _scope == SourceSearchScope.artist ? .82 : .72,
+          ),
+          itemCount: _collections.length + (_hasMore ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index >= _collections.length) {
+              return Center(child: _moreButton());
+            }
+            return SourceCollectionCard(
+              collection: _collections[index],
+              round: _scope == SourceSearchScope.artist,
+              onTap: () => _openCollection(_collections[index]),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _moreButton() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: OutlinedButton.icon(
+          onPressed: _moreLoading ? null : _loadMore,
+          icon: _moreLoading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.expand_more_rounded, size: 18),
+          label: Text(_moreLoading ? '加载中…' : '加载更多'),
+        ),
       ),
     );
   }
-}
 
-class _CarHotSearchColumn extends StatelessWidget {
-  const _CarHotSearchColumn({required this.category, required this.onTap});
-
-  final SearchHotCategory category;
-  final ValueChanged<String> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _historyView(ColorScheme scheme) {
+    if (_historyWords.isEmpty) {
+      return _feedback(scheme, '搜点什么吧', '歌曲、歌手、歌单、专辑都能搜');
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
-        Text(
-          category.name,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w900,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: math.min(6, category.keywords.length),
-          itemBuilder: (context, index) {
-            final item = category.keywords[index];
-            final rank = index + 1;
-            return InkWell(
-              onTap: () => onTap(item.keyword),
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: Text(
-                        '$rank',
-                        style: TextStyle(
-                          fontWeight: rank <= 3
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                          color: rank <= 3
-                              ? Colors.redAccent
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        item.keyword,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                  ],
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '搜索历史',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
-            );
-          },
+            ),
+            TextButton(
+              onPressed: () async {
+                await _history.clear();
+                await _loadHistory();
+              },
+              child: const Text('清空'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final word in _historyWords)
+              InputChip(
+                label: Text(word),
+                onPressed: () {
+                  _controller.text = word;
+                  unawaited(_search(word));
+                },
+                onDeleted: () async {
+                  await _history.remove(word);
+                  await _loadHistory();
+                },
+              ),
+          ],
         ),
       ],
+    );
+  }
+
+  Widget _noSourceState(ColorScheme scheme) {
+    return _feedback(scheme, '还没有可用的音源', '搜索能力来自你导入的插件，先去「设置 → 音源」加一个');
+  }
+
+  Widget _feedback(
+    ColorScheme scheme,
+    String title,
+    String hint, {
+    bool retry = false,
+    Widget? action,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.search_off_rounded,
+              size: 34,
+              color: scheme.onSurfaceVariant.withValues(alpha: .6),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+            if (retry) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () => _search(_keyword),
+                child: const Text('重试'),
+              ),
+            ],
+            if (action != null) ...[const SizedBox(height: 12), action],
+          ],
+        ),
+      ),
     );
   }
 }

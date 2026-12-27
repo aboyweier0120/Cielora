@@ -252,6 +252,7 @@ String? _coverOf(Map<String, dynamic> raw) {
     'picUrl',
     'img',
     'image',
+    'avatar',
   ]) {
     final value = raw[key]?.toString();
     if (value != null && value.trim().isNotEmpty) return value.trim();

@@ -861,6 +861,7 @@ class _AppShellState extends State<AppShell>
           Expanded(
             child: SearchResultsView(
               player: widget.player,
+              auth: widget.auth,
               query: _searchQuery,
               refreshTick: _searchRefresh,
             ),
@@ -1006,7 +1007,6 @@ class _AppShellState extends State<AppShell>
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => SearchPage(
-                  api: widget.api,
                   auth: widget.auth,
                   player: widget.player,
                 ),

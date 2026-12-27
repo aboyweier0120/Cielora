@@ -165,6 +165,26 @@ class LyricPayload {
   static const LyricPayload empty = LyricPayload();
 }
 
+/// 搜索范围。
+///
+/// MusicFree 插件的 `search(query, page, type)` 支持四种 type，
+/// 但各家实现并不齐（汽水只有 `music`，QQ 全空），所以上层要按
+/// 「这家有没有结果」而不是「协议允许不允许」来显示。
+enum SourceSearchScope {
+  song('music', '单曲'),
+  album('album', '专辑'),
+  artist('artist', '歌手'),
+  sheet('sheet', '歌单');
+
+  const SourceSearchScope(this.protocolType, this.label);
+
+  /// 传给插件 `search` 的第三个参数。
+  final String protocolType;
+  final String label;
+
+  bool get isCollective => this != SourceSearchScope.song;
+}
+
 /// 所有音源插件必须实现的统一接口。
 ///
 /// 上层（[SourceManager]、播放器、UI）只依赖本接口，不关心背后是
@@ -198,7 +218,15 @@ abstract class MusicSource {
     String keyword, {
     int page = 1,
     int limit = 30,
+    SourceSearchScope scope = SourceSearchScope.song,
   });
+
+  /// 集合类搜索（专辑 / 歌手 / 歌单）。插件没实现就返回空。
+  Future<List<SourceCollection>> searchCollections(
+    SourceSearchScope scope,
+    String keyword, {
+    int page = 1,
+  }) async => const <SourceCollection>[];
 
   Future<ResolvedUrl> resolve(
     PlatformKey platform,

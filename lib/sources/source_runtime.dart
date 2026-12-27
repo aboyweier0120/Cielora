@@ -175,6 +175,45 @@ class SourceRuntime {
 
   // ------------------------------------------------------------ 集合类浏览
 
+  /// 指定音源的单曲搜索（搜索页用：选谁看谁）。
+  static Future<List<Song>> searchInSource(
+    String sourceId,
+    String keyword, {
+    int page = 1,
+    int limit = 30,
+  }) async {
+    final manager = await ensure();
+    final result = await manager.searchInSource(
+      sourceId,
+      keyword,
+      page: page,
+      limit: limit,
+    );
+    return songsFrom(result.tracks);
+  }
+
+  /// 指定音源的集合类搜索，统一返回可点的集合条目。
+  static Future<List<SourceCollection>> searchCollectionsInSource(
+    String sourceId,
+    SourceSearchScope scope,
+    String keyword, {
+    int page = 1,
+  }) async {
+    final manager = await ensure();
+    return manager.searchCollectionsInSource(
+      sourceId,
+      scope,
+      keyword,
+      page: page,
+    );
+  }
+
+  /// 可做搜索的音源（已就绪的插件）。
+  static Future<List<MusicSource>> searchableSources() async {
+    final manager = await ensure();
+    return manager.sources.where((s) => s.isReady).toList(growable: false);
+  }
+
   /// 可浏览集合内容的插件列表（按插件优先级排好）。
   static Future<List<MusicSource>> catalogSources() async {
     final manager = await ensure();
