@@ -1,0 +1,57 @@
+{
+  "id": "demo_declarative",
+  "name": "示例音源（仅演示格式，不含真实接口）",
+  "version": "1.0.0",
+  "author": "sonora",
+  "description": "演示声明式插件的完整写法，请把 url 换成你自己的接口地址后再导入。",
+  "type": "declarative",
+  "platforms": ["kw", "wy"],
+  "qualities": ["128k", "320k"],
+  "allowHosts": ["api.example.com"],
+  "config": {
+    "baseUrl": "https://api.example.com",
+    "headers": {
+      "User-Agent": "sonora/0.1.0",
+      "Referer": "https://example.com/"
+    },
+    "endpoints": {
+      "search": {
+        "url": "https://api.example.com/search?kw={keyword}&page={page}&limit={limit}&platform={platform}",
+        "method": "GET",
+        "list": "data.list",
+        "hasMore": true,
+        "map": {
+          "id": ["rid", "songId", "id"],
+          "title": ["name", "title"],
+          "artist": "singer",
+          "album": "album",
+          "cover": "pic",
+          "duration": "interval"
+        }
+      },
+      "resolve": {
+        "url": "https://api.example.com/url?id={songId}&level={quality}&platform={platform}",
+        "urlPath": ["data.url", "data.playUrl"],
+        "headersPath": "data.headers"
+      },
+      "lyric": {
+        "url": "https://api.example.com/lyric?id={songId}",
+        "lrcPath": "data.lyric",
+        "krcPath": "data.krc",
+        "translationPath": "data.tlyric"
+      },
+      "playlist": {
+        "url": "https://api.example.com/playlist?id={playlistId}&page={page}",
+        "list": "data.songs",
+        "namePath": "data.name",
+        "coverPath": "data.cover",
+        "descPath": "data.desc",
+        "map": {
+          "id": "id",
+          "title": "name",
+          "artist": "singer"
+        }
+      }
+    }
+  }
+}
