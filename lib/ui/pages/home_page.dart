@@ -13,6 +13,7 @@ import '../../services/cache_service.dart';
 import '../../services/music_api.dart';
 import '../../services/playback_history_service.dart';
 import '../design_tokens.dart';
+import '../layout/skeleton.dart';
 import '../widgets/artwork.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/source_status_chip.dart';
@@ -67,10 +68,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<Song> _history = const <Song>[];
   bool _loading = true;
 
+  /// 问候行要显示到分钟，所以得有个定时器。20 秒一跳，分钟数最多晚 20 秒，
+  /// 肉眼基本看不出来，又不用每秒重建一次。
+  Timer? _clockTimer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _clockTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) {
+        if (mounted) setState(() {});
+      },
+    );
     widget.player.addListener(_onExternalChange);
     widget.auth.addListener(_onExternalChange);
     widget.downloads.addListener(_onExternalChange);
@@ -81,6 +92,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.player.removeListener(_onExternalChange);
     widget.auth.removeListener(_onExternalChange);
@@ -363,7 +375,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    // 用内容区宽度判断，不是窗口宽度：左侧导航栏占了 240，
+    // 按窗口算会在 1024 宽时误判为「宽屏」，两块并排就挤在一起。
+    final wide = SkeletonScope.widthOf(context) >= 900;
     final horizontal = wide ? 32.0 : 16.0;
     final queue = widget.player.queue;
 
@@ -483,7 +497,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String _subtitle() {
     final now = DateTime.now();
     const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-    return '${now.month} 月 ${now.day} 日 · 星期${weekdays[now.weekday - 1]}';
+    // 例：21:47 · 12 月 27 日 · 星期日。24 小时制、补零。
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    return '$hh:$mm · ${now.month} 月 ${now.day} 日 · 星期${weekdays[now.weekday - 1]}';
   }
 }
 
@@ -1264,7 +1281,9 @@ class _SectionBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    // 用内容区宽度判断，不是窗口宽度：左侧导航栏占了 240，
+    // 按窗口算会在 1024 宽时误判为「宽屏」，两块并排就挤在一起。
+    final wide = SkeletonScope.widthOf(context) >= 900;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(0, wide ? 30 : 24, 0, 0),
@@ -1328,7 +1347,9 @@ class _SongRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    // 用内容区宽度判断，不是窗口宽度：左侧导航栏占了 240，
+    // 按窗口算会在 1024 宽时误判为「宽屏」，两块并排就挤在一起。
+    final wide = SkeletonScope.widthOf(context) >= 900;
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 

@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../services/platform_file_dialog.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../design_tokens.dart';
+import '../settings_section.dart';
 import '../widgets/status_bar_overlay.dart';
 
 import '../../config/app_config.dart';
@@ -43,6 +44,7 @@ class SettingsPage extends StatefulWidget {
     this.localMusic,
     this.cache,
     this.downloads,
+    this.initialSection,
   });
 
   final MusicApi api;
@@ -52,6 +54,12 @@ class SettingsPage extends StatefulWidget {
   final LocalMusicController? localMusic;
   final CacheService? cache;
   final DownloadController? downloads;
+
+  /// 打开设置时直接落在某个分类上。
+  ///
+  /// 外壳里点品牌标、点音源徽标都走这里进对应分类，
+  /// 不再 push 独立页面（PRD FR-01.11）。
+  final SettingsSection? initialSection;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -66,40 +74,40 @@ class _SettingsPageState extends State<SettingsPage> {
   CacheService? get cache => widget.cache;
   DownloadController? get downloads => widget.downloads;
 
-  static const List<({_SettingsSection id, String label, IconData icon})>
+  static const List<({SettingsSection id, String label, IconData icon})>
   _sections = [
-    (id: _SettingsSection.source, label: '音源', icon: Icons.hub_rounded),
+    (id: SettingsSection.source, label: '音源', icon: Icons.hub_rounded),
     (
-      id: _SettingsSection.play,
+      id: SettingsSection.play,
       label: '播放',
       icon: Icons.play_circle_outline_rounded,
     ),
-    (id: _SettingsSection.lyric, label: '歌词', icon: Icons.lyrics_outlined),
+    (id: SettingsSection.lyric, label: '歌词', icon: Icons.lyrics_outlined),
     (
-      id: _SettingsSection.appearance,
+      id: SettingsSection.appearance,
       label: '外观',
       icon: Icons.palette_outlined,
     ),
-    (id: _SettingsSection.local, label: '下载', icon: Icons.download_outlined),
+    (id: SettingsSection.local, label: '下载', icon: Icons.download_outlined),
     (
-      id: _SettingsSection.storage,
+      id: SettingsSection.storage,
       label: '存储与诊断',
       icon: Icons.storage_outlined,
     ),
-    (id: _SettingsSection.about, label: '关于', icon: Icons.info_outline_rounded),
+    (id: SettingsSection.about, label: '关于', icon: Icons.info_outline_rounded),
   ];
 
-  static const Map<_SettingsSection, String> _sectionHints = {
-    _SettingsSection.source: '应用不内置任何音源。导入你自己的插件后，搜索、榜单与歌单才会出现在各页面。',
-    _SettingsSection.play: '音质、启动行为与音频中断处理，都只影响这台设备。',
-    _SettingsSection.lyric: '桌面歌词外观、显示时机与歌词延迟。',
-    _SettingsSection.appearance: '黑白双主题、配色与字体，整屏视觉都在这里决定。',
-    _SettingsSection.local: '下载文件放在哪、叫什么名字，以及要不要单独存一份歌词。',
-    _SettingsSection.storage: '缓存占用、运行日志与问题排查入口。',
-    _SettingsSection.about: '版本信息、更新日志与开源许可。',
+  static const Map<SettingsSection, String> _sectionHints = {
+    SettingsSection.source: '应用不内置任何音源。导入你自己的插件后，搜索、榜单与歌单才会出现在各页面。',
+    SettingsSection.play: '音质、启动行为与音频中断处理，都只影响这台设备。',
+    SettingsSection.lyric: '桌面歌词外观、显示时机与歌词延迟。',
+    SettingsSection.appearance: '黑白双主题、配色与字体，整屏视觉都在这里决定。',
+    SettingsSection.local: '下载文件放在哪、叫什么名字，以及要不要单独存一份歌词。',
+    SettingsSection.storage: '缓存占用、运行日志与问题排查入口。',
+    SettingsSection.about: '版本信息、更新日志与开源许可。',
   };
 
-  _SettingsSection _section = _SettingsSection.source;
+  SettingsSection _section = SettingsSection.source;
 
   /// 窄屏下是否已经进入某个一级菜单的内容页。
   bool _compactOpen = false;
@@ -110,6 +118,8 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    final requested = widget.initialSection;
+    if (requested != null) _section = requested;
     unawaited(
       CloseBehaviorStore.load().then((value) {
         if (mounted) setState(() => _closeBehavior = value);
@@ -241,19 +251,19 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _sectionChildren(BuildContext context) {
     switch (_section) {
-      case _SettingsSection.source:
+      case SettingsSection.source:
         return _sourceSectionChildren(context);
-      case _SettingsSection.play:
+      case SettingsSection.play:
         return _playSectionChildren(context);
-      case _SettingsSection.lyric:
+      case SettingsSection.lyric:
         return _lyricSectionChildren(context);
-      case _SettingsSection.appearance:
+      case SettingsSection.appearance:
         return _appearanceSectionChildren(context);
-      case _SettingsSection.local:
+      case SettingsSection.local:
         return _localSectionChildren(context);
-      case _SettingsSection.storage:
+      case SettingsSection.storage:
         return _storageSectionChildren(context);
-      case _SettingsSection.about:
+      case SettingsSection.about:
         return _aboutSectionChildren(context);
     }
   }
@@ -1213,7 +1223,7 @@ class _CacheItem extends StatelessWidget {
   }
 }
 
-enum _SettingsSection { source, play, lyric, appearance, local, storage, about }
+// 分类枚举在 lib/ui/settings_section.dart，外壳入口与事件总线共用同一份。
 
 /// 设置页左栏的一行：只有菜单名，选中用浅色圆角块 + 右侧竖条。
 class _SettingsRailItem extends StatelessWidget {

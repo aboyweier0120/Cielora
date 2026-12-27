@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../ui/settings_section.dart';
+
 /// 全局 UI 事件（小部件/深链等外部入口 → 应用内导航）。
 class AppEvents {
   AppEvents._();
@@ -28,10 +30,25 @@ class AppEvents {
     return pending;
   }
 
-  /// 全局快捷键请求打开设置页（如 macOS `Cmd+,`）。
+  /// 全局快捷键请求打开设置页（如 macOS `Cmd+,`），或外壳入口请求落到某个分类。
   static final ValueNotifier<int> openSettingsRequest = ValueNotifier<int>(0);
 
-  static void requestOpenSettings() => openSettingsRequest.value++;
+  /// 与 [openSettingsRequest] 配套：指定打开后落在哪一栏。
+  ///
+  /// 品牌标 → 关于、音源徽标 → 音源，都走这条路，不再跳独立页面。
+  static SettingsSection? pendingSettingsSection;
+
+  static void requestOpenSettings({SettingsSection? section}) {
+    pendingSettingsSection = section;
+    openSettingsRequest.value++;
+  }
+
+  /// 取出挂起的分类并清空，避免下次打开设置串味。
+  static SettingsSection? consumePendingSettingsSection() {
+    final section = pendingSettingsSection;
+    pendingSettingsSection = null;
+    return section;
+  }
 
   /// 全局 `Esc` 快捷键在无顶层路由可 pop 时通知 AppShell 关闭覆盖层/队列抽屉。
   static final ValueNotifier<int> escapeRequest = ValueNotifier<int>(0);

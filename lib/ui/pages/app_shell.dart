@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../design_tokens.dart';
+import '../layout/skeleton.dart';
+import '../settings_section.dart';
 
 import 'package:flutter/services.dart';
 
@@ -30,7 +32,6 @@ import '../widgets/player_queue_view.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
-import 'about_page.dart';
 import 'downloaded_songs_page.dart';
 import 'home_page.dart';
 import 'library_page.dart';
@@ -39,6 +40,7 @@ import 'playback_history_page.dart';
 import 'playlists_hub_page.dart';
 import 'player_page.dart';
 import 'search_page.dart';
+import 'search_results_view.dart';
 import 'settings_page.dart';
 import 'source_catalog_page.dart';
 
@@ -82,8 +84,19 @@ class _AppShellState extends State<AppShell>
   bool _waitingForPlayback = false;
   PlayerRoute? _linkedPlayerRoute;
   Route<void>? _settingsRoute;
-  Route<void>? _searchRoute;
   bool _desktopQueueVisible = false;
+
+  /// 搜索是内容区的一种状态，不是一层路由。
+  ///
+  /// 打开后左导航选中项不变，只有右侧内容区换成结果视图；
+  /// 返回键只在搜索态出现，点了清空关键词并回到进入前的那一页。
+  bool _searchMode = false;
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  /// 导航栏当前是否折叠。外壳要靠它算出内容区可用宽度，
+  /// 否则按全窗口算列数会偏多（见 docs/layout-skeleton.md）。
+  bool _railCollapsed = false;
   late final AnimationController _playerController;
   double _playerDragStartValue = 1.0; // 手势开始时动画值
   double _playerDragDistance = 0; // 跟随手指的累计拖动距离
@@ -215,27 +228,72 @@ class _AppShellState extends State<AppShell>
         Navigator.of(context);
   }
 
+  /// 进入搜索态：不 push 路由，只把内容区换成搜索结果。
+  ///
+  /// 左导航选中项保持不变，所以退出时会自然回到进入前的那一页。
   void _openSearch(BuildContext context, {String initialKeyword = ''}) {
-    final navigator = _activeNavigator(context);
     _closePlayer();
-    if (_searchRoute?.isCurrent == true && initialKeyword.isEmpty) {
-      return;
-    }
-    final route = MaterialPageRoute<void>(
-      builder: (_) => SearchPage(
-        api: widget.api,
-        auth: widget.auth,
-        player: widget.player,
-        initialKeyword: initialKeyword,
+    final keyword = initialKeyword.trim();
+    if (keyword.isNotEmpty) _searchController.text = keyword;
+    setState(() {
+      _searchMode = true;
+      _searchQuery = keyword;
+    });
+    _searchFocusNode.requestFocus();
+  }
+
+  /// 退出搜索态：清空关键词、收起输入、内容区回到原来的页面。
+  void _exitSearch() {
+    if (!_searchMode) return;
+    _searchFocusNode.unfocus();
+    _searchController.clear();
+    setState(() {
+      _searchMode = false;
+      _searchQuery = '';
+    });
+  }
+
+  Widget _buildSearchBar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: LayoutSkeleton.topBarHeight,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: '返回（Esc）',
+            icon: const Icon(Icons.arrow_back_rounded, size: 20),
+            onPressed: _exitSearch,
+          ),
+          const SizedBox(width: LayoutSkeleton.spaceXs),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              style: Theme.of(context).textTheme.titleSmall,
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: '搜索歌曲、专辑、歌手或歌单',
+                hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              onChanged: (value) => setState(() => _searchQuery = value.trim()),
+              onSubmitted: (value) =>
+                  setState(() => _searchQuery = value.trim()),
+            ),
+          ),
+          const SizedBox(width: LayoutSkeleton.spaceS),
+        ],
       ),
     );
-    final future = _searchRoute?.isCurrent == true
-        ? navigator.pushReplacement(route)
-        : navigator.push(route);
-    _searchRoute = route;
-    future.whenComplete(() {
-      if (identical(_searchRoute, route)) _searchRoute = null;
-    });
   }
 
   void _onSearchRequest() {
@@ -293,7 +351,7 @@ class _AppShellState extends State<AppShell>
     // 设置页里绝大多数开关都是本地设置，游客必须能进。
     if (!mounted || widget.auth.isRestoring) return;
     _closePlayer();
-    _openSettings(context);
+    _openSettings(context, section: AppEvents.consumePendingSettingsSection());
   }
 
   void _onEscapeRequest() {
@@ -332,6 +390,8 @@ class _AppShellState extends State<AppShell>
     _playerController.removeListener(_syncShellOccluded);
     _playerController.dispose();
     _playerOverlayState.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -510,6 +570,11 @@ class _AppShellState extends State<AppShell>
       setState(() => _desktopQueueVisible = false);
       return;
     }
+    // 搜索态下 Esc 就是那个返回键：清空关键词、回到进入前的页面。
+    if (_searchMode) {
+      _exitSearch();
+      return;
+    }
     final innerNav = _navigatorKey.currentState;
     if (innerNav != null && innerNav.canPop()) {
       unawaited(innerNav.maybePop());
@@ -638,9 +703,18 @@ class _AppShellState extends State<AppShell>
     }
 
     // Original Portrait / Desktop Layout
-    final useNavRail = size.width >= 720;
+    final useNavRail = size.width >= LayoutSkeleton.navRailBreakpoint;
     final useDesktopBar = useNavRail && AdaptiveLayout.isDesktop;
     final portraitIndex = _getPortraitIndex();
+
+    // 内容区可用宽度：有侧栏时扣掉导航栏宽度，移动端直接用窗口宽。
+    // 断点与网格列数都以它为准（见 docs/layout-skeleton.md §3、§4）。
+    final railWidth = _railCollapsed
+        ? LayoutSkeleton.sidebarCollapsedWidth
+        : LayoutSkeleton.sidebarExpandedWidth;
+    final contentWidth = useNavRail
+        ? (size.width - railWidth).clamp(0.0, size.width)
+        : size.width;
 
     Widget pageArea = Stack(
       children: [
@@ -716,6 +790,24 @@ class _AppShellState extends State<AppShell>
     );
 
     Widget mainContent = pageArea;
+
+    // 搜索态：内容区顶上加一条搜索栏，下面整体换成结果视图。
+    // 左栏不动、播放条不动，退出后回到原来那一页。
+    if (_searchMode) {
+      pageArea = Column(
+        children: [
+          _buildSearchBar(context),
+          const Divider(height: 1),
+          Expanded(
+            child: SearchResultsView(
+              player: widget.player,
+              query: _searchQuery,
+            ),
+          ),
+        ],
+      );
+    }
+    mainContent = pageArea;
     if (useNavRail) {
       final railAndContent = Row(
         children: [
@@ -726,6 +818,10 @@ class _AppShellState extends State<AppShell>
             auth: widget.auth,
             api: widget.api,
             player: widget.player,
+            onCollapsedChanged: (collapsed) {
+              if (collapsed == _railCollapsed || !mounted) return;
+              setState(() => _railCollapsed = collapsed);
+            },
           ),
           Expanded(child: pageArea),
         ],
@@ -763,7 +859,12 @@ class _AppShellState extends State<AppShell>
           extendBody: true,
           backgroundColor: Colors.transparent,
           body: LiquidGlassBackground(
-            child: AdaptiveContentPadding(child: mainContent),
+            child: AdaptiveContentPadding(
+              child: SkeletonScope(
+                contentWidth: contentWidth,
+                child: mainContent,
+              ),
+            ),
           ),
           bottomNavigationBar: useNavRail
               ? null
@@ -778,7 +879,9 @@ class _AppShellState extends State<AppShell>
     );
   }
 
-  void _openSettings(BuildContext context) {
+  /// [section] 指定打开后落在哪一栏：品牌标进「关于」、音源徽标进「音源」。
+  /// 一律复用同一个设置路由，不 push 独立页面（PRD FR-01.11）。
+  void _openSettings(BuildContext context, {SettingsSection? section}) {
     if (_settingsRoute?.isCurrent == true) return;
     final route = MaterialPageRoute<void>(
       builder: (_) => SettingsPage(
@@ -789,6 +892,7 @@ class _AppShellState extends State<AppShell>
         downloads: widget.downloads,
         cache: widget.cache,
         localMusic: widget.localMusic,
+        initialSection: section,
       ),
     );
     _settingsRoute = route;
@@ -1285,6 +1389,7 @@ class _KaNavigationRail extends StatefulWidget {
     required this.auth,
     required this.api,
     required this.player,
+    this.onCollapsedChanged,
   });
 
   final int currentIndex;
@@ -1294,14 +1399,17 @@ class _KaNavigationRail extends StatefulWidget {
   final MusicApi api;
   final PlayerController player;
 
+  /// 折叠状态变化时上报给外壳，让内容区宽度算得准。
+  final ValueChanged<bool>? onCollapsedChanged;
+
   @override
   State<_KaNavigationRail> createState() => _KaNavigationRailState();
 }
 
 class _KaNavigationRailState extends State<_KaNavigationRail> {
   static const String _prefKey = 'ui.rail.collapsed';
-  static const double _expandedWidth = 216;
-  static const double _collapsedWidth = 76;
+  static const double _expandedWidth = LayoutSkeleton.sidebarExpandedWidth;
+  static const double _collapsedWidth = LayoutSkeleton.sidebarCollapsedWidth;
 
   bool _collapsed = false;
 
@@ -1315,7 +1423,10 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getBool(_prefKey);
-      if (saved != null && mounted) setState(() => _collapsed = saved);
+      if (saved != null && mounted) {
+        setState(() => _collapsed = saved);
+        widget.onCollapsedChanged?.call(_collapsed);
+      }
     } catch (_) {
       // 读不到偏好就用默认展开
     }
@@ -1323,6 +1434,7 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
 
   Future<void> _toggleCollapsed() async {
     setState(() => _collapsed = !_collapsed);
+    widget.onCollapsedChanged?.call(_collapsed);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefKey, _collapsed);
@@ -1331,13 +1443,10 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
     }
   }
 
-  /// 品牌区点开「关于」：版本、技术栈、作者、更新与打赏都在那一页。
+  /// 品牌区点开「关于」：不再 push 独立 AboutPage，而是走「设置 → 关于」。
+  /// 关于页仍然保留（设置里那一栏就是它），只是入口不再是一级独立页。
   void _openAbout(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AboutPage(api: widget.api, player: widget.player),
-      ),
-    );
+    AppEvents.requestOpenSettings(section: SettingsSection.about);
   }
 
   @override

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_events.dart';
 import '../../sources/plugin_manifest.dart';
 import '../../sources/source_store.dart';
 import '../design_tokens.dart';
-import '../pages/sources_page.dart';
+import '../settings_section.dart';
 
 /// 首页标题旁的状态胶囊。
 ///
@@ -39,9 +40,9 @@ class _SourceStatusChipState extends State<SourceStatusChip> {
   }
 
   Future<void> _openSources() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SourcesPage()),
-    );
+    // 不再 push 独立的音源页：走「设置 → 音源」这一栏（PRD FR-01.11）。
+    AppEvents.requestOpenSettings(section: SettingsSection.source);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
     await _load();
   }
 
