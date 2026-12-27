@@ -108,7 +108,7 @@ docs/               # 设计规范、插件规范、架构决策、验收清单�
 tool/               # 构建与图标生成脚本
 ```
 
-设计规范见 [`docs/design-system.md`](docs/design-system.md)，字体口径见 [`docs/typography.md`](docs/typography.md)，音源插件规范见 [`docs/plugin-spec.md`](docs/plugin-spec.md)。
+设计规范见 [`docs/design-system.md`](docs/design-system.md)，布局骨架见 [`docs/layout-skeleton.md`](docs/layout-skeleton.md)，字体口径见 [`docs/typography.md`](docs/typography.md)，音源插件规范见 [`docs/plugin-spec.md`](docs/plugin-spec.md)。
 
 产品需求文档见 [`PRD.md`](PRD.md) —— 产品定位、每项功能的优先级与验收标准、平台矩阵与里程碑、已知限制与待决问题都在那里。**动手加功能之前先看它**：里面写了为什么某些事情有意不做。
 
