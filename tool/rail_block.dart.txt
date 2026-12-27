@@ -1,0 +1,442 @@
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isMac = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+    final collapsed = _collapsed;
+
+    final tabs = <_RailTab>[
+      const _RailTab('首页', Icons.home_outlined, Icons.home_rounded),
+      const _RailTab(
+        '排行榜',
+        Icons.leaderboard_outlined,
+        Icons.leaderboard_rounded,
+      ),
+      const _RailTab('电台', Icons.radio_outlined, Icons.radio_rounded),
+      const _RailTab(
+        '我的',
+        Icons.library_music_outlined,
+        Icons.library_music_rounded,
+      ),
+    ];
+
+    return AnimatedContainer(
+      duration: AppMotion.normal,
+      curve: AppMotion.ease,
+      width: collapsed ? _collapsedWidth : _expandedWidth,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border(right: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        child: Column(
+          children: [
+            SizedBox(height: isMac ? 6 : 16),
+            Padding(
+              padding: EdgeInsets.fromLTRB(collapsed ? 10 : 12, 0, 10, 0),
+              child: ListenableBuilder(
+                listenable: widget.auth,
+                builder: (context, _) => _RailAccountButton(
+                  collapsed: collapsed,
+                  isLoggedIn: widget.auth.isLoggedIn,
+                  nickname: widget.auth.session?.nickname,
+                  onTap: () => openAccountEntry(
+                    context,
+                    auth: widget.auth,
+                    api: widget.api,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : 10),
+                child: SizedBox(
+                  height: _kRailItemHeight * (tabs.length + 1),
+                  child: Stack(
+                    children: [
+                      // 单条高亮玻璃：随选中项滑动，尺寸恒定，不会再出现一大一小
+                      AnimatedPositioned(
+                        duration: const Duration(milliseconds: 300),
+                        curve: AppMotion.ease,
+                        top: widget.currentIndex * _kRailItemHeight + 2,
+                        left: 0,
+                        right: 0,
+                        height: _kRailItemHeight - 4,
+                        child: const IgnorePointer(child: _RailHighlight()),
+                      ),
+                      Column(
+                        children: [
+                          for (var i = 0; i < tabs.length; i++)
+                            _RailItem(
+                              label: tabs[i].label,
+                              icon: tabs[i].icon,
+                              selectedIcon: tabs[i].selectedIcon,
+                              selected: widget.currentIndex == i,
+                              collapsed: collapsed,
+                              onTap: () => widget.onTap(i),
+                            ),
+                          _RailItem(
+                            label: '设置',
+                            icon: Icons.settings_outlined,
+                            selectedIcon: Icons.settings_rounded,
+                            selected: false,
+                            collapsed: collapsed,
+                            onTap: widget.onSettings,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+              child: _RailCollapseToggle(
+                collapsed: collapsed,
+                onTap: _toggleCollapsed,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const double _kRailItemHeight = 52;
+
+class _RailTab {
+  const _RailTab(this.label, this.icon, this.selectedIcon);
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+/// 顶部账号入口：品牌标 + 字标，整块可点，悬停提示「登录」。
+class _RailAccountButton extends StatefulWidget {
+  const _RailAccountButton({
+    required this.collapsed,
+    required this.isLoggedIn,
+    required this.nickname,
+    required this.onTap,
+  });
+
+  final bool collapsed;
+  final bool isLoggedIn;
+  final String? nickname;
+  final VoidCallback onTap;
+
+  @override
+  State<_RailAccountButton> createState() => _RailAccountButtonState();
+}
+
+class _RailAccountButtonState extends State<_RailAccountButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final logged = widget.isLoggedIn;
+    final tooltip = logged ? (widget.nickname ?? '账号') : '登录';
+
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 320),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.ease,
+            height: 46,
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.collapsed ? 4 : 6,
+            ),
+            decoration: BoxDecoration(
+              color: _hover
+                  ? scheme.onSurface.withValues(alpha: .06)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Row(
+              mainAxisAlignment: widget.collapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                AnimatedScale(
+                  duration: AppMotion.fast,
+                  curve: AppMotion.ease,
+                  scale: _hover ? 1.06 : 1,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      BrandMark(size: 30),
+                      if (logged)
+                        Positioned(
+                          right: -1,
+                          bottom: -1,
+                          child: Container(
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF34C759),
+                              border: Border.all(
+                                color: scheme.surface,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                AnimatedSize(
+                  duration: AppMotion.fast,
+                  curve: AppMotion.ease,
+                  alignment: Alignment.centerLeft,
+                  child: widget.collapsed
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 10),
+                          child: Text(
+                            'Sonora',
+                            maxLines: 1,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -.6,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 选中态高亮：玻璃圆角条，位置滑动、尺寸固定。
+class _RailHighlight extends StatelessWidget {
+  const _RailHighlight();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            scheme.onSurface.withValues(alpha: dark ? .17 : .11),
+            scheme.onSurface.withValues(alpha: dark ? .09 : .05),
+          ],
+        ),
+        border: Border.all(
+          color: scheme.onSurface.withValues(alpha: dark ? .18 : .10),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? .26 : .05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailItem extends StatefulWidget {
+  const _RailItem({
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+    required this.selected,
+    required this.collapsed,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+  final bool selected;
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  @override
+  State<_RailItem> createState() => _RailItemState();
+}
+
+class _RailItemState extends State<_RailItem> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final fg = widget.selected ? scheme.onSurface : scheme.onSurfaceVariant;
+
+    final content = SizedBox(
+      height: _kRailItemHeight,
+      child: AnimatedContainer(
+        duration: AppMotion.fast,
+        curve: AppMotion.ease,
+        decoration: BoxDecoration(
+          color: _hover && !widget.selected
+              ? scheme.onSurface.withValues(alpha: .05)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        padding: EdgeInsets.symmetric(horizontal: widget.collapsed ? 0 : 14),
+        child: Row(
+          mainAxisAlignment: widget.collapsed
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
+          children: [
+            Icon(
+              widget.selected ? widget.selectedIcon : widget.icon,
+              size: 21,
+              color: fg,
+            ),
+            AnimatedSize(
+              duration: AppMotion.fast,
+              curve: AppMotion.ease,
+              alignment: Alignment.centerLeft,
+              child: widget.collapsed
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        style: textTheme.labelLarge?.copyWith(
+                          color: fg,
+                          fontWeight: widget.selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final interactive = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: content,
+      ),
+    );
+
+    if (!widget.collapsed) return interactive;
+    return Tooltip(
+      message: widget.label,
+      waitDuration: const Duration(milliseconds: 350),
+      child: interactive,
+    );
+  }
+}
+
+/// 折叠 / 展开开关。
+class _RailCollapseToggle extends StatefulWidget {
+  const _RailCollapseToggle({required this.collapsed, required this.onTap});
+
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  @override
+  State<_RailCollapseToggle> createState() => _RailCollapseToggleState();
+}
+
+class _RailCollapseToggleState extends State<_RailCollapseToggle> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: widget.collapsed ? '展开侧栏' : '收起侧栏',
+      waitDuration: const Duration(milliseconds: 320),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.ease,
+            height: 40,
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.collapsed ? 0 : 12,
+            ),
+            decoration: BoxDecoration(
+              color: _hover
+                  ? scheme.onSurface.withValues(alpha: .06)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(
+                color: scheme.onSurface.withValues(alpha: .08),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: widget.collapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                AnimatedRotation(
+                  duration: AppMotion.normal,
+                  curve: AppMotion.ease,
+                  turns: widget.collapsed ? .5 : 0,
+                  child: Icon(
+                    Icons.first_page_rounded,
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                AnimatedSize(
+                  duration: AppMotion.fast,
+                  curve: AppMotion.ease,
+                  alignment: Alignment.centerLeft,
+                  child: widget.collapsed
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            '收起',
+                            maxLines: 1,
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
