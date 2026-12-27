@@ -22,6 +22,8 @@ import '../../services/cache_service.dart';
 import '../../services/close_behavior.dart';
 import '../../services/music_api.dart';
 import '../adaptive_layout.dart';
+import '../widgets/desktop_player_bar.dart';
+import '../widgets/mini_player.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
@@ -192,8 +194,26 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 )
               : (_compactOpen ? content : _buildSectionRail(context)),
+          // 设置是独立框架：导航栏、顶栏、问候行全部让位，只留播放条，
+          // 所以在设置里也能切歌、看进度，返回即回主框架。
+          bottomNavigationBar: AdaptiveLayout.isDesktop
+              ? DesktopPlayerBar(
+                  player: player,
+                  auth: auth,
+                  onOpenPlayer: _openPlayerPage,
+                  onToggleQueue: () {},
+                )
+              : null,
         ),
       ),
+    );
+  }
+
+  /// 设置页里点封面/歌名：和主框架一样打开播放页，返回仍回到设置。
+  void _openPlayerPage() {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    navigator.push(
+      PlayerRoute(player, auth),
     );
   }
 

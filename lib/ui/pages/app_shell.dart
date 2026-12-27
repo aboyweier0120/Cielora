@@ -29,6 +29,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/artwork.dart';
 import '../widgets/car_left_player_panel.dart';
 import '../widgets/player_queue_view.dart';
+import '../widgets/shell_top_bar.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
@@ -94,6 +95,15 @@ class _AppShellState extends State<AppShell>
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+
+  /// 上一次提交搜索的时间：用于三条提交路径之间的去重。
+  DateTime? _lastSubmitAt;
+
+  /// 同一个关键词又按了一次回车时自增，让结果视图重跑一遍。
+  final ValueNotifier<int> _searchRefresh = ValueNotifier<int>(0);
+
+  /// 当前是否是「桌面形态（有顶栏）」：它的搜索框常驻，不需要内置搜索条。
+  bool _desktopSearchEnabled = false;
   /// 导航栏当前是否折叠。外壳要靠它算出内容区可用宽度，
   /// 否则按全窗口算列数会偏多（见 docs/layout-skeleton.md）。
   bool _railCollapsed = false;
@@ -230,21 +240,65 @@ class _AppShellState extends State<AppShell>
 
   /// 进入搜索态：不 push 路由，只把内容区换成搜索结果。
   ///
-  /// 左导航选中项保持不变，所以退出时会自然回到进入前的那一页。
+  /// 桌面形态（有顶栏、有导航栏）下，点顶栏搜索框只聚焦、只让光标闪，
+  /// 内容区一点不动（PRD FR-04.1）；回车后才由 [submitSearch] 切换到结果页。
+  /// 窄屏没有顶栏输入框，仍然沿用旧的「进搜索态 + 自动聚焦」。
   void _openSearch(BuildContext context, {String initialKeyword = ''}) {
     _closePlayer();
     final keyword = initialKeyword.trim();
-    if (keyword.isNotEmpty) _searchController.text = keyword;
+    if (!_desktopSearchEnabled) {
+      // 窄屏：直接进搜索态，输入条自带 autofocus。
+      if (keyword.isNotEmpty) _searchController.text = keyword;
+      setState(() {
+        _searchMode = true;
+        _searchQuery = keyword;
+      });
+      _searchFocusNode.requestFocus();
+      return;
+    }
+    if (keyword.isEmpty) {
+      // 光聚焦，什么都不切。
+      _searchFocusNode.requestFocus();
+      return;
+    }
+    // 深链/快捷键带了关键词：等价于已经回车，直接出结果。
+    _searchController.text = keyword;
+    _submitSearch(keyword);
+  }
+
+  /// 回车/点确认：只有这里才把内容区切到结果页。
+  ///
+  /// 已经在结果页时再回车 = 原地换关键词重搜，不退出重进。
+  void _submitSearch(String raw) {
+    final keyword = raw.trim();
+    debugPrint('[Cielora][search] submit-route "$keyword"');
+    if (keyword.isEmpty) return;
+    // 同一次回车可能同时从 TextField 的 onSubmitted 和顶栏的 KeyEvent 到达：
+    // 同一关键词 350ms 内只算一次，避免结果页白跑一遍请求。
+    final now = DateTime.now();
+    if (_lastSubmitAt != null &&
+        keyword == _searchQuery &&
+        now.difference(_lastSubmitAt!) < const Duration(milliseconds: 350)) {
+      debugPrint('[Cielora][search] submit-dedup "$keyword"');
+      return;
+    }
+    _lastSubmitAt = now;
+    _closePlayer();
+    final changed = !_searchMode || keyword != _searchQuery;
     setState(() {
       _searchMode = true;
       _searchQuery = keyword;
     });
-    _searchFocusNode.requestFocus();
+    if (!changed) {
+      // 同一个关键词又按了一次回车：让结果视图自己重跑一遍。
+      _searchRefresh.value++;
+    }
   }
 
   /// 退出搜索态：清空关键词、收起输入、内容区回到原来的页面。
   void _exitSearch() {
     if (!_searchMode) return;
+    debugPrint('[Cielora][search] exit');
     _searchFocusNode.unfocus();
     _searchController.clear();
     setState(() {
@@ -253,6 +307,9 @@ class _AppShellState extends State<AppShell>
     });
   }
 
+  /// 窄屏专用：没有常驻顶栏，搜索条挂在内容区顶上。
+  ///
+  /// 桌面形态不用它——那边搜索框在顶栏功能区里（docs/layout-skeleton.md §2.1）。
   Widget _buildSearchBar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox(
@@ -285,9 +342,8 @@ class _AppShellState extends State<AppShell>
                   color: scheme.onSurfaceVariant,
                 ),
               ),
-              onChanged: (value) => setState(() => _searchQuery = value.trim()),
-              onSubmitted: (value) =>
-                  setState(() => _searchQuery = value.trim()),
+              // 和桌面一致：输入过程不搜，回车才搜。
+              onSubmitted: _submitSearch,
             ),
           ),
           const SizedBox(width: LayoutSkeleton.spaceS),
@@ -705,6 +761,8 @@ class _AppShellState extends State<AppShell>
     // Original Portrait / Desktop Layout
     final useNavRail = size.width >= LayoutSkeleton.navRailBreakpoint;
     final useDesktopBar = useNavRail && AdaptiveLayout.isDesktop;
+    // 顶栏只属于桌面形态；记下来给搜索入口判断是「只聚焦」还是「进搜索态」。
+    _desktopSearchEnabled = useNavRail;
     final portraitIndex = _getPortraitIndex();
 
     // 内容区可用宽度：有侧栏时扣掉导航栏宽度，移动端直接用窗口宽。
@@ -791,17 +849,20 @@ class _AppShellState extends State<AppShell>
 
     Widget mainContent = pageArea;
 
-    // 搜索态：内容区顶上加一条搜索栏，下面整体换成结果视图。
+    // 搜索态：桌面形态只换内容区，顶栏搜索框常驻；窄屏才临时加一条搜索栏。
     // 左栏不动、播放条不动，退出后回到原来那一页。
     if (_searchMode) {
       pageArea = Column(
         children: [
-          _buildSearchBar(context),
-          const Divider(height: 1),
+          if (!useNavRail) ...[
+            _buildSearchBar(context),
+            const Divider(height: 1),
+          ],
           Expanded(
             child: SearchResultsView(
               player: widget.player,
               query: _searchQuery,
+              refreshTick: _searchRefresh,
             ),
           ),
         ],
@@ -809,12 +870,31 @@ class _AppShellState extends State<AppShell>
     }
     mainContent = pageArea;
     if (useNavRail) {
+      // 顶栏嵌在内容列里：导航栏从窗口顶一直到播放条上沿（logo 在导航栏内），
+      // 顶栏只覆盖内容区宽度，三窗口按钮正好贴窗口右上角（docs §2）。
+      final contentColumn = Column(
+        children: [
+          ShellTopBar(
+            searchController: _searchController,
+            searchFocusNode: _searchFocusNode,
+            searchMode: _searchMode,
+            onSearchSubmitted: _submitSearch,
+            onExitSearch: _exitSearch,
+            onToggleBrightness: _toggleBrightness,
+            onOpenSettings: () {
+              _closePlayer();
+              _openSettings(context);
+            },
+          ),
+          Expanded(child: pageArea),
+        ],
+      );
       final railAndContent = Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _KaNavigationRail(
             currentIndex: portraitIndex,
             onTap: _setPortraitIndex,
-            onSettings: () => _openSettings(context),
             auth: widget.auth,
             api: widget.api,
             player: widget.player,
@@ -823,7 +903,7 @@ class _AppShellState extends State<AppShell>
               setState(() => _railCollapsed = collapsed);
             },
           ),
-          Expanded(child: pageArea),
+          Expanded(child: contentColumn),
         ],
       );
       mainContent = useDesktopBar
@@ -879,8 +959,17 @@ class _AppShellState extends State<AppShell>
     );
   }
 
+  /// 顶栏的日夜切换：直接把主题模式翻过来，和首页那颗按钮同一套行为。
+  Future<void> _toggleBrightness() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    await widget.theme.setThemeMode(
+      isDark ? ThemeMode.light : ThemeMode.dark,
+    );
+  }
+
+  /// 设置页是**独立框架**：push 到根 Navigator，导航栏/顶栏/问候行全部让位，
+  /// 只有播放条要跟着（设置里也能切歌），返回即回主框架。
   /// [section] 指定打开后落在哪一栏：品牌标进「关于」、音源徽标进「音源」。
-  /// 一律复用同一个设置路由，不 push 独立页面（PRD FR-01.11）。
   void _openSettings(BuildContext context, {SettingsSection? section}) {
     if (_settingsRoute?.isCurrent == true) return;
     final route = MaterialPageRoute<void>(
@@ -898,6 +987,8 @@ class _AppShellState extends State<AppShell>
     _settingsRoute = route;
     _activeNavigator(context).push(route).whenComplete(() {
       if (identical(_settingsRoute, route)) _settingsRoute = null;
+      // 设置里可能增删/启停了音源，回来让顶栏徽标重读一次。
+      AppEvents.notifySourceStatusChanged();
     });
   }
 
@@ -1385,7 +1476,6 @@ class _KaNavigationRail extends StatefulWidget {
   const _KaNavigationRail({
     required this.currentIndex,
     required this.onTap,
-    required this.onSettings,
     required this.auth,
     required this.api,
     required this.player,
@@ -1394,7 +1484,6 @@ class _KaNavigationRail extends StatefulWidget {
 
   final int currentIndex;
   final ValueChanged<int> onTap;
-  final VoidCallback onSettings;
   final AuthController auth;
   final MusicApi api;
   final PlayerController player;
@@ -1482,7 +1571,8 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
       child: SafeArea(
         child: Column(
           children: [
-            SizedBox(height: isMac ? 6 : 16),
+            // 品牌区高度对齐顶栏 60，让 logo 和右侧问候行在同一条水平线上。
+            SizedBox(height: isMac ? 6 : 7),
             Padding(
               padding: EdgeInsets.fromLTRB(collapsed ? 10 : 12, 0, 10, 0),
               child: _RailAccountButton(
@@ -1497,7 +1587,7 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : 10),
                 child: SizedBox(
-                  height: _kRailItemHeight * (tabs.length + 1),
+                  height: _kRailItemHeight * tabs.length,
                   child: Stack(
                     children: [
                       // 单条高亮玻璃：随选中项滑动，尺寸恒定，不会再出现一大一小
@@ -1521,14 +1611,6 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
                               collapsed: collapsed,
                               onTap: () => widget.onTap(i),
                             ),
-                          _RailItem(
-                            label: '设置',
-                            icon: Icons.settings_outlined,
-                            selectedIcon: Icons.settings_rounded,
-                            selected: false,
-                            collapsed: collapsed,
-                            onTap: widget.onSettings,
-                          ),
                         ],
                       ),
                     ],

@@ -36,6 +36,45 @@ class LayoutSkeleton {
   /// 出现侧边导航栏的窗口宽度门槛，低于此值走移动端底栏。
   static const double navRailBreakpoint = 720;
 
+  // ---------------- 顶栏内部（docs/layout-skeleton.md §2.1）----------------
+
+  /// 顶栏左内边距，与内容区 16 对齐。
+  static const double topBarPaddingLeft = 16;
+
+  /// 顶栏搜索框高度。36 是 60 高顶栏里留上下各 12 呼吸的最大值。
+  static const double topBarSearchHeight = 36;
+
+  /// 顶栏圆形图标按钮（主题 / 设置）边长。
+  static const double topBarIconButtonSize = 34;
+
+  /// 搜索框右侧确认按钮边长：比顶栏图标按钮小一号，正好塞进 36 高的框里。
+  static const double searchConfirmSize = 28;
+
+  /// 窗口三按钮单宽；高度等于顶栏高，悬停才能铺满整条。
+  static const double windowButtonWidth = 46;
+
+  /// 问候行字号与字距：顶栏里最主要的一行信息，比正文大一档并加粗。
+  static const double greetingFontSize = 15;
+  static const double greetingLetterSpacing = 0;
+
+  /// 音源徽标字号（比问候行小一档）。
+  static const double sourceChipFontSize = 12;
+
+  /// 搜索框宽度规则：内容区宽 × 比例，再夹到上下限。
+  ///
+  /// 不占满整行——右边要留给主题、设置、三窗口按钮。
+  static const double searchWidthMin = 200;
+  static const double searchWidthMax = 400;
+  static const double searchWidthRatio = .30;
+
+  /// 结果页里搜索框略宽一档（有关键词要看），但仍不占满。
+  static const double searchWidthMinSearching = 220;
+  static const double searchWidthMaxSearching = 460;
+  static const double searchWidthRatioSearching = .44;
+
+  /// 内容区窄于此值时，问候行换成紧凑格式，避免 1024 宽被省略号截断。
+  static const double greetingCompactBreakpoint = 860;
+
   // ---------------- 间距阶梯（只用这四档）----------------
 
   /// 图标与文字之间、标签内边距。

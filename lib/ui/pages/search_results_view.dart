@@ -1,11 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import '../../sources/source_runtime.dart';
-import '../../sources/source_store.dart';
 import '../layout/skeleton.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_section.dart';
@@ -36,67 +33,60 @@ extension SearchResultTypeLabel on SearchResultType {
 /// 内容区里的搜索结果视图。
 ///
 /// 它**不是独立页面**：外壳进入「搜索态」时把它放进右侧内容区，
-/// 左导航的选中项保持不变，返回键由外壳提供（PRD FR-04）。
+/// 导航栏选中项保持不变，返回键由顶栏的返回箭头 / Esc 提供（PRD FR-04）。
 class SearchResultsView extends StatefulWidget {
   const SearchResultsView({
     super.key,
     required this.player,
     required this.query,
+    this.refreshTick,
   });
 
   final PlayerController player;
 
-  /// 外壳输入框里的关键词。空串表示还没输入。
+  /// 顶栏输入框里已提交的关键词。空串表示还没提交过。
   final String query;
+
+  /// 同一个关键词又按了一次回车时自增：靠它触发重搜。
+  final ValueNotifier<int>? refreshTick;
 
   @override
   State<SearchResultsView> createState() => _SearchResultsViewState();
 }
 
 class _SearchResultsViewState extends State<SearchResultsView> {
-  /// 边输边搜的防抖时间。太短会把插件打满配额（酷我一类插件一超限就 429）。
-  static const Duration _debounce = Duration(milliseconds: 350);
-
   SearchResultType _type = SearchResultType.song;
   List<Song> _songs = const <Song>[];
   bool _loading = false;
   String? _error;
   int _serial = 0;
-  int _enabledSources = 0;
-  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _loadSourceCount();
+    widget.refreshTick?.addListener(_onRefreshRequested);
     if (widget.query.trim().isNotEmpty) _runSearch();
   }
 
   @override
   void didUpdateWidget(covariant SearchResultsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.query != widget.query) {
-      _timer?.cancel();
-      _timer = Timer(_debounce, () {
-        if (mounted) _runSearch();
-      });
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      oldWidget.refreshTick?.removeListener(_onRefreshRequested);
+      widget.refreshTick?.addListener(_onRefreshRequested);
     }
+    // 提交式：关键词变了就是用户回车了，立刻搜，不再做边输边搜的防抖。
+    if (oldWidget.query != widget.query) _runSearch();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    widget.refreshTick?.removeListener(_onRefreshRequested);
     super.dispose();
   }
 
-  Future<void> _loadSourceCount() async {
-    try {
-      final store = await SourceStore.open();
-      final count = store.load().where((p) => p.enabled).length;
-      if (mounted) setState(() => _enabledSources = count);
-    } catch (_) {
-      // 读不到就当作 0 个，不影响搜索本身。
-    }
+  void _onRefreshRequested() {
+    if (mounted) _runSearch();
   }
 
   Future<void> _runSearch() async {
@@ -129,9 +119,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       setState(() {
         _songs = const <Song>[];
         _loading = false;
-        _error = _enabledSources == 0
-            ? '还没有启用任何音源。去「设置 → 音源」导入一个插件再来搜。'
-            : '这次没搜到，可能是音源临时限流或网络抖动。稍等一下再试。';
+        _error = '这次没搜到，可能是音源临时限流或网络抖动。稍等一下再试。';
       });
     }
   }
@@ -159,12 +147,13 @@ class _SearchResultsViewState extends State<SearchResultsView> {
         Padding(
           padding: EdgeInsets.fromLTRB(
             padding.left,
-            12,
+            LayoutSkeleton.spaceXs,
             padding.right,
-            LayoutSkeleton.spaceS,
+            LayoutSkeleton.spaceXs,
           ),
           child: Row(
             children: [
+              // 只留四个类型，不再挂「全部音源 · N 个」胶囊（用户 2026-12-27 定）。
               AppSegmentedControl<SearchResultType>(
                 values: SearchResultType.values,
                 selected: _type,
@@ -172,8 +161,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
                 onSelected: (value) => setState(() => _type = value),
                 expanded: false,
               ),
-              const SizedBox(width: LayoutSkeleton.spaceS),
-              _SourceCapsule(count: _enabledSources),
             ],
           ),
         ),
@@ -246,38 +233,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: list,
-      ),
-    );
-  }
-}
-
-/// 「全部音源 · N 个」的小胶囊。
-///
-/// 这一版只显示当前生效的音源数量，不做按源筛选——
-/// 插件按平台过滤要走 `search(platforms:)`，等下个阶段一起接。
-class _SourceCapsule extends StatelessWidget {
-  const _SourceCapsule({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final active = count > 0;
-    final label = active ? '全部音源 · $count 个' : '未启用音源';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: scheme.onSurface.withValues(alpha: .05),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: scheme.onSurface.withValues(alpha: .12)),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: scheme.onSurfaceVariant,
-          letterSpacing: .2,
-        ),
       ),
     );
   }

@@ -54,4 +54,12 @@ class AppEvents {
   static final ValueNotifier<int> escapeRequest = ValueNotifier<int>(0);
 
   static void requestEscape() => escapeRequest.value++;
+
+  /// 音源配置可能变了（进设置增删插件、启用/停用）。
+  ///
+  /// 顶栏的音源徽标是常驻的，不像以前每次回首页都重建，
+  /// 所以要靠这个计数器告诉它重新读一遍。
+  static final ValueNotifier<int> sourceStatusRevision = ValueNotifier<int>(0);
+
+  static void notifySourceStatusChanged() => sourceStatusRevision.value++;
 }

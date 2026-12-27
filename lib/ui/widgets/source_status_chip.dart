@@ -6,14 +6,22 @@ import '../../sources/source_store.dart';
 import '../design_tokens.dart';
 import '../settings_section.dart';
 
-/// 首页标题旁的状态胶囊。
+/// 音源状态徽标：绿点=已配置，红点=未配置，点一下进「设置 → 音源」。
 ///
-/// 原来这里写死的是「FLAC · 四端」——纯装饰，看不出软件现在到底能不能放歌。
-/// 改成随音源状态变化的实信息：
-/// 没配音源是琥珀色「未配置音源」，配了就变成绿色「N 个音源已启用」，
-/// 点一下直接进音乐源页，等于把最常见的下一步操作放在最显眼的位置。
+/// 它被放在外壳顶栏的问候行右边，所以默认是紧凑模式：
+/// 字号比问候行小一档，只留「已配置 / 未配置」两个词，数量进 tooltip。
 class SourceStatusChip extends StatefulWidget {
-  const SourceStatusChip({super.key});
+  const SourceStatusChip({
+    super.key,
+    this.compact = false,
+    this.showCount = true,
+  });
+
+  /// 紧凑模式：11 号字、更薄的内边距，用在顶栏。
+  final bool compact;
+
+  /// 是否在文案里带上数量。紧凑模式一般只留状态词。
+  final bool showCount;
 
   @override
   State<SourceStatusChip> createState() => _SourceStatusChipState();
@@ -26,6 +34,14 @@ class _SourceStatusChipState extends State<SourceStatusChip> {
   void initState() {
     super.initState();
     _load();
+    // 设置页里增删/启用音源后，顶栏是常驻的，必须靠这个信号刷新。
+    AppEvents.sourceStatusRevision.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    AppEvents.sourceStatusRevision.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -40,7 +56,7 @@ class _SourceStatusChipState extends State<SourceStatusChip> {
   }
 
   Future<void> _openSources() async {
-    // 不再 push 独立的音源页：走「设置 → 音源」这一栏（PRD FR-01.11）。
+    // 不 push 独立音源页：走「设置 → 音源」这一栏（PRD FR-01.11）。
     AppEvents.requestOpenSettings(section: SettingsSection.source);
     await Future<void>.delayed(const Duration(milliseconds: 400));
     await _load();
@@ -52,23 +68,52 @@ class _SourceStatusChipState extends State<SourceStatusChip> {
     final textTheme = Theme.of(context).textTheme;
     final count = _enabled;
     final active = (count ?? 0) > 0;
-    final label = count == null
-        ? '读取音源…'
-        : (active ? '$count 个音源已启用' : '未配置音源');
+
+    final String label;
+    if (count == null) {
+      label = '读取中';
+    } else if (!active) {
+      label = widget.compact ? '未配置' : '未配置音源';
+    } else if (!widget.showCount) {
+      label = widget.compact ? '已配置' : '已配置音源';
+    } else {
+      label = widget.compact ? '已配置 $count 个' : '$count 个音源已启用';
+    }
+
+    // 未配置必须是「红」而不是琥珀：这是个需要用户动手的信号。
     final dotColor = count == null
         ? scheme.onSurfaceVariant
-        : (active ? const Color(0xFF34C759) : const Color(0xFFE0A100));
+        : (active ? const Color(0xFF34C759) : const Color(0xFFFF3B30));
+
+    final labelStyle = widget.compact
+        ? textTheme.labelSmall?.copyWith(
+            fontSize: 11,
+            height: 1.2,
+            color: scheme.onSurfaceVariant,
+            letterSpacing: .1,
+          )
+        : textTheme.labelSmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            letterSpacing: .2,
+          );
 
     return Tooltip(
-      message: '点这里管理音乐源（网易云 / QQ 音乐 / 汽水等插件）',
-      waitDuration: const Duration(milliseconds: 300),
+      message: count == null
+          ? '正在读取已安装的音源'
+          : (active
+                ? '$count 个音乐源已启用 · 点这里管理'
+                : '还没有配置任何音乐源 · 点这里去导入插件'),
+      waitDuration: const Duration(milliseconds: 320),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _openSources,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.compact ? 8 : 10,
+              vertical: widget.compact ? 2.5 : 4,
+            ),
             decoration: BoxDecoration(
               color: scheme.onSurface.withValues(alpha: .05),
               borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -80,21 +125,15 @@ class _SourceStatusChipState extends State<SourceStatusChip> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 6,
-                  height: 6,
+                  width: widget.compact ? 5 : 6,
+                  height: widget.compact ? 5 : 6,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: dotColor,
                   ),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    letterSpacing: .2,
-                  ),
-                ),
+                SizedBox(width: widget.compact ? 5 : 6),
+                Text(label, style: labelStyle),
               ],
             ),
           ),

@@ -378,6 +378,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // 用内容区宽度判断，不是窗口宽度：左侧导航栏占了 240，
     // 按窗口算会在 1024 宽时误判为「宽屏」，两块并排就挤在一起。
     final wide = SkeletonScope.widthOf(context) >= 900;
+    // 桌面形态下「问候行 + 徽标 + 搜索 + 主题」都在外壳顶栏里了，
+    // 首页不再重复画一遍头（docs/layout-skeleton.md §2.1）。
+    final hasShellTopBar =
+        SkeletonScope.widthOf(context) >= LayoutSkeleton.navRailBreakpoint;
     final horizontal = wide ? 32.0 : 16.0;
     final queue = widget.player.queue;
 
@@ -385,23 +389,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       behavior: const _NoGlowScrollBehavior(),
       child: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(horizontal, wide ? 26 : 14, horizontal, 0),
-            sliver: SliverToBoxAdapter(
-              child: _HomeHeader(
-                wide: wide,
-                greeting: _greeting(),
-                subtitle: _subtitle(),
-                isLoggedIn: widget.auth.isLoggedIn,
-                nickname: widget.auth.session?.nickname,
-                onSearch: _openSearch,
-                onToggleBrightness: _toggleBrightness,
-                onAccount: _openAccount,
+          if (!hasShellTopBar)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                horizontal,
+                wide ? 26 : 14,
+                horizontal,
+                0,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: _HomeHeader(
+                  wide: wide,
+                  greeting: _greeting(),
+                  subtitle: _subtitle(),
+                  isLoggedIn: widget.auth.isLoggedIn,
+                  nickname: widget.auth.session?.nickname,
+                  onSearch: _openSearch,
+                  onToggleBrightness: _toggleBrightness,
+                  onAccount: _openAccount,
+                ),
               ),
             ),
-          ),
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(horizontal, wide ? 22 : 16, horizontal, 0),
+            padding: EdgeInsets.fromLTRB(
+              horizontal,
+              hasShellTopBar ? (wide ? 24 : 18) : (wide ? 22 : 16),
+              horizontal,
+              0,
+            ),
             sliver: SliverToBoxAdapter(
               child: _TopSection(
                 wide: wide,
