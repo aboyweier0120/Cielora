@@ -211,6 +211,16 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_GETMINMAXINFO: {
+      // 最小窗口 1024×640（docs/layout-skeleton.md §2）。按当前 DPI 换算成
+      // 物理像素，否则 150% 缩放下用户能把窗口拖到内容区放不下。
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      const UINT dpi = GetDpiForWindow(hwnd);
+      const double scale = dpi == 0 ? 1.0 : static_cast<double>(dpi) / 96.0;
+      info->ptMinTrackSize.x = static_cast<LONG>(1024 * scale);
+      info->ptMinTrackSize.y = static_cast<LONG>(640 * scale);
+      return 0;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'layout/skeleton.dart';
+
 /// 自适应布局工具类。
 ///
 /// 平板检测基于 Material Design 的 breakpoint：
@@ -61,15 +63,16 @@ class AdaptiveLayout {
     return double.infinity;
   }
 
-  /// 根据屏幕宽度计算网格列数。
+  /// 根据**内容区**可用宽度计算网格列数。
   ///
-  /// 适用于歌单、专辑等网格布局。
+  /// 适用于歌单、专辑等网格布局。宽度取自 [SkeletonScope]（已扣掉导航栏），
+  /// 未包裹时退回窗口宽度。公式与封顶见 `docs/layout-skeleton.md` §4：
+  /// 之前按全窗口宽度算，导致宽屏下列数偏多、卡片被压窄。
   static int gridColumnsFor(BuildContext context, {double minItemWidth = 160}) {
-    final maxWidth = contentMaxWidthFor(context);
-    final effectiveWidth = maxWidth == double.infinity
-        ? MediaQuery.sizeOf(context).width
-        : maxWidth;
-    return (effectiveWidth / minItemWidth).floor().clamp(2, 8);
+    return LayoutSkeleton.columnsFor(
+      SkeletonScope.widthOf(context),
+      targetWidth: minItemWidth,
+    );
   }
 
   /// 手表等极小屏的判定阈值（逻辑像素）。

@@ -68,3 +68,6 @@ lib/assets/fonts/HarmonyOS_Sans_SC_*.ttf
 
 # 实机验收截图（只在仓库根目录产生的临时截图，不进库）
 /*.png
+
+# 本机验收截图，不进仓库
+shots/

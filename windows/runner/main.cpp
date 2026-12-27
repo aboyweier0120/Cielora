@@ -81,7 +81,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   double height = work_height * 0.90 / scale;
   if (width > 1440.0) width = 1440.0;
   if (height > 950.0) height = 950.0;
-  if (width < 960.0) width = 960.0;
+  // 最小窗口与 docs/layout-skeleton.md 的 1024×640 保持一致。
+  if (width < 1024.0) width = 1024.0;
   if (height < 640.0) height = 640.0;
 
   const double left =
