@@ -40,7 +40,6 @@ import 'local_songs_page.dart';
 import 'playback_history_page.dart';
 import 'playlists_hub_page.dart';
 import 'player_page.dart';
-import 'search_page.dart';
 import 'search_results_view.dart';
 import 'settings_page.dart';
 import 'source_catalog_page.dart';
@@ -104,6 +103,7 @@ class _AppShellState extends State<AppShell>
 
   /// 当前是否是「桌面形态（有顶栏）」：它的搜索框常驻，不需要内置搜索条。
   bool _desktopSearchEnabled = false;
+
   /// 导航栏当前是否折叠。外壳要靠它算出内容区可用宽度，
   /// 否则按全窗口算列数会偏多（见 docs/layout-skeleton.md）。
   bool _railCollapsed = false;
@@ -856,6 +856,7 @@ class _AppShellState extends State<AppShell>
               auth: widget.auth,
               query: _searchQuery,
               refreshTick: _searchRefresh,
+              onSearchKeyword: _submitSearch,
             ),
           ),
         ],
@@ -955,9 +956,7 @@ class _AppShellState extends State<AppShell>
   /// 顶栏的日夜切换：直接把主题模式翻过来，和首页那颗按钮同一套行为。
   Future<void> _toggleBrightness() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    await widget.theme.setThemeMode(
-      isDark ? ThemeMode.light : ThemeMode.dark,
-    );
+    await widget.theme.setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 
   /// 设置页是**独立框架**：push 到根 Navigator，导航栏/顶栏/问候行全部让位，
@@ -996,14 +995,7 @@ class _AppShellState extends State<AppShell>
         children: [
           // Search Pill Button
           GestureDetector(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => SearchPage(
-                  auth: widget.auth,
-                  player: widget.player,
-                ),
-              ),
-            ),
+            onTap: () => _openSearch(context),
             child: Container(
               height: 46, // Increased from 38
               padding: const EdgeInsets.symmetric(

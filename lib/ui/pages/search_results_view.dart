@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -6,6 +10,7 @@ import '../../models/music_models.dart';
 import '../../sources/music_source.dart';
 import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
+import '../../services/search_history_service.dart';
 import '../layout/skeleton.dart';
 import '../pages/collection_detail_page.dart';
 import '../widgets/app_feedback.dart';
@@ -41,10 +46,9 @@ extension SearchResultTypeLabel on SearchResultType {
 /// 它不是独立页面：外壳进入「搜索态」时把它放进右侧内容区，导航栏选中项
 /// 保持不变，返回由顶栏返回箭头 / Esc 提供（PRD FR-04）。
 ///
-/// 版面口径（用户 2026-12-27 拍板，参照青听）：顶部四类 → 一行音源 chip →
-/// 选中那一家自己的结果。不做跨音源混排：同一首歌各家版本差别很大，
-/// 混在一起用户不知道自己在听谁家的；歌词 / MV 两类明确砍掉；
-/// 搜索只走用户导入的插件，不回退任何内置接口。
+/// 版面口径见 `docs/search-page-wireframe.md`（用户 2026-12-28 拍板）：
+/// 四类型 → 一行音源 chip（圆点 + 命中数）→ 只显示选中那一个源的结果，
+/// **不做跨源混排**；并发取数、一次性渲染、失败只进提示条不挡内容。
 class SearchResultsView extends StatefulWidget {
   const SearchResultsView({
     super.key,
@@ -52,6 +56,7 @@ class SearchResultsView extends StatefulWidget {
     required this.query,
     this.auth,
     this.refreshTick,
+    this.onSearchKeyword,
   });
 
   final PlayerController player;
@@ -65,31 +70,85 @@ class SearchResultsView extends StatefulWidget {
   /// 同一个关键词又按了一次回车时自增：靠它触发重搜。
   final ValueNotifier<int>? refreshTick;
 
+  /// 未搜索态点历史词时，交回外壳去填输入框并提交。
+  final ValueChanged<String>? onSearchKeyword;
+
   @override
   State<SearchResultsView> createState() => _SearchResultsViewState();
 }
+
+/// 单次搜索里某个音源的取数状态。
+class _SourceQuery {
+  _SourceQuery(this.source);
+
+  final MusicSource source;
+  bool loading = true;
+  String? error;
+  List<Song> songs = const <Song>[];
+  List<SourceCollection> collections = const <SourceCollection>[];
+  int page = 1;
+  bool hasMore = false;
+
+  int get count => songs.length + collections.length;
+  bool get failed => error != null;
+
+  _ChipKind get kind {
+    if (loading) return _ChipKind.loading;
+    if (failed) return _ChipKind.fail;
+    return count > 0 ? _ChipKind.ok : _ChipKind.empty;
+  }
+}
+
+enum _ChipKind { loading, ok, empty, fail }
+
+/// 一次 (关键词, 类型) 的缓存：5 分钟内切 tab、切源不重复打源。
+class _CachedSearch {
+  _CachedSearch(this.queries, this.searchedIds);
+
+  final Map<String, _SourceQuery> queries;
+  final Set<String> searchedIds;
+  final DateTime at = DateTime.now();
+
+  bool get fresh => DateTime.now().difference(at) < const Duration(minutes: 5);
+}
+
+/// 并发上限：一次最多同时打 6 个源。
+const int _concurrency = 6;
+
+/// 单源超时：慢源不许拖着整页不出结果。
+const Duration _sourceTimeout = Duration(seconds: 6);
 
 class _SearchResultsViewState extends State<SearchResultsView> {
   SearchResultType _type = SearchResultType.song;
 
   List<MusicSource> _sources = const <MusicSource>[];
-  MusicSource? _source;
   bool _loadingSources = true;
 
-  List<Song> _songs = const <Song>[];
-  List<SourceCollection> _collections = const <SourceCollection>[];
-  bool _loading = false;
-  bool _hasMore = false;
+  final Map<String, _CachedSearch> _cache = <String, _CachedSearch>{};
+  final Map<String, _SourceQuery> _queries = <String, _SourceQuery>{};
+  final Set<String> _searchedIds = <String>{};
+
+  String? _selectedId;
+  bool _userPicked = false;
   bool _moreLoading = false;
-  int _page = 1;
-  String? _error;
+  bool _tipCollapsed = false;
   int _serial = 0;
+
+  final _history = SearchHistoryService();
+  List<String> _historyWords = const <String>[];
 
   @override
   void initState() {
     super.initState();
     widget.refreshTick?.addListener(_onRefreshRequested);
     _loadSources();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final words = await _history.getHistory();
+    if (!mounted) return;
+    setState(() => _historyWords = words);
   }
 
   @override
@@ -99,7 +158,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       oldWidget.refreshTick?.removeListener(_onRefreshRequested);
       widget.refreshTick?.addListener(_onRefreshRequested);
     }
-    // 提交式：关键词变了就是用户回车了，立刻搜，不再做边输边搜的防抖。
+    // 提交式：关键词变了就是用户回车了，立刻搜。
     if (oldWidget.query != widget.query) _runSearch();
   }
 
@@ -110,8 +169,25 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   }
 
   void _onRefreshRequested() {
-    if (mounted) _runSearch();
+    if (mounted) _runSearch(force: true);
   }
+
+  _SourceQuery? get _current {
+    final id = _selectedId;
+    return id == null ? null : _queries[id];
+  }
+
+  int get _hitTotal => _queries.values
+      .where((query) => !query.failed)
+      .fold(0, (sum, query) => sum + query.count);
+
+  List<_SourceQuery> get _failures =>
+      _queries.values.where((query) => query.failed).toList(growable: false);
+
+  /// 还没搜过的那批源：chip 条末尾留一个入口，点它再跑一批。
+  List<MusicSource> get _unsearched => _sources
+      .where((s) => !_searchedIds.contains(s.id))
+      .toList(growable: false);
 
   Future<void> _loadSources() async {
     try {
@@ -128,7 +204,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       if (!mounted) return;
       setState(() {
         _sources = sources;
-        _source = sources.isEmpty ? null : sources.first;
         _loadingSources = false;
       });
       if (widget.query.trim().isNotEmpty) await _runSearch();
@@ -136,114 +211,199 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       if (!mounted) return;
       setState(() {
         _sources = const <MusicSource>[];
-        _source = null;
         _loadingSources = false;
       });
     }
   }
 
-  Future<void> _runSearch({int page = 1}) async {
+  Future<void> _runSearch({bool force = false}) async {
     final keyword = widget.query.trim();
-    final source = _source;
-    final serial = ++_serial;
-    if (keyword.isEmpty || source == null) {
-      if (mounted) {
-        setState(() {
-          _songs = const <Song>[];
-          _collections = const <SourceCollection>[];
-          _loading = false;
-          _error = null;
-          _hasMore = false;
-          _page = 1;
-        });
-      }
+    if (keyword.isEmpty || _sources.isEmpty) {
+      setState(() {
+        _queries.clear();
+        _searchedIds.clear();
+        _selectedId = null;
+        _userPicked = false;
+      });
       return;
     }
+    final seq = ++_serial;
+    final type = _type;
+    unawaited(_history.add(keyword));
+    unawaited(_loadHistory());
     setState(() {
-      _loading = true;
-      _error = null;
-      _songs = const <Song>[];
-      _collections = const <SourceCollection>[];
-      _hasMore = false;
-      _page = page;
+      _userPicked = false;
+      _selectedId = null;
+      _queries.clear();
+      _searchedIds.clear();
+      _moreLoading = false;
+      _tipCollapsed = false;
     });
-    try {
-      if (_type == SearchResultType.song) {
-        final songs = await SourceRuntime.searchInSource(
-          source.id,
-          keyword,
-          page: page,
-        );
-        if (!mounted || serial != _serial) return;
-        setState(() {
-          _songs = songs;
-          _loading = false;
-          _hasMore = songs.length >= 30;
-        });
-      } else {
-        final items = await SourceRuntime.searchCollectionsInSource(
-          source.id,
-          _type.scope,
-          keyword,
-          page: page,
-        );
-        if (!mounted || serial != _serial) return;
-        setState(() {
-          _collections = items;
-          _loading = false;
-          _hasMore = items.length >= 30;
-        });
-      }
-    } catch (error) {
-      if (!mounted || serial != _serial) return;
+
+    final key = _cacheKey(keyword, type);
+    final cached = _cache[key];
+    if (!force && cached != null && cached.fresh) {
       setState(() {
-        _songs = const <Song>[];
-        _collections = const <SourceCollection>[];
-        _loading = false;
-        _hasMore = false;
-        _error = SourceRuntime.describeError(error);
+        _queries.addAll({
+          for (final entry in cached.queries.entries)
+            entry.key: _restore(entry.value),
+        });
+        _searchedIds.addAll(cached.searchedIds);
+        _selectedId = _bestId();
       });
+      return;
     }
+
+    await _runBatch(
+      seq,
+      keyword,
+      type,
+      _sources.take(_concurrency).toList(growable: false),
+    );
   }
 
-  /// 加载更多：只在同一音源、同一类型、同一关键词下往后翻。
+  String _cacheKey(String keyword, SearchResultType type) =>
+      '${type.name}|$keyword';
+
+  /// 缓存里的对象只读复用，改字段会串味，所以拷一份。
+  _SourceQuery _restore(_SourceQuery cached) {
+    return _SourceQuery(cached.source)
+      ..loading = false
+      ..error = cached.error
+      ..songs = cached.songs
+      ..collections = cached.collections
+      ..page = cached.page
+      ..hasMore = cached.hasMore;
+  }
+
+  /// 这一批源并发跑完再一次性提交状态：先到先渲染会让列表行来回跳。
+  Future<void> _runBatch(
+    int seq,
+    String keyword,
+    SearchResultType type,
+    List<MusicSource> batch,
+  ) async {
+    if (batch.isEmpty) return;
+    setState(() {
+      for (final source in batch) {
+        _queries[source.id] = _SourceQuery(source);
+        _searchedIds.add(source.id);
+      }
+    });
+
+    final queue = List<MusicSource>.of(batch);
+    Future<void> worker() async {
+      while (queue.isNotEmpty) {
+        if (!mounted || seq != _serial) return;
+        final source = queue.removeAt(0);
+        final query = _queries[source.id];
+        if (query == null) continue;
+        try {
+          if (type == SearchResultType.song) {
+            final songs = await SourceRuntime.searchInSource(
+              source.id,
+              keyword,
+            ).timeout(_sourceTimeout);
+            query.songs = songs;
+            query.hasMore = songs.length >= 30;
+          } else {
+            final items = await SourceRuntime.searchCollectionsInSource(
+              source.id,
+              type.scope,
+              keyword,
+            ).timeout(_sourceTimeout);
+            query.collections = items;
+            query.hasMore = items.length >= 30;
+          }
+        } catch (error) {
+          query.error = SourceRuntime.describeError(error);
+        }
+        query.loading = false;
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < _concurrency && i < batch.length; i++) worker(),
+    ]);
+
+    if (!mounted || seq != _serial) return;
+    setState(() {
+      if (!_userPicked) _selectedId = _bestId();
+      _cache[_cacheKey(keyword, type)] = _CachedSearch({
+        for (final entry in _queries.entries) entry.key: _restore(entry.value),
+      }, Set<String>.of(_searchedIds));
+    });
+  }
+
+  /// 默认选中「命中最多的源」；全 0 就选第一个，把失败原因摆出来。
+  String? _bestId() {
+    String? best;
+    var bestCount = 0;
+    for (final source in _sources) {
+      final query = _queries[source.id];
+      if (query == null || query.failed) continue;
+      if (query.count > bestCount) {
+        bestCount = query.count;
+        best = source.id;
+      }
+    }
+    if (best != null) return best;
+    for (final source in _sources) {
+      if (_queries.containsKey(source.id)) return source.id;
+    }
+    return null;
+  }
+
+  Future<void> _searchRemaining() async {
+    final rest = _unsearched;
+    if (rest.isEmpty) return;
+    final seq = _serial;
+    await _runBatch(
+      seq,
+      widget.query.trim(),
+      _type,
+      rest.take(_concurrency * 2).toList(growable: false),
+    );
+  }
+
   Future<void> _loadMore() async {
+    final query = _current;
     final keyword = widget.query.trim();
-    final source = _source;
-    if (keyword.isEmpty || source == null || _moreLoading) return;
-    final serial = _serial;
+    if (query == null || _moreLoading || query.loading || keyword.isEmpty)
+      return;
+    final seq = _serial;
     setState(() => _moreLoading = true);
     try {
-      final next = _page + 1;
+      final next = query.page + 1;
       if (_type == SearchResultType.song) {
         final songs = await SourceRuntime.searchInSource(
-          source.id,
+          query.source.id,
           keyword,
           page: next,
         );
-        if (!mounted || serial != _serial) return;
-        final seen = _songs.map((s) => s.id).toSet();
-        final more = songs.where((s) => seen.add(s.id)).toList();
+        if (!mounted || seq != _serial) return;
+        final seen = query.songs.map((s) => s.id).toSet();
+        final more = songs.where((s) => seen.add(s.id)).toList(growable: false);
         setState(() {
-          _songs = <Song>[..._songs, ...more];
-          _page = next;
-          _hasMore = more.isNotEmpty;
+          query.songs = <Song>[...query.songs, ...more];
+          query.page = next;
+          query.hasMore = more.isNotEmpty;
           _moreLoading = false;
         });
       } else {
         final items = await SourceRuntime.searchCollectionsInSource(
-          source.id,
+          query.source.id,
           _type.scope,
           keyword,
           page: next,
         );
-        if (!mounted || serial != _serial) return;
-        final seen = _collections.map((c) => c.id).toSet();
-        final more = items.where((c) => seen.add(c.id)).toList();
+        if (!mounted || seq != _serial) return;
+        final seen = query.collections.map((c) => c.id).toSet();
+        final more = items.where((c) => seen.add(c.id)).toList(growable: false);
         setState(() {
-          _collections = <SourceCollection>[..._collections, ...more];
-          _page = next;
-          _hasMore = more.isNotEmpty;
+          query.collections = <SourceCollection>[...query.collections, ...more];
+          query.page = next;
+          query.hasMore = more.isNotEmpty;
           _moreLoading = false;
         });
       }
@@ -260,7 +420,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       return;
     }
     try {
-      await widget.player.playSong(song, queue: _songs);
+      await widget.player.playSong(song, queue: _current?.songs ?? const []);
     } catch (_) {
       Toast.error('这首歌没播起来：音源可能限流，或这首插件的地址已失效');
     }
@@ -284,57 +444,253 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   Widget build(BuildContext context) {
     final breakpoint = SkeletonScope.breakpointOf(context);
     final padding = breakpoint.contentPadding;
+    final anyLoading = _queries.values.any((query) => query.loading);
+    final summary = anyLoading
+        ? '正在找…'
+        : (_searchedIds.isEmpty
+              ? '还没搜'
+              : '${_searchedIds.length} 个源 · $_hitTotal 命中');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            padding.left,
-            LayoutSkeleton.spaceXs,
-            padding.right,
-            LayoutSkeleton.spaceXs,
-          ),
-          child: Row(
-            children: [
-              // 只留四个类型，不再挂「全部音源 · N 个」胶囊（用户 2026-12-27 定）。
-              AppSegmentedControl<SearchResultType>(
-                values: SearchResultType.values,
-                selected: _type,
-                labelBuilder: (value) => value.label,
-                onSelected: (value) {
-                  setState(() => _type = value);
-                  _runSearch();
-                },
-                expanded: false,
-              ),
-            ],
-          ),
-        ),
-        // 音源 chip：选中哪家就看哪家的结果，切源即重搜。
-        if (_sources.length > 1)
-          Padding(
-            padding: EdgeInsets.only(bottom: LayoutSkeleton.spaceXs),
-            child: GlassChipBar(
-              labels: [for (final source in _sources) source.name],
-              selectedIndex: _sources.indexWhere((s) => s.id == _source?.id),
-              leadingIcon: Icons.cloud_done_rounded,
-              onSelected: (index) {
-                if (_sources[index].id == _source?.id) return;
-                setState(() => _source = _sources[index]);
-                _runSearch();
-              },
+        // 结果头 56：左四类型，右「N 个源 · M 命中」。
+        SizedBox(
+          height: 56,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppSegmentedControl<SearchResultType>(
+                      values: SearchResultType.values,
+                      selected: _type,
+                      labelBuilder: (value) => value.label,
+                      onSelected: (value) {
+                        if (value == _type) return;
+                        setState(() => _type = value);
+                        _runSearch();
+                      },
+                      expanded: false,
+                    ),
+                  ),
+                ),
+                Text(
+                  summary,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
+        ),
+        if (!_loadingSources && _sources.isNotEmpty && _searchedIds.isNotEmpty)
+          _chipBar(context, breakpoint),
+        if (_failures.isNotEmpty) _failureTip(context, breakpoint),
         Expanded(child: _buildBody(breakpoint)),
       ],
     );
   }
 
+  // ------------------------------------------------------------ 音源 chip 条
+
+  Widget _chipBar(BuildContext context, SkeletonBreakpoint breakpoint) {
+    final rest = _unsearched;
+    return SizedBox(
+      height: 52,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(
+            breakpoint.contentPadding.left,
+            0,
+            breakpoint.contentPadding.right,
+            0,
+          ),
+          children: [
+            for (final source in _sources)
+              if (_queries[source.id] case final query?)
+                Padding(
+                  padding: const EdgeInsets.only(right: LayoutSkeleton.spaceXs),
+                  child: Center(child: _chip(context, query)),
+                ),
+            if (rest.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(right: LayoutSkeleton.spaceXs),
+                child: Center(child: _restChip(context, rest)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(BuildContext context, _SourceQuery query) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = query.source.id == _selectedId;
+    final dot = switch (query.kind) {
+      _ChipKind.loading => scheme.onSurfaceVariant.withValues(alpha: .45),
+      _ChipKind.ok => const Color(0xFF34C759),
+      _ChipKind.empty => scheme.onSurfaceVariant.withValues(alpha: .35),
+      _ChipKind.fail => const Color(0xFFFF3B30),
+    };
+    final countText = switch (query.kind) {
+      _ChipKind.loading => '…',
+      _ChipKind.fail => '失败',
+      _ChipKind.empty => '—',
+      _ChipKind.ok => '${query.count}',
+    };
+    final fg = selected ? scheme.surface : scheme.onSurface;
+    return GestureDetector(
+      onTap: () {
+        if (query.source.id == _selectedId) return;
+        setState(() {
+          _selectedId = query.source.id;
+          _userPicked = true;
+        });
+      },
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.onSurface
+              : scheme.surfaceContainerHighest.withValues(alpha: .55),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              query.source.name,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: fg,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              countText,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: selected
+                    ? fg.withValues(alpha: .72)
+                    : scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _restChip(BuildContext context, List<MusicSource> rest) {
+    final scheme = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: _searchRemaining,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: scheme.onSurfaceVariant.withValues(alpha: .35),
+          ),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.expand_more_rounded,
+              size: 16,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '其余 ${rest.length} 个源',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ 失败提示条
+
+  Widget _failureTip(BuildContext context, SkeletonBreakpoint breakpoint) {
+    final scheme = Theme.of(context).colorScheme;
+    final failures = _failures;
+    final head = failures
+        .take(3)
+        .map((query) {
+          final reason = (query.error ?? '').replaceAll('\n', ' ');
+          final short = reason.length > 24
+              ? '${reason.substring(0, 24)}…'
+              : reason;
+          return '${query.source.name} $short';
+        })
+        .join(' · ');
+    final more = failures.length > 3 ? ' 等 ${failures.length} 个' : '';
+    return Container(
+      margin: EdgeInsets.fromLTRB(
+        breakpoint.contentPadding.left,
+        0,
+        breakpoint.contentPadding.right,
+        LayoutSkeleton.spaceXs,
+      ),
+      padding: const EdgeInsets.only(left: 12, right: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFF3B30).withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 16,
+            color: Color(0xFFFF3B30),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _tipCollapsed
+                  ? '${failures.length} 个源没返回'
+                  : '${failures.length} 个源没返回：$head$more',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.onSurface),
+            ),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _tipCollapsed = !_tipCollapsed),
+            child: Text(_tipCollapsed ? '展开' : '收起'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ 内容
+
   Widget _buildBody(SkeletonBreakpoint breakpoint) {
-    if (_loadingSources) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (_loadingSources) return _skeleton(breakpoint);
     if (_sources.isEmpty) {
       return const AppEmptyState(
         icon: Icons.extension_outlined,
@@ -343,45 +699,175 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       );
     }
     if (widget.query.trim().isEmpty) {
-      return const AppEmptyState(
-        icon: Icons.search_rounded,
-        title: '输入关键词开始搜',
-        subtitle: '搜索只走你自己导入的音源，输入歌手或歌名都可以',
-      );
+      if (_historyWords.isEmpty) {
+        return const AppEmptyState(
+          icon: Icons.search_rounded,
+          title: '输入关键词开始搜',
+          subtitle: '搜索只走你自己导入的音源，输入歌手或歌名都可以',
+        );
+      }
+      return _historyPanel(breakpoint);
     }
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
+
+    final query = _current;
+    if (query == null) return _skeleton(breakpoint);
+
+    final empty = _type == SearchResultType.song
+        ? query.songs.isEmpty
+        : query.collections.isEmpty;
+    if (empty) {
+      if (query.failed) {
+        return AppEmptyState(
+          icon: Icons.wifi_off_rounded,
+          title: '「${query.source.name}」没返回结果',
+          subtitle: query.error,
+          action: FilledButton.tonal(
+            onPressed: () => _runSearch(force: true),
+            child: const Text('再试一次'),
+          ),
+        );
+      }
+      final names = _queries.values
+          .where((q) => !q.failed)
+          .map((q) => q.source.name)
+          .take(4)
+          .join('、');
       return AppEmptyState(
-        icon: Icons.wifi_off_rounded,
-        title: '没搜成',
-        subtitle: _error,
-        action: FilledButton.tonal(
-          onPressed: () => _runSearch(),
-          child: const Text('再试一次'),
-        ),
+        icon: Icons.search_off_rounded,
+        title:
+            '「${query.source.name}」没有找到「${widget.query.trim()}」相关${_type.label}',
+        subtitle: names.isEmpty
+            ? '换个音源或者换个关键词试试。'
+            : '已经搜过 $names；换个源、换成英文名或换个关键词试试。',
       );
     }
 
-    if (_type == SearchResultType.song) {
-      if (_songs.isEmpty) return _emptyState();
-      return _songList(breakpoint);
-    }
-    if (_collections.isEmpty) return _emptyState();
-    return _collectionGrid(breakpoint);
+    if (_type == SearchResultType.song) return _songList(breakpoint, query);
+    return _collectionGrid(breakpoint, query);
   }
 
-  Widget _emptyState() {
-    return AppEmptyState(
-      icon: Icons.search_off_rounded,
-      title:
-          '「${_source?.name ?? ''}」没有找到「${widget.query.trim()}」相关${_type.label}',
-      subtitle: '这家音源可能不提供这类内容，换个音源或换个关键词试试。',
+  /// 未搜索态的搜索历史：胶囊流 + 右侧清空。
+  Widget _historyPanel(SkeletonBreakpoint breakpoint) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        breakpoint.contentPadding.left,
+        LayoutSkeleton.spaceXs,
+        breakpoint.contentPadding.right,
+        LayoutSkeleton.spaceL,
+      ),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '搜索历史',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () async {
+                await _history.clear();
+                await _loadHistory();
+              },
+              child: const Text('清空'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: LayoutSkeleton.spaceXs,
+          runSpacing: LayoutSkeleton.spaceXs,
+          children: [
+            for (final word in _historyWords)
+              InputChip(
+                label: Text(word),
+                onPressed: () => widget.onSearchKeyword?.call(word),
+                onDeleted: () async {
+                  await _history.remove(word);
+                  await _loadHistory();
+                },
+              ),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _songList(SkeletonBreakpoint breakpoint) {
+  Widget _skeleton(SkeletonBreakpoint breakpoint) {
+    final scheme = Theme.of(context).colorScheme;
+    final tone = scheme.surfaceContainerHighest.withValues(alpha: .5);
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(
+        breakpoint.contentPadding.left,
+        LayoutSkeleton.spaceXs,
+        breakpoint.contentPadding.right,
+        LayoutSkeleton.spaceL,
+      ),
+      itemCount: 6,
+      itemBuilder: (context, index) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: LayoutSkeleton.spaceXs),
+          child: SizedBox(
+            height: 56,
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: tone,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: tone,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 180,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: tone,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 120,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: tone,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _songList(SkeletonBreakpoint breakpoint, _SourceQuery query) {
     final currentId = widget.player.currentSong?.id;
     final list = ListView.builder(
       padding: EdgeInsets.fromLTRB(
@@ -390,15 +876,15 @@ class _SearchResultsViewState extends State<SearchResultsView> {
         breakpoint.contentPadding.right,
         LayoutSkeleton.spaceL,
       ),
-      itemCount: _songs.length + (_hasMore ? 1 : 0),
+      itemCount: query.songs.length + (query.hasMore ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index >= _songs.length) {
+        if (index >= query.songs.length) {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Center(child: _moreButton()),
           );
         }
-        final song = _songs[index];
+        final song = query.songs[index];
         return GlassSongRow(
           song: song,
           index: index + 1,
@@ -419,7 +905,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     );
   }
 
-  Widget _collectionGrid(SkeletonBreakpoint breakpoint) {
+  Widget _collectionGrid(SkeletonBreakpoint breakpoint, _SourceQuery query) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = (constraints.maxWidth / 180).floor().clamp(2, 6);
@@ -436,16 +922,16 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             crossAxisSpacing: 14,
             childAspectRatio: _type == SearchResultType.artist ? .82 : .72,
           ),
-          itemCount: _collections.length + (_hasMore ? 1 : 0),
+          itemCount: query.collections.length + (query.hasMore ? 1 : 0),
           itemBuilder: (context, index) {
-            if (index >= _collections.length) {
+            if (index >= query.collections.length) {
               return Center(child: _moreButton());
             }
             return SourceCollectionCard(
-              collection: _collections[index],
+              collection: query.collections[index],
               round: _type == SearchResultType.artist,
-              badge: _source?.name,
-              onTap: () => _openCollection(_collections[index]),
+              badge: query.source.name,
+              onTap: () => _openCollection(query.collections[index]),
             );
           },
         );
