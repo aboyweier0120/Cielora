@@ -116,7 +116,8 @@ Future<void> showSongActionSheet({
   required Song song,
   required List<SongSheetAction> actions,
 }) async {
-  final isLandscape = MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
+  final isLandscape =
+      MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
   // 左侧滑入弹窗是车机专属交互，普通横屏用标准底部弹窗。
   final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
 
@@ -151,10 +152,13 @@ Future<void> showSongActionSheet({
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(-1.0, 0.0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+          position:
+              Tween<Offset>(
+                begin: const Offset(-1.0, 0.0),
+                end: Offset.zero,
+              ).animate(
+                CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+              ),
           child: child,
         );
       },
@@ -189,7 +193,9 @@ Future<void> showSongActionSheet({
                               song.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(sheetContext).textTheme.titleMedium
+                              style: Theme.of(sheetContext)
+                                  .textTheme
+                                  .titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w800),
                             ),
                             const SizedBox(height: 3),
@@ -198,7 +204,9 @@ Future<void> showSongActionSheet({
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(sheetContext).textTheme.bodyMedium
-                                  ?.copyWith(color: colorScheme.onSurfaceVariant),
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                             ),
                           ],
                         ),
@@ -208,7 +216,8 @@ Future<void> showSongActionSheet({
                         icon: const Icon(Icons.share_outlined),
                         onPressed: () {
                           Navigator.of(sheetContext).pop();
-                          final shareText = '🎵 推荐歌曲：《${song.title}》 - ${song.artist}'
+                          final shareText =
+                              '🎵 推荐歌曲：《${song.title}》 - ${song.artist}'
                               '${song.albumName != null && song.albumName!.isNotEmpty ? '（专辑：${song.albumName}）' : ''}\n'
                               '来自 Cielora';
                           Clipboard.setData(ClipboardData(text: shareText));
@@ -237,16 +246,22 @@ Future<void> showSongActionSheet({
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  for (var row = 0;
-                                      row * 3 < gridActions.length;
-                                      row++)
+                                  for (
+                                    var row = 0;
+                                    row * 3 < gridActions.length;
+                                    row++
+                                  )
                                     Row(
                                       children: [
                                         for (var col = 0; col < 3; col++)
                                           Expanded(
-                                            child: row * 3 + col < gridActions.length
+                                            child:
+                                                row * 3 + col <
+                                                    gridActions.length
                                                 ? _GridItem(
-                                                    action: gridActions[row * 3 + col],
+                                                    action:
+                                                        gridActions[row * 3 +
+                                                            col],
                                                   )
                                                 : const SizedBox.shrink(),
                                           ),
@@ -259,9 +274,11 @@ Future<void> showSongActionSheet({
                           if (gridActions.isNotEmpty && listActions.isNotEmpty)
                             const Divider(height: 1, indent: 16, endIndent: 16),
                           // List actions
-                          for (var index = 0;
-                              index < listActions.length;
-                              index++) ...[
+                          for (
+                            var index = 0;
+                            index < listActions.length;
+                            index++
+                          ) ...[
                             _SongActionTile(action: listActions[index]),
                             if (index != listActions.length - 1)
                               const Divider(height: 1, indent: 58),
@@ -319,22 +336,22 @@ class _GridItem extends StatelessWidget {
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: color,
               fontWeight: FontWeight.w600,
-                fontSize: 12,
+              fontSize: 12,
+            ),
+          ),
+          if (action.subtitle != null)
+            Text(
+              action.subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontSize: 10,
               ),
             ),
-            if (action.subtitle != null)
-              Text(
-                action.subtitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 10,
-                ),
-              ),
-          ],
-        ),
+        ],
+      ),
     );
   }
 }
@@ -346,9 +363,7 @@ Future<void> showAddToPlaylistSheet({
 }) async {
   if (song.source != SongSource.kugou) {
     Toast.info(
-      song.source == SongSource.local
-          ? '本地歌曲暂不支持添加到歌单'
-          : '其他平台歌曲暂不支持添加到歌单',
+      song.source == SongSource.local ? '本地歌曲暂不支持添加到歌单' : '其他平台歌曲暂不支持添加到歌单',
     );
     return;
   }
@@ -493,7 +508,8 @@ Widget _buildCarActionDialogContent(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded),
                 style: IconButton.styleFrom(
-                  backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  backgroundColor: colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.5),
                 ),
               ),
               const SizedBox(width: 12),

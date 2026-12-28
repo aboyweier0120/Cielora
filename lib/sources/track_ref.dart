@@ -97,7 +97,8 @@ class TrackRef {
   };
 
   factory TrackRef.fromJson(Map<String, dynamic> json) {
-    final platform = PlatformKey.tryParse(json['platform']) ?? PlatformKey.local;
+    final platform =
+        PlatformKey.tryParse(json['platform']) ?? PlatformKey.local;
     return TrackRef(
       sourceId: (json['sourceId'] ?? '').toString(),
       platform: platform,
@@ -148,5 +149,6 @@ class TrackRef {
   }
 
   @override
-  String toString() => 'TrackRef(${platform.key}:$songId $title - $artist @$sourceId)';
+  String toString() =>
+      'TrackRef(${platform.key}:$songId $title - $artist @$sourceId)';
 }

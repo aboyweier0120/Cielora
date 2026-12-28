@@ -129,13 +129,19 @@ class _PluginWorker {
         ..writeln('  try {')
         ..writeln('    (function (module, exports, require, console) {')
         ..writeln(source)
-        ..writeln('    })(module, exports, globalThis.__cieloraRequire, console);')
+        ..writeln(
+          '    })(module, exports, globalThis.__cieloraRequire, console);',
+        )
         ..writeln('  } catch (e) {')
         ..writeln('    __ok = false;')
-        ..writeln('    globalThis.__cieloraInitError = ((e && e.message) ? String(e.message) : String(e))'
-            ' + (e && e.stack ? "\\n" + String(e.stack) : "");')
+        ..writeln(
+          '    globalThis.__cieloraInitError = ((e && e.message) ? String(e.message) : String(e))'
+          ' + (e && e.stack ? "\\n" + String(e.stack) : "");',
+        )
         ..writeln('  }')
-        ..writeln('  globalThis.__pluginExports = __ok ? module.exports : null;')
+        ..writeln(
+          '  globalThis.__pluginExports = __ok ? module.exports : null;',
+        )
         ..writeln('})();');
 
       final result = _eval(wrapped.toString(), '<cielora-plugin>');
@@ -143,7 +149,10 @@ class _PluginWorker {
         _sendInitError('插件源码执行失败: ${result.stringResult}');
         return;
       }
-      final initError = _eval('String(globalThis.__cieloraInitError || "")', '<probe>');
+      final initError = _eval(
+        'String(globalThis.__cieloraInitError || "")',
+        '<probe>',
+      );
       final initErrorText = initError?.stringResult ?? '';
       if (initErrorText.isNotEmpty && initErrorText != 'undefined') {
         _sendInitError(initErrorText);
@@ -151,7 +160,9 @@ class _PluginWorker {
       }
       final exportsType = _eval('typeof globalThis.__pluginExports', '<probe>');
       if ((exportsType?.stringResult ?? '') != 'object') {
-        _sendInitError('插件没有通过 module.exports 导出对象（实际类型: ${exportsType?.stringResult}）');
+        _sendInitError(
+          '插件没有通过 module.exports 导出对象（实际类型: ${exportsType?.stringResult}）',
+        );
         return;
       }
       _reply.send(<String, Object?>{'t': 'ready'});
@@ -178,7 +189,10 @@ class _PluginWorker {
     String info = _lxInited ?? '';
     for (var i = 0; i < 60; i++) {
       if (info.isNotEmpty) break;
-      final probe = _eval('String(globalThis.__lxInitedJson || "")', '<lx-probe>');
+      final probe = _eval(
+        'String(globalThis.__lxInitedJson || "")',
+        '<lx-probe>',
+      );
       final text = probe?.stringResult ?? '';
       if (text.isNotEmpty && text != 'null' && text != 'undefined') {
         info = text;
@@ -253,7 +267,10 @@ class _PluginWorker {
       final rt = _rt;
       if (rt == null) return;
       try {
-        rt.evaluate('globalThis.__cieloraRunTimers();', name: '<cielora-timers>');
+        rt.evaluate(
+          'globalThis.__cieloraRunTimers();',
+          name: '<cielora-timers>',
+        );
         rt.dispatch();
       } catch (_) {
         // 泵本身不该把插件搞挂，出错就等下一拍
@@ -271,7 +288,12 @@ class _PluginWorker {
     final args = msg['args'];
     final rt = _rt;
     if (rt == null) {
-      _reply.send(<String, Object?>{'t': 'result', 'id': id, 'ok': false, 'error': '插件运行时未初始化'});
+      _reply.send(<String, Object?>{
+        't': 'result',
+        'id': id,
+        'ok': false,
+        'error': '插件运行时未初始化',
+      });
       return;
     }
     _currentCallId = id;
@@ -283,7 +305,12 @@ class _PluginWorker {
         'globalThis.__cieloraInvoke(${jsonEncode(token)}, ${jsonEncode(method)}, $argsJson);';
     final r = _eval(code, '<cielora-call>');
     if (r != null && r.isError) {
-      _reply.send(<String, Object?>{'t': 'result', 'id': id, 'ok': false, 'error': r.stringResult});
+      _reply.send(<String, Object?>{
+        't': 'result',
+        'id': id,
+        'ok': false,
+        'error': r.stringResult,
+      });
     }
   }
 
@@ -291,7 +318,12 @@ class _PluginWorker {
     final id = msg['id'];
     final rt = _rt;
     if (rt == null) {
-      _reply.send(<String, Object?>{'t': 'result', 'id': id, 'ok': false, 'error': 'LX 运行时未初始化'});
+      _reply.send(<String, Object?>{
+        't': 'result',
+        'id': id,
+        'ok': false,
+        'error': 'LX 运行时未初始化',
+      });
       return;
     }
     final token = msg['token'] as String? ?? '';
@@ -299,11 +331,17 @@ class _PluginWorker {
     _currentToken = token;
     final info = msg['info'];
     final infoJson = jsonEncode(info is Map ? info : const <String, Object?>{});
-    final code = 'globalThis.__cieloraLxInvoke(${jsonEncode(token)}, '
+    final code =
+        'globalThis.__cieloraLxInvoke(${jsonEncode(token)}, '
         '${jsonEncode(msg['source'] ?? '')}, ${jsonEncode(msg['action'] ?? '')}, $infoJson);';
     final r = _eval(code, '<cielora-lx-call>');
     if (r != null && r.isError) {
-      _reply.send(<String, Object?>{'t': 'result', 'id': id, 'ok': false, 'error': r.stringResult});
+      _reply.send(<String, Object?>{
+        't': 'result',
+        'id': id,
+        'ok': false,
+        'error': r.stringResult,
+      });
     }
   }
 
@@ -350,15 +388,28 @@ class _PluginWorker {
     final rid = args['rid'];
     final method = args['method'] as String? ?? '';
     final params = args['params'];
-    final map = params is Map ? params.map((k, v) => MapEntry('$k', v)) : <String, Object?>{};
+    final map = params is Map
+        ? params.map((k, v) => MapEntry('$k', v))
+        : <String, Object?>{};
     String payload;
     try {
       final data = await _hostCall(method, map);
-      payload = jsonEncode(<String, Object?>{'rid': rid, 'ok': true, 'data': data});
+      payload = jsonEncode(<String, Object?>{
+        'rid': rid,
+        'ok': true,
+        'data': data,
+      });
     } catch (e) {
-      payload = jsonEncode(<String, Object?>{'rid': rid, 'ok': false, 'error': '$e'});
+      payload = jsonEncode(<String, Object?>{
+        'rid': rid,
+        'ok': false,
+        'error': '$e',
+      });
     }
-    _eval('globalThis.__cieloraHostResolve(${jsonEncode(payload)});', '<cielora-host>');
+    _eval(
+      'globalThis.__cieloraHostResolve(${jsonEncode(payload)});',
+      '<cielora-host>',
+    );
   }
 
   Future<Object?> _hostCall(String method, Map<String, Object?> params) async {
@@ -411,7 +462,8 @@ class _PluginWorker {
     }
     if (mocked != null) return mocked;
 
-    final client = HttpClient()..connectionTimeout = Duration(milliseconds: timeoutMs);
+    final client = HttpClient()
+      ..connectionTimeout = Duration(milliseconds: timeoutMs);
     client.maxConnectionsPerHost = 6;
     try {
       final req = await client
@@ -439,7 +491,9 @@ class _PluginWorker {
       }
       final resp = await req.close().timeout(Duration(milliseconds: timeoutMs));
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in resp.timeout(Duration(milliseconds: timeoutMs))) {
+      await for (final chunk in resp.timeout(
+        Duration(milliseconds: timeoutMs),
+      )) {
         builder.add(chunk);
         if (builder.length > _kMaxResponseBytes) {
           throw StateError('响应体超过 ${_kMaxResponseBytes ~/ 1024} KB 上限，已中断');
@@ -523,7 +577,11 @@ class _PluginWorker {
   }
 
   void _log(String level, String message) {
-    _reply.send(<String, Object?>{'t': 'log', 'level': level, 'message': message});
+    _reply.send(<String, Object?>{
+      't': 'log',
+      'level': level,
+      'message': message,
+    });
   }
 
   void _dispose() {

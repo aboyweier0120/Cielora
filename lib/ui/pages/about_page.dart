@@ -161,13 +161,11 @@ class _AboutPageState extends State<AboutPage> {
                   _InfoRow(label: '名称', value: 'Cielora · 天空之音'),
                   _InfoRow(
                     label: '版本',
-                    value: '${AppConfig.appVersion} (${AppConfig.appVersionCode})',
+                    value:
+                        '${AppConfig.appVersion} (${AppConfig.appVersionCode})',
                   ),
                   const _InfoRow(label: '开源许可', value: 'AGPL-3.0'),
-                  const _InfoRow(
-                    label: '定位',
-                    value: '零内置音源的跨平台音乐播放器',
-                  ),
+                  const _InfoRow(label: '定位', value: '零内置音源的跨平台音乐播放器'),
                 ],
               ),
               const SizedBox(height: 14),
@@ -175,12 +173,8 @@ class _AboutPageState extends State<AboutPage> {
                 updating: _updating,
                 message: _updateMessage,
                 onCheck: _checkUpdate,
-                onOpenReleases: () => _open(
-                  Uri.parse(
-                    '${AboutPage.repository}/releases',
-                  ),
-                  '发布页',
-                ),
+                onOpenReleases: () =>
+                    _open(Uri.parse('${AboutPage.repository}/releases'), '发布页'),
               ),
               const SizedBox(height: 14),
               _SectionCard(
@@ -213,7 +207,8 @@ class _AboutPageState extends State<AboutPage> {
                   ),
                   _LinkRow(
                     label: '项目仓库',
-                    value: 'github.com/${AboutPage.repoOwner}/${AboutPage.repoName}',
+                    value:
+                        'github.com/${AboutPage.repoOwner}/${AboutPage.repoName}',
                     onTap: () => _open(AboutPage.repository, '项目仓库'),
                   ),
                   _LinkRow(
@@ -239,16 +234,17 @@ class _AboutPageState extends State<AboutPage> {
               const SizedBox(height: 14),
               _DonateCard(),
               const SizedBox(height: 14),
-              _FontLicenseCard(
-                onOpen: _showFontLicense,
-              ),
+              _FontLicenseCard(onOpen: _showFontLicense),
               if (_versions.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 const AppSectionHeader(title: '更新日志'),
                 const SizedBox(height: 10),
                 for (var i = 0; i < _versions.length; i++) ...[
                   if (i > 0) const SizedBox(height: 10),
-                  _VersionCard(version: _versions[i], initiallyExpanded: i == 0),
+                  _VersionCard(
+                    version: _versions[i],
+                    initiallyExpanded: i == 0,
+                  ),
                 ],
               ],
               const SizedBox(height: 12),
@@ -467,7 +463,9 @@ class _InfoRow extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -728,7 +726,8 @@ class _FontLicenseCard extends StatelessWidget {
   }
 }
 
-class _VersionCard extends StatelessWidget {  const _VersionCard({required this.version, this.initiallyExpanded = false});
+class _VersionCard extends StatelessWidget {
+  const _VersionCard({required this.version, this.initiallyExpanded = false});
 
   final ChangelogVersion version;
   final bool initiallyExpanded;
@@ -834,7 +833,9 @@ class ChangelogVersion {
       if (line.startsWith('## ')) {
         flush();
         final heading = line.substring(3).trim();
-        final match = RegExp(r'^([vV]?[\d.]+)\s*(?:\((.*?)\))?').firstMatch(heading);
+        final match = RegExp(
+          r'^([vV]?[\d.]+)\s*(?:\((.*?)\))?',
+        ).firstMatch(heading);
         currentVersion = match?.group(1)?.replaceAll(RegExp(r'^[vV]'), '');
         currentDate = match?.group(2)?.trim() ?? '';
         if (currentVersion == null || currentVersion.isEmpty) {

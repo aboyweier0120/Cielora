@@ -394,9 +394,7 @@ class AuthController extends ChangeNotifier {
   Future<void> addSongToPlaylist(PlaylistSummary playlist, Song song) async {
     if (song.source != SongSource.kugou) {
       throw ApiException(
-        song.source == SongSource.local
-            ? '本地歌曲暂不支持添加到歌单'
-            : '其他平台歌曲暂不支持添加到歌单',
+        song.source == SongSource.local ? '本地歌曲暂不支持添加到歌单' : '其他平台歌曲暂不支持添加到歌单',
       );
     }
     final listId = _playlistListId(playlist);
@@ -910,7 +908,9 @@ class AuthController extends ChangeNotifier {
     return false;
   }
 
-  Future<List<PlaylistSummary>> _loadUserPlaylistsWithCache(int revision) async {
+  Future<List<PlaylistSummary>> _loadUserPlaylistsWithCache(
+    int revision,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     if (revision != _playlistRevision) return const [];
     // 歌单可能超过单页上限（默认页大小 100）：必须翻页拉全，否则自建/收藏

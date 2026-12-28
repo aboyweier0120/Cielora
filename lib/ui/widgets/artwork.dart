@@ -166,12 +166,8 @@ class _ContentUriImage extends StatelessWidget {
   }
 }
 
-class _ContentAlbumArtProvider
-    extends ImageProvider<_ContentAlbumArtProvider> {
-  const _ContentAlbumArtProvider({
-    required this.albumId,
-    required this.sizePx,
-  });
+class _ContentAlbumArtProvider extends ImageProvider<_ContentAlbumArtProvider> {
+  const _ContentAlbumArtProvider({required this.albumId, required this.sizePx});
 
   static const _channel = MethodChannel('kgka_music_hl/local_music');
   static const _maxMissingEntries = 256;
@@ -182,9 +178,7 @@ class _ContentAlbumArtProvider
   final int sizePx;
 
   @override
-  Future<_ContentAlbumArtProvider> obtainKey(
-    ImageConfiguration configuration,
-  ) {
+  Future<_ContentAlbumArtProvider> obtainKey(ImageConfiguration configuration) {
     return SynchronousFuture<_ContentAlbumArtProvider>(this);
   }
 
@@ -208,10 +202,10 @@ class _ContentAlbumArtProvider
     final existing = _inflight[inflightKey];
     if (existing != null) return existing;
     final future = _channel
-        .invokeMethod<Uint8List>(
-          'getAlbumArt',
-          {'albumId': albumId, 'sizePx': sizePx},
-        )
+        .invokeMethod<Uint8List>('getAlbumArt', {
+          'albumId': albumId,
+          'sizePx': sizePx,
+        })
         .then((bytes) {
           if (bytes == null || bytes.isEmpty) {
             _missingAlbumIds.remove(albumId);

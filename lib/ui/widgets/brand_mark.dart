@@ -74,12 +74,7 @@ class _BrandMarkPainter extends CustomPainter {
     for (final factor in heights) {
       final height = maxBarHeight * factor;
       final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          left,
-          center.dy - height / 2,
-          barWidth,
-          height,
-        ),
+        Rect.fromLTWH(left, center.dy - height / 2, barWidth, height),
         Radius.circular(barWidth / 2),
       );
       canvas.drawRRect(rect, paint);

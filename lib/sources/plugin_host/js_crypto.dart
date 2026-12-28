@@ -131,8 +131,9 @@ class JsCrypto {
         ivBytes = Uint8List.fromList(_hexToBytes(ivHex));
         if (ivBytes.length != 16) return '';
       }
-      final BlockCipher cipher =
-          isCbc ? CBCBlockCipher(AESEngine()) : ECBBlockCipher(AESEngine());
+      final BlockCipher cipher = isCbc
+          ? CBCBlockCipher(AESEngine())
+          : ECBBlockCipher(AESEngine());
       final CipherParameters params = isCbc
           ? ParametersWithIV<KeyParameter>(KeyParameter(keyBytes), ivBytes)
           : KeyParameter(keyBytes);
@@ -164,7 +165,8 @@ class JsCrypto {
     }
   }
 
-  static String _bytesToHex(List<int> bytes) {    final buffer = StringBuffer();
+  static String _bytesToHex(List<int> bytes) {
+    final buffer = StringBuffer();
     for (final byte in bytes) {
       buffer.write(byte.toRadixString(16).padLeft(2, '0'));
     }

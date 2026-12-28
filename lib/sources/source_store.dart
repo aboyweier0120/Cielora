@@ -49,17 +49,22 @@ class SourceStore {
   }
 
   /// 从 JSON 文本导入插件。同 id 视为升级覆盖，保留原有启用状态。
-  Future<InstalledPlugin> importFromText(String text) async {
-    return importManifest(PluginManifest.parse(text));
+  Future<InstalledPlugin> importFromText(String text, {bool? enabled}) async {
+    return importManifest(PluginManifest.parse(text), enabled: enabled);
   }
 
   /// 直接导入一份已构造好的清单（例如从 `.js` 脚本现场生成的 MusicFree 插件）。
-  Future<InstalledPlugin> importManifest(PluginManifest manifest) async {
+  ///
+  /// [enabled] 只在**首次**导入时生效；覆盖已有插件时仍保留用户原来的开关状态。
+  Future<InstalledPlugin> importManifest(
+    PluginManifest manifest, {
+    bool? enabled,
+  }) async {
     final current = load();
     final index = current.indexWhere((p) => p.id == manifest.id);
     final imported = InstalledPlugin(
       manifest: manifest,
-      enabled: index >= 0 ? current[index].enabled : true,
+      enabled: index >= 0 ? current[index].enabled : (enabled ?? true),
       importedAt: DateTime.now(),
     );
 
@@ -101,4 +106,3 @@ class SourceStore {
 
   Future<void> clear() => _prefs.remove(_key);
 }
-

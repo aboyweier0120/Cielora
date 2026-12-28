@@ -245,7 +245,8 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
     unawaited(WindowBridge.setFrameTheme(dark: dark));
   }
 
-  void _handleMacosMenuCommand(String command) {    if (!mounted) return;
+  void _handleMacosMenuCommand(String command) {
+    if (!mounted) return;
     switch (command) {
       case 'openPreferences':
         unawaited(MacosSystemService.showMainWindow());

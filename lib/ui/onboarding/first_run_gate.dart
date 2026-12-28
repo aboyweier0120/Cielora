@@ -143,23 +143,14 @@ class _FirstRunGateState extends State<FirstRunGate> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     const points = <(String, String)>[
-      (
-        '这是一个播放器，不是内容渠道',
-        'Cielora 不内置、不提供、也不代理任何在线音乐内容、接口或音源。',
-      ),
+      ('这是一个播放器，不是内容渠道', 'Cielora 不内置、不提供、也不代理任何在线音乐内容、接口或音源。'),
       (
         '在线内容来自你自己导入的插件',
         '导入哪个插件、从哪儿获取，全部由你决定；插件指向的内容是否可用、是否合法，'
             '由你自行判断并负责。',
       ),
-      (
-        '请支持正版，遵守当地法律',
-        '使用在线内容时，请同时遵守你所在地区的法律与相应平台的服务条款。',
-      ),
-      (
-        '本地音乐永远可用',
-        '不导入任何插件时，Cielora 仍然可以扫描本地文件、导入单曲、播放与看歌词。',
-      ),
+      ('请支持正版，遵守当地法律', '使用在线内容时，请同时遵守你所在地区的法律与相应平台的服务条款。'),
+      ('本地音乐永远可用', '不导入任何插件时，Cielora 仍然可以扫描本地文件、导入单曲、播放与看歌词。'),
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -228,7 +219,8 @@ class _FirstRunGateState extends State<FirstRunGate> {
         context,
         icon: Icons.extension_rounded,
         title: '第一步：导入音源插件',
-        body: 'Cielora 自带零个音源。你手上如果有以 .js 结尾的插件地址，'
+        body:
+            'Cielora 自带零个音源。你手上如果有以 .js 结尾的插件地址，'
             '可以在「设置 → 音乐源」里粘贴导入；没有也没关系，先用本地音乐。',
         actions: [
           FilledButton(
@@ -245,7 +237,8 @@ class _FirstRunGateState extends State<FirstRunGate> {
         context,
         icon: Icons.library_music_rounded,
         title: '第二步：选一个本地音乐文件夹',
-        body: 'Cielora 会记住这个文件夹，之后可以从这里扫描全部可识别的音频文件；'
+        body:
+            'Cielora 会记住这个文件夹，之后可以从这里扫描全部可识别的音频文件；'
             '单曲导入和拖拽导入也随时可用。',
         actions: [
           FilledButton(
@@ -282,10 +275,7 @@ class _FirstRunGateState extends State<FirstRunGate> {
             ],
           ),
           const SizedBox(height: 12),
-          FilledButton(
-            onPressed: _finishWizard,
-            child: const Text('开始使用'),
-          ),
+          FilledButton(onPressed: _finishWizard, child: const Text('开始使用')),
         ],
       ),
     ];
@@ -296,13 +286,8 @@ class _FirstRunGateState extends State<FirstRunGate> {
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text('三步上手', style: theme.textTheme.titleLarge),
-            ),
-            TextButton(
-              onPressed: _finishWizard,
-              child: const Text('跳过向导'),
-            ),
+            Expanded(child: Text('三步上手', style: theme.textTheme.titleLarge)),
+            TextButton(onPressed: _finishWizard, child: const Text('跳过向导')),
           ],
         ),
         const SizedBox(height: 2),

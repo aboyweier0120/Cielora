@@ -994,21 +994,18 @@ class DownloadController extends ChangeNotifier {
         cacheDirFuture ??= _service.playCacheDir().then((d) => d.path);
     Object? firstError;
     try {
-      await _forEachCacheIo(
-        _index.playCache.values.toList(),
-        (entry) async {
-          try {
-            await _removeCachedFile(
-              entry,
-              dirCache: dirCache,
-              resolveCacheDirPath: resolveCacheDir,
-            );
-          } catch (error) {
-            firstError ??= error;
-            debugPrint('[Download] 删除播放缓存失败 (${entry.filePath}): $error');
-          }
-        },
-      );
+      await _forEachCacheIo(_index.playCache.values.toList(), (entry) async {
+        try {
+          await _removeCachedFile(
+            entry,
+            dirCache: dirCache,
+            resolveCacheDirPath: resolveCacheDir,
+          );
+        } catch (error) {
+          firstError ??= error;
+          debugPrint('[Download] 删除播放缓存失败 (${entry.filePath}): $error');
+        }
+      });
     } finally {
       notifyListeners();
       await _persistPlayCache();
@@ -1109,7 +1106,8 @@ class DownloadController extends ChangeNotifier {
         return;
       }
       final size =
-          observedSizes[entry.filePath] ?? await _service.fileSize(entry.filePath);
+          observedSizes[entry.filePath] ??
+          await _service.fileSize(entry.filePath);
       if (size == 0 &&
           !excludePaths.contains(entry.filePath) &&
           identical(_index.playCache[entry.cacheKey], current)) {

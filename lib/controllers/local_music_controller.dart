@@ -171,6 +171,7 @@ class LocalMusicController extends ChangeNotifier {
 
   static const _excludedFoldersKey = 'settings.local_music_excluded_folders';
   static const _customFoldersKey = 'settings.local_music_custom_folders';
+
   /// 手动「导入音频文件」进来的单曲（绝对路径），不依赖所在目录被扫描。
   static const _importedFilesKey = 'settings.local_music_imported_files';
   static const _desktopInitializedKey =
@@ -213,6 +214,7 @@ class LocalMusicController extends ChangeNotifier {
   bool _hasPermission = false;
   List<Song> _songs = [];
   List<Song> _rawSongs = [];
+
   /// 手动导入的单曲。
   List<Song> _importedSongs = [];
   final Set<String> _excludedFolders = {};
@@ -630,7 +632,8 @@ class LocalMusicController extends ChangeNotifier {
     if (!usesMediaStore || _requesting) return false;
     _requesting = true;
     try {
-      final granted = await _channel.invokeMethod<bool>('requestPermission') ?? false;
+      final granted =
+          await _channel.invokeMethod<bool>('requestPermission') ?? false;
       _setAudioPermission(granted);
     } catch (e) {
       debugPrint('Error requesting audio permission: $e');
@@ -666,8 +669,9 @@ class LocalMusicController extends ChangeNotifier {
           final title = item['title'] as String? ?? '未知歌曲';
           final artist = item['artist'] as String? ?? '未知艺人';
           final rawAlbum = (item['album'] as String?)?.trim();
-          final albumName =
-              (rawAlbum != null && rawAlbum.isNotEmpty) ? rawAlbum : null;
+          final albumName = (rawAlbum != null && rawAlbum.isNotEmpty)
+              ? rawAlbum
+              : null;
           final durationMs = item['duration'] as int?;
 
           if (filePath.isNotEmpty) {
@@ -1083,9 +1087,7 @@ void _pruneOrphanCoverCache(String coverCacheDir, List<String> coverUris) {
     try {
       final path = File.fromUri(Uri.parse(uri)).path;
       final sep = path.lastIndexOf(Platform.pathSeparator);
-      referenced.add(
-        (sep >= 0 ? path.substring(sep + 1) : path).toLowerCase(),
-      );
+      referenced.add((sep >= 0 ? path.substring(sep + 1) : path).toLowerCase());
     } catch (_) {}
   }
   try {

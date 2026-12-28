@@ -86,35 +86,20 @@ class _AmbiencePainter extends CustomPainter {
             tint.withValues(alpha: alpha),
             tint.withValues(alpha: 0),
           ],
-        ).createShader(
-          Rect.fromCircle(center: center, radius: radius),
-        );
+        ).createShader(Rect.fromCircle(center: center, radius: radius));
       canvas.drawCircle(center, radius, paint);
     }
 
     // 左上与右下两块主光，中间一块弱光，构成对角线的体积感。
-    blob(
-      Offset(w * .12, -h * .1),
-      w * .75,
-      isDark ? .10 : .05,
-    );
-    blob(
-      Offset(w * .95, h * .28),
-      w * .55,
-      isDark ? .06 : .035,
-    );
-    blob(
-      Offset(w * .35, h * 1.02),
-      w * .8,
-      isDark ? .05 : .03,
-    );
+    blob(Offset(w * .12, -h * .1), w * .75, isDark ? .10 : .05);
+    blob(Offset(w * .95, h * .28), w * .55, isDark ? .06 : .035);
+    blob(Offset(w * .35, h * 1.02), w * .8, isDark ? .05 : .03);
   }
 
   @override
   bool shouldRepaint(covariant _AmbiencePainter oldDelegate) =>
       oldDelegate.isDark != isDark;
 }
-
 
 /// 全局通用的液态玻璃卡片容器组件。
 /// 采用原生 GPU 高斯模糊 + 物理菲涅尔微光高光边框 + 触控弹性。

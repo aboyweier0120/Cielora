@@ -142,8 +142,7 @@ extension SkeletonBreakpointStyle on SkeletonBreakpoint {
   };
 
   /// 宽屏时行内表格/列表限宽，避免一行横跨两千像素难以阅读。
-  double? get listMaxWidth =>
-      this == SkeletonBreakpoint.wide ? 1200 : null;
+  double? get listMaxWidth => this == SkeletonBreakpoint.wide ? 1200 : null;
 
   /// 紧凑档隐藏播放条的音量滑块。
   bool get showVolumeSlider => this != SkeletonBreakpoint.compact;
@@ -190,8 +189,7 @@ class SkeletonScope extends InheritedWidget {
   static int columnsOf(
     BuildContext context, {
     double targetWidth = LayoutSkeleton.targetCardWidth,
-  }) =>
-      LayoutSkeleton.columnsFor(widthOf(context), targetWidth: targetWidth);
+  }) => LayoutSkeleton.columnsFor(widthOf(context), targetWidth: targetWidth);
 
   @override
   bool updateShouldNotify(SkeletonScope oldWidget) =>

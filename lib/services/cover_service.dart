@@ -180,7 +180,8 @@ class CoverService {
 
   Future<CoverFetchResult> _requestNeteaseCover(String songId) async {
     final base = AppConfig.neteaseApi;
-    if (base == null) return const CoverFetchResult._(null, CoverFetchFailure.noCover);
+    if (base == null)
+      return const CoverFetchResult._(null, CoverFetchFailure.noCover);
     try {
       final uri = base.replace(
         path: '/song/detail',

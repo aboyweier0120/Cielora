@@ -127,9 +127,7 @@ class _CloseConfirmDialogState extends State<_CloseConfirmDialog> {
                   const SizedBox(width: 6),
                   TextButton(
                     onPressed: () => _finish(CloseAction.quit),
-                    style: TextButton.styleFrom(
-                      foregroundColor: scheme.error,
-                    ),
+                    style: TextButton.styleFrom(foregroundColor: scheme.error),
                     child: const Text('关闭软件'),
                   ),
                   const SizedBox(width: 6),

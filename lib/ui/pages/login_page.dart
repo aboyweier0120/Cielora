@@ -313,7 +313,6 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     }
   }
 
-
   Future<void> _loadQrCode() async {
     _resetLoginAttempt();
     final generation = _loginGeneration;
@@ -538,8 +537,8 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                     tooltip: '关闭',
                     icon: const Icon(Icons.close_rounded),
                     onPressed: widget.onClose,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

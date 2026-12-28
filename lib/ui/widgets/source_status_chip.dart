@@ -100,9 +100,7 @@ class _SourceStatusChipState extends State<SourceStatusChip> {
     return Tooltip(
       message: count == null
           ? '正在读取已安装的音源'
-          : (active
-                ? '$count 个音乐源已启用 · 点这里管理'
-                : '还没有配置任何音乐源 · 点这里去导入插件'),
+          : (active ? '$count 个音乐源已启用 · 点这里管理' : '还没有配置任何音乐源 · 点这里去导入插件'),
       waitDuration: const Duration(milliseconds: 320),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,

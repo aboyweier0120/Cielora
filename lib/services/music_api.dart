@@ -112,8 +112,9 @@ class MusicApi {
     final useCandidate = current != null;
     final token = useCandidate ? current.token : _client.token;
     final t1 = useCandidate ? current.t1 : _client.t1;
-    final currentSessionId =
-        useCandidate ? current.sessionId : _client.sessionId;
+    final currentSessionId = useCandidate
+        ? current.sessionId
+        : _client.sessionId;
     final userId = current?.userId;
     if (token != null && token.isNotEmpty) {
       query['token'] = token;
@@ -138,9 +139,7 @@ class MusicApi {
           ? session.userId
           : userId,
       token: session.token,
-      t1: (session.t1 != null && session.t1!.isNotEmpty)
-          ? session.t1
-          : t1,
+      t1: (session.t1 != null && session.t1!.isNotEmpty) ? session.t1 : t1,
       sessionId: response.sessionId ?? currentSessionId,
       nickname: current?.nickname,
       avatarUrl: current?.avatarUrl,
@@ -159,10 +158,7 @@ class MusicApi {
     );
   }
 
-  Future<QrCheckResult> checkQrStatus(
-    String key, {
-    String? sessionId,
-  }) async {
+  Future<QrCheckResult> checkQrStatus(String key, {String? sessionId}) async {
     final response = await _client.getCandidate(
       '/login/qr/check',
       query: {'key': key},
@@ -398,7 +394,9 @@ class MusicApi {
     final items = raw is List
         ? raw
         : asList(
-            json['songlist'] ?? json['songs'] ?? json['data'] ??
+            json['songlist'] ??
+                json['songs'] ??
+                json['data'] ??
                 _firstListValue(json),
           );
     final songs = items
@@ -414,8 +412,14 @@ class MusicApi {
   }
 
   /// 新碟上架。
-  Future<List<TopAlbumItem>> topAlbums({int page = 1, int pageSize = 30}) async {
-    final raw = await _client.get('/top/album', {'page': page, 'pagesize': pageSize});
+  Future<List<TopAlbumItem>> topAlbums({
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    final raw = await _client.get('/top/album', {
+      'page': page,
+      'pagesize': pageSize,
+    });
     final json = asMap(raw);
     // ApiClient 可能已经把 data 解包了，此时 raw 本身就是含 chn 的对象
     final data = asMap(json['data'] ?? json);
@@ -463,7 +467,10 @@ class MusicApi {
     return cards.whereType<RecommendedSongCard>().toList();
   }
 
-  Future<List<AlbumShopItem>> albumShop({int page = 1, int pageSize = 30}) async {
+  Future<List<AlbumShopItem>> albumShop({
+    int page = 1,
+    int pageSize = 30,
+  }) async {
     final json = asMap(
       await _client.get('/album/shop', {'page': page, 'pagesize': pageSize}),
     );
@@ -551,6 +558,7 @@ class MusicApi {
     if (generation != _client.sessionGeneration) throw ApiException('会话已切换');
     return LatestListenResult.fromJson(asMap(json['data']));
   }
+
   Future<VipReceiveHistory> vipReceiveHistory() async {
     final json = asMap(await _client.get('/youth/month/vip/record'));
     return VipReceiveHistory.fromJson(json);
@@ -678,7 +686,9 @@ class MusicApi {
           json['page_total'] ??
           envelope['page_total'],
     );
-    final total = _positiveInt(json['total'] ?? envelope['total'] ?? extra['total']);
+    final total = _positiveInt(
+      json['total'] ?? envelope['total'] ?? extra['total'],
+    );
     final bool hasMore;
     if (pageTotal != null) {
       hasMore = page < pageTotal;
@@ -834,16 +844,14 @@ class MusicApi {
       highHash: song.highHash ?? _relatedHighHash(item, song.hash),
       losslessHash: song.losslessHash,
       albumId: albumId,
-      albumAudioId:
-          asString(item['album_audio_id']) ?? song.albumAudioId,
+      albumAudioId: asString(item['album_audio_id']) ?? song.albumAudioId,
       albumName: albumName,
       coverUrl: normalizeImageUrl(
         asString(transParam['union_cover']) ??
             asString(info['image']) ??
             song.coverUrl,
       ),
-      duration:
-          durationFromMilliseconds(info['duration']) ?? song.duration,
+      duration: durationFromMilliseconds(info['duration']) ?? song.duration,
       releaseDate: releaseDate,
       artists: song.artists,
       isCloudDrive: song.isCloudDrive,
@@ -1003,18 +1011,20 @@ class MusicApi {
   Future<List<PlaylistSummary>> similarPlaylists(String id) async {
     final raw = await _client.get('/playlist/similar', {'ids': id});
     final json = asMap(raw);
-    final groups = asList(json['data'])
-        .whereType<Map<String, dynamic>>()
-        .toList();
+    final groups = asList(
+      json['data'],
+    ).whereType<Map<String, dynamic>>().toList();
     final items = groups.isEmpty
         ? const <Map<String, dynamic>>[]
-        : asList(groups.first['collection_list'])
-            .whereType<Map<String, dynamic>>();
+        : asList(
+            groups.first['collection_list'],
+          ).whereType<Map<String, dynamic>>();
     return items
         .map(PlaylistSummary.fromSimilar)
         .where((playlist) => playlist.id.isNotEmpty)
         .toList();
   }
+
   Future<PlaylistSummary> playlistInfo(String id) async {
     final json = asMap(await _client.get('/playlist/detail', {'ids': id}));
     return PlaylistSummary.fromDetail(json);
@@ -1028,7 +1038,11 @@ class MusicApi {
     void Function(List<Song>)? onFirstBatch,
   }) async {
     if (!fetchAll) {
-      final songPage = await playlistSongPage(id, page: page, pageSize: pageSize);
+      final songPage = await playlistSongPage(
+        id,
+        page: page,
+        pageSize: pageSize,
+      );
       return songPage.songs;
     }
 
@@ -1175,9 +1189,7 @@ class MusicApi {
   Future<SongClimax?> songClimax(String hash) async {
     final raw = await _client.get('/song/climax', {'hash': hash});
     // 兼容两种形态：已解包的数组，或仍带 data 字段的对象
-    final list = raw is List
-        ? raw
-        : asList(asMap(raw)['data']);
+    final list = raw is List ? raw : asList(asMap(raw)['data']);
     for (final item in list) {
       if (item is Map) {
         final climax = SongClimax.fromJson(asMap(item));
@@ -1186,6 +1198,7 @@ class MusicApi {
     }
     return null;
   }
+
   Future<PlayUrl> songUrl(
     Song song, {
     AudioQuality quality = AudioQuality.standard,
@@ -1242,7 +1255,8 @@ class MusicApi {
     }
     final original = await resolve(song.hash);
     if (original.url.isEmpty) return first;
-    if (first.url.isNotEmpty && original.labelFor(quality).isNotEmpty &&
+    if (first.url.isNotEmpty &&
+        original.labelFor(quality).isNotEmpty &&
         (first.kbps ?? 0) > (original.kbps ?? 0)) {
       return first;
     }
@@ -1250,10 +1264,7 @@ class MusicApi {
   }
 
   /// 获取云盘歌曲列表（分页）。
-  Future<CloudDriveResult> cloudDrive({
-    int page = 1,
-    int pageSize = 30,
-  }) async {
+  Future<CloudDriveResult> cloudDrive({int page = 1, int pageSize = 30}) async {
     final json = asMap(
       await _client.get('/user/cloud', {'page': page, 'pagesize': pageSize}),
     );
@@ -1668,20 +1679,18 @@ class MusicApi {
     // data 缺失/空数组 = 服务说没有；data 不是数组、条目不是对象 = 结构异常。
     final dataRaw = raw is Map ? root['data'] : raw;
     if (dataRaw == null) {
-      return const NeteaseSongUrlResult.failure(
-        NeteaseUrlFailure.unavailable,
-      );
+      return const NeteaseSongUrlResult.failure(NeteaseUrlFailure.unavailable);
     }
     if (dataRaw is! List) {
-      debugPrint('[Cielora][netease] malformed data type: ${dataRaw.runtimeType}');
+      debugPrint(
+        '[Cielora][netease] malformed data type: ${dataRaw.runtimeType}',
+      );
       return const NeteaseSongUrlResult.failure(
         NeteaseUrlFailure.invalidResponse,
       );
     }
     if (dataRaw.isEmpty) {
-      return const NeteaseSongUrlResult.failure(
-        NeteaseUrlFailure.unavailable,
-      );
+      return const NeteaseSongUrlResult.failure(NeteaseUrlFailure.unavailable);
     }
     if (dataRaw.first is! Map) {
       debugPrint('[Cielora][netease] malformed item type');
@@ -1709,16 +1718,12 @@ class MusicApi {
     }
     final itemCode = asInt(item['code'] ?? item['status']);
     if (itemCode != null && itemCode != 200) {
-      return const NeteaseSongUrlResult.failure(
-        NeteaseUrlFailure.unavailable,
-      );
+      return const NeteaseSongUrlResult.failure(NeteaseUrlFailure.unavailable);
     }
 
     final rawUrl = asString(item['url']) ?? '';
     if (rawUrl.isEmpty) {
-      return const NeteaseSongUrlResult.failure(
-        NeteaseUrlFailure.unavailable,
-      );
+      return const NeteaseSongUrlResult.failure(NeteaseUrlFailure.unavailable);
     }
     final url = _trustedNeteaseUrl(rawUrl);
     if (url == null) {
@@ -1728,17 +1733,17 @@ class MusicApi {
       );
     }
     if (_isNeteaseTrial(item)) {
-      return const NeteaseSongUrlResult.failure(
-        NeteaseUrlFailure.vipOrTrial,
-      );
+      return const NeteaseSongUrlResult.failure(NeteaseUrlFailure.vipOrTrial);
     }
 
-    return NeteaseSongUrlResult.success(PlayUrl(
-      url: url,
-      hash: song.hash,
-      actualBr: asInt(item['br']),
-      actualFormat: asString(item['type']),
-    ));
+    return NeteaseSongUrlResult.success(
+      PlayUrl(
+        url: url,
+        hash: song.hash,
+        actualBr: asInt(item['br']),
+        actualFormat: asString(item['type']),
+      ),
+    );
   }
 
   /// 网易云音频 CDN 允许的域名后缀。
@@ -2049,9 +2054,7 @@ List<LyricLine> parseLyrics(String? content) {
   }
 
   final normalized = _normalizeLyricContent(content);
-  final variants = _parseLyricVariants(
-    originalContent: normalized,
-  );
+  final variants = _parseLyricVariants(originalContent: normalized);
   final krcLines = _parseKrc(normalized, variants: variants);
   final parsed = krcLines.isNotEmpty
       ? krcLines
@@ -2347,9 +2350,7 @@ int _lyricContentScore(String content) {
   return score;
 }
 
-_ParsedLyricVariants _parseLyricVariants({
-  required String originalContent,
-}) {
+_ParsedLyricVariants _parseLyricVariants({required String originalContent}) {
   // decodedTranslation 是纯文本，没有行号/时间戳信息，无法与主歌词逐行对应。
   // 翻译/音译只从 decodedContent 中的 [language:...] 标签解析，
   // 其 lyricContent 下标与主歌词行序严格一致。
@@ -2391,7 +2392,9 @@ _ParsedLyricVariants _parseKrcLanguageVariants(String content) {
       romanizationByTime: romanizationByTime,
       romanizationByIndex: romanizationByIndex,
     );
-    _debugLyricLog('language: transByIndex=${translationByIndex.length} transByTime=${translationByTime.length} romanByIndex=${romanizationByIndex.length} romanByTime=${romanizationByTime.length}');
+    _debugLyricLog(
+      'language: transByIndex=${translationByIndex.length} transByTime=${translationByTime.length} romanByIndex=${romanizationByIndex.length} romanByTime=${romanizationByTime.length}',
+    );
     for (var i = 0; i < translationByIndex.length; i++) {
       final t = translationByIndex[i];
       if (t.isNotEmpty) {
@@ -2483,7 +2486,9 @@ void _collectKrcLanguageRows(
     return (time: null, text: '');
   }
 
-  final time = row.length == 2 && row[0] is num ? (row[0] as num).toInt() : null;
+  final time = row.length == 2 && row[0] is num
+      ? (row[0] as num).toInt()
+      : null;
   if (time != null) {
     final text = asString(row[1]) ?? '';
     return (time: time, text: text);
@@ -2536,14 +2541,11 @@ List<LyricLine> _mergeLyricVariants(
           variants.romanization.byTime,
         ) ??
         indexedRomanizations[index];
-    merged.add(
-      line.copyWith(
-        translation: trans,
-        romanization: roma,
-      ),
-    );
+    merged.add(line.copyWith(translation: trans, romanization: roma));
     if (trans != null && trans.isNotEmpty) {
-      _debugLyricLog('merge[$index]: "${line.text}" → "$trans" (byTime=$byTime nearest=$nearest indexed=$indexed)');
+      _debugLyricLog(
+        'merge[$index]: "${line.text}" → "$trans" (byTime=$byTime nearest=$nearest indexed=$indexed)',
+      );
     }
   }
   return merged;
@@ -2569,7 +2571,9 @@ Map<int, String> _indexedLyricVariants(
       ? 0
       : (lines.length - variant.byIndex.length).clamp(0, lines.length);
 
-  _debugLyricLog('indexedVariants: lines=${lines.length} variants=${variant.byIndex.length} leadingEmpty=$leadingEmpty offset=$offset');
+  _debugLyricLog(
+    'indexedVariants: lines=${lines.length} variants=${variant.byIndex.length} leadingEmpty=$leadingEmpty offset=$offset',
+  );
 
   for (var i = 0; i < variant.byIndex.length; i++) {
     final lineIndex = i + offset;
@@ -2580,7 +2584,9 @@ Map<int, String> _indexedLyricVariants(
       continue;
     }
     result[lineIndex] = text;
-    _debugLyricLog('indexedVariants[$i→$lineIndex]: "${lines[lineIndex].text}" → "$text"');
+    _debugLyricLog(
+      'indexedVariants[$i→$lineIndex]: "${lines[lineIndex].text}" → "$text"',
+    );
   }
 
   _debugLyricLog('indexedVariants: assigned=${result.length} entries');
@@ -2716,7 +2722,6 @@ void _debugArtistLogObject(String label, Object? value) {
   debugPrint('[Cielora][artist] ==== end $label ====');
 }
 
-
 /// 网易云地址解析的失败分类。
 ///
 /// 让调用方能把「VIP/试听」「无版权」「网络/代理故障」「响应异常」
@@ -2743,10 +2748,10 @@ class NeteaseSongUrlResult {
   const NeteaseSongUrlResult._(this.playUrl, this.failure);
 
   const NeteaseSongUrlResult.success(PlayUrl url)
-      : this._(url, NeteaseUrlFailure.none);
+    : this._(url, NeteaseUrlFailure.none);
 
   const NeteaseSongUrlResult.failure(NeteaseUrlFailure failure)
-      : this._(null, failure);
+    : this._(null, failure);
 
   final PlayUrl? playUrl;
   final NeteaseUrlFailure failure;

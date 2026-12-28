@@ -38,8 +38,9 @@ class ApiClient {
     _sessionGeneration++;
     this.token = token;
     this.t1 = t1;
-    this.sessionId =
-        (sessionId != null && sessionId.isNotEmpty) ? sessionId : null;
+    this.sessionId = (sessionId != null && sessionId.isNotEmpty)
+        ? sessionId
+        : null;
   }
 
   void clearSession() => replaceSession();

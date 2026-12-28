@@ -62,10 +62,8 @@ class PlayerRouteSemantics extends StatelessWidget {
     return AnimatedBuilder(
       animation: animation,
       child: scope,
-      builder: (context, child) => ExcludeSemantics(
-        excluding: !animation.isCompleted,
-        child: child,
-      ),
+      builder: (context, child) =>
+          ExcludeSemantics(excluding: !animation.isCompleted, child: child),
     );
   }
 }
@@ -328,7 +326,9 @@ class _PlayerBodyState extends State<_PlayerBody> with WidgetsBindingObserver {
   static const _queuePage = 2;
 
   final _pageController = PageController();
-  final _returnSnapshot = MacosSystemService.isMacOS ? SnapshotController() : null;
+  final _returnSnapshot = MacosSystemService.isMacOS
+      ? SnapshotController()
+      : null;
   var _page = 0;
   var _pageScrolling = false;
   bool? _lastSystemUiLandscape;
@@ -1660,8 +1660,10 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel>
     final lyricsChanged =
         !identical(incoming, _loadedLyrics) &&
         !listEquals(incoming, _loadedLyrics);
-    final changed = lyricsChanged || _lastPreparing != widget.player.isPreparing;
-    if (changed || (_useBlurredLandscapeView && _playing != widget.player.isPlaying)) {
+    final changed =
+        lyricsChanged || _lastPreparing != widget.player.isPreparing;
+    if (changed ||
+        (_useBlurredLandscapeView && _playing != widget.player.isPlaying)) {
       setState(() {
         _playing = widget.player.isPlaying;
         if (changed) {
@@ -1709,7 +1711,8 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel>
         _loadedLyrics.isNotEmpty &&
         !widget.player.isScrubbing &&
         // 浏览歌词时只固定视口，实际播放行和逐字高亮继续按音频时间更新。
-        (_useBlurredLandscapeView || !_lyricController.isSelectingNotifier.value);
+        (_useBlurredLandscapeView ||
+            !_lyricController.isSelectingNotifier.value);
     if (shouldTick && !_ticker.isActive) {
       _ticker.start();
     } else if (!shouldTick && _ticker.isActive) {
@@ -3048,7 +3051,11 @@ class _LyricViewportState extends State<_LyricViewport>
     );
   }
 
-  Widget _buildLyrics(BuildContext context, List<LyricLine> lyrics, double inset) {
+  Widget _buildLyrics(
+    BuildContext context,
+    List<LyricLine> lyrics,
+    double inset,
+  ) {
     final scale = widget.lyricScale;
     // 手表等极小屏上再乘一个基础缩小系数，避免一行歌词占满整屏。
     final baseScale = widget.compact ? .58 : 1.0;
@@ -3071,10 +3078,7 @@ class _LyricViewportState extends State<_LyricViewport>
         fontWeight: FontWeight.w800,
         letterSpacing: 0,
         shadows: [
-          Shadow(
-            color: Colors.white.withValues(alpha: .22),
-            blurRadius: 22,
-          ),
+          Shadow(color: Colors.white.withValues(alpha: .22), blurRadius: 22),
         ],
       ),
       translationStyle: Theme.of(context).textTheme.titleLarge!.copyWith(
@@ -3428,8 +3432,9 @@ class _KaraokeLineViewState extends State<_KaraokeLineView> {
   void _rebuildLayout() {
     _textPainter?.dispose();
     _highlightPainter?.dispose();
-    final layoutWidth =
-        widget.maxLines == 1 ? double.infinity : widget.maxWidth;
+    final layoutWidth = widget.maxLines == 1
+        ? double.infinity
+        : widget.maxWidth;
     final basePainter = TextPainter(
       text: TextSpan(
         text: widget.line.text,
@@ -3540,9 +3545,7 @@ class _KaraokeLinePainter extends CustomPainter {
       textPainter.paint(canvas, Offset.zero);
       if (minLeft < maxRight) {
         canvas.save();
-        canvas.clipRect(
-          Rect.fromLTRB(minLeft, 0, maxRight, size.height),
-        );
+        canvas.clipRect(Rect.fromLTRB(minLeft, 0, maxRight, size.height));
         highlightPainter.paint(canvas, Offset.zero);
         canvas.restore();
       }
@@ -3701,7 +3704,9 @@ class _ProgressState extends State<_Progress> {
       inactiveTrackColor: bright
           ? Colors.white.withValues(alpha: .20)
           : Theme.of(context).colorScheme.surfaceContainerHighest,
-      thumbColor: bright ? Colors.white : Theme.of(context).colorScheme.onSurface,
+      thumbColor: bright
+          ? Colors.white
+          : Theme.of(context).colorScheme.onSurface,
     );
 
     // 外层仅订阅歌曲时长与高潮点（每首歌变化一次），避免 5Hz 进度推进反复触发
@@ -3723,9 +3728,7 @@ class _ProgressState extends State<_Progress> {
               ? 1.0
               : meta.duration.inMilliseconds.toDouble();
           final climaxFraction =
-              meta.climaxMs != null &&
-                  max > 0 &&
-                  meta.climaxMs! <= max.toInt()
+              meta.climaxMs != null && max > 0 && meta.climaxMs! <= max.toInt()
               ? meta.climaxMs! / max
               : null;
 

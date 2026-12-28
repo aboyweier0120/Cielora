@@ -256,7 +256,9 @@ class DownloadService {
       try {
         final downloads = await getDownloadsDirectory();
         if (downloads != null) {
-          final dir = Directory(_joinPath(downloads.path, AppConfig.downloadDirName));
+          final dir = Directory(
+            _joinPath(downloads.path, AppConfig.downloadDirName),
+          );
           if (!dir.existsSync()) {
             await dir.create(recursive: true);
           }
@@ -371,10 +373,10 @@ class DownloadService {
 
   /// 缓存 key：{hash}_{quality.apiValue}（hash 统一小写，避免跨入口大小写差异）。
   String cacheKeyFor(Song song, AudioQuality quality) {
-    final safeHash = song.hash
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9_-]'), '');
+    final safeHash = song.hash.trim().toLowerCase().replaceAll(
+      RegExp(r'[^a-z0-9_-]'),
+      '',
+    );
     return '${safeHash}_${quality.apiValue}';
   }
 

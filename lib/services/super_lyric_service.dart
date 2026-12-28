@@ -16,10 +16,10 @@ class SuperLyricWordData {
   final Duration endTime;
 
   Map<String, dynamic> toMap() => {
-        'word': word,
-        'startTime': startTime.inMilliseconds,
-        'endTime': endTime.inMilliseconds,
-      };
+    'word': word,
+    'startTime': startTime.inMilliseconds,
+    'endTime': endTime.inMilliseconds,
+  };
 }
 
 /// SuperLyric 系统级歌词发布服务。
@@ -176,14 +176,18 @@ class SuperLyricService {
       // 见 music_api.dart 的 yrc 解析与 LyricLine.activeWordIndex 的用法），
       // 不能再叠加 line.time，否则逐字时间约翻倍，接收端整句演唱期间
       // 判定无激活字（全灰），直到行结束才兜底高亮。
-      words = line.words.map((w) {
-        final start = w.time.inMilliseconds;
-        return SuperLyricWordData(
-          word: w.text,
-          startTime: Duration(milliseconds: start),
-          endTime: Duration(milliseconds: start + w.duration.inMilliseconds),
-        ).toMap();
-      }).toList(growable: false);
+      words = line.words
+          .map((w) {
+            final start = w.time.inMilliseconds;
+            return SuperLyricWordData(
+              word: w.text,
+              startTime: Duration(milliseconds: start),
+              endTime: Duration(
+                milliseconds: start + w.duration.inMilliseconds,
+              ),
+            ).toMap();
+          })
+          .toList(growable: false);
     } else {
       words = const [];
     }
@@ -229,8 +233,9 @@ class SuperLyricService {
   Future<Map<String, dynamic>?> debugState() async {
     if (!isSupportedPlatform) return null;
     try {
-      final result =
-          await _channel.invokeMethod<Map<dynamic, dynamic>>('debugState');
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'debugState',
+      );
       return result?.cast<String, dynamic>();
     } catch (e) {
       debugPrint('[SuperLyric] debugState failed: $e');

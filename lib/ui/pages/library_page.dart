@@ -350,7 +350,9 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     if (!mounted) return;
     if (removed < targets.length) {
-      Toast.error('已删除 $removed 个歌单，另有 ${targets.length - removed} 个未确认删除，请刷新核对');
+      Toast.error(
+        '已删除 $removed 个歌单，另有 ${targets.length - removed} 个未确认删除，请刷新核对',
+      );
     } else {
       Toast.success('已删除 $removed 个歌单');
     }
@@ -592,7 +594,10 @@ class _LibraryPageState extends State<LibraryPage> {
                                       keyFor: _playlistKey,
                                       onOpen: _openPlaylist,
                                       onLongPress: (playlist) =>
-                                          _enterMultiSelect('created', playlist),
+                                          _enterMultiSelect(
+                                            'created',
+                                            playlist,
+                                          ),
                                     )),
                       ),
                     ),

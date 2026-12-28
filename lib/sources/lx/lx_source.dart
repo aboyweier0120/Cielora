@@ -90,7 +90,9 @@ class LxSource {
       final text = line.trim();
       if (!text.startsWith('*') && !text.startsWith('//')) {
         // 头注释一般是块注释，形如 ` * @name xxx`
-        if (!text.startsWith('/*') && text.isNotEmpty && !text.startsWith('@')) {
+        if (!text.startsWith('/*') &&
+            text.isNotEmpty &&
+            !text.startsWith('@')) {
           if (!text.contains('@name') &&
               !text.contains('@version') &&
               !text.contains('@author')) {

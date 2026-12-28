@@ -32,8 +32,7 @@ class CacheResult<T> {
 /// 迁移策略：首次访问某 key 且文件不存在时，回退读取 SharedPreferences 中的
 /// 旧值并顺手迁移到文件，之后该 key 便不再出现在首选项里。
 class CacheService {
-  CacheService({FileCacheStore? store})
-    : _store = store ?? FileCacheStore();
+  CacheService({FileCacheStore? store}) : _store = store ?? FileCacheStore();
 
   final FileCacheStore _store;
 
@@ -103,7 +102,9 @@ class CacheService {
       final timestamp = savedAt is num
           ? DateTime.fromMillisecondsSinceEpoch(savedAt.toInt())
           : null;
-      final age = timestamp == null ? null : DateTime.now().difference(timestamp);
+      final age = timestamp == null
+          ? null
+          : DateTime.now().difference(timestamp);
       return CacheResult<T>(
         data: decode(payload),
         savedAt: timestamp,

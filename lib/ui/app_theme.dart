@@ -71,7 +71,8 @@ class AppGlassTheme extends ThemeExtension<AppGlassTheme> {
 }
 
 extension AppGlassThemeX on BuildContext {
-  AppGlassTheme get glass => Theme.of(this).extension<AppGlassTheme>() ??
+  AppGlassTheme get glass =>
+      Theme.of(this).extension<AppGlassTheme>() ??
       (Theme.of(this).brightness == Brightness.dark
           ? AppTheme.darkGlass
           : AppTheme.lightGlass);
@@ -176,9 +177,7 @@ class AppTheme {
       // InkSparkle 需要 shaders/ink_sparkle.frag，部分 release 包会缺这个资源，
       // 点击时直接抛 asset not found；改用不依赖 shader 的水波。
       splashFactory: InkRipple.splashFactory,
-      extensions: <ThemeExtension<dynamic>>[
-        isDark ? darkGlass : lightGlass,
-      ],
+      extensions: <ThemeExtension<dynamic>>[isDark ? darkGlass : lightGlass],
     );
 
     final textTheme = base.textTheme
@@ -356,7 +355,9 @@ class AppTheme {
         backgroundColor: isDark
             ? const Color(0xFF141416)
             : const Color(0xFFF3F3F5),
-        selectedColor: isDark ? const Color(0x1FFFFFFF) : const Color(0x0F000000),
+        selectedColor: isDark
+            ? const Color(0x1FFFFFFF)
+            : const Color(0x0F000000),
         side: BorderSide(
           color: isDark ? const Color(0x14FFFFFF) : const Color(0x11000000),
         ),
@@ -381,7 +382,9 @@ class AppTheme {
         showDragHandle: true,
         dragHandleColor: scheme.outline,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xxl)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.xxl),
+          ),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -394,7 +397,9 @@ class AppTheme {
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: Colors.transparent,
-        indicatorColor: isDark ? const Color(0x1FFFFFFF) : const Color(0x0F000000),
+        indicatorColor: isDark
+            ? const Color(0x1FFFFFFF)
+            : const Color(0x0F000000),
         selectedIconTheme: IconThemeData(color: scheme.onSurface, size: 22),
         unselectedIconTheme: IconThemeData(
           color: scheme.onSurfaceVariant,
@@ -413,7 +418,9 @@ class AppTheme {
         elevation: 0,
         height: 66,
         backgroundColor: Colors.transparent,
-        indicatorColor: isDark ? const Color(0x1FFFFFFF) : const Color(0x0F000000),
+        indicatorColor: isDark
+            ? const Color(0x1FFFFFFF)
+            : const Color(0x0F000000),
         labelTextStyle: WidgetStatePropertyAll(
           textTheme.labelSmall?.copyWith(
             color: scheme.onSurface,
@@ -531,7 +538,11 @@ class AppTheme {
     return base.copyWith(
       primary: accent,
       onPrimary: isDark ? const Color(0xFF07070A) : Colors.white,
-      primaryContainer: Color.lerp(accent, isDark ? Colors.black : Colors.white, .78)!,
+      primaryContainer: Color.lerp(
+        accent,
+        isDark ? Colors.black : Colors.white,
+        .78,
+      )!,
       onPrimaryContainer: isDark
           ? Color.lerp(accent, Colors.white, .82)!
           : Color.lerp(accent, Colors.black, .62)!,

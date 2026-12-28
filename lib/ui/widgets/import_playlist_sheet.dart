@@ -458,14 +458,18 @@ class _ImportPlaylistSheetState extends State<ImportPlaylistSheet> {
                       ExpansionTile(
                         title: Text('写入待确认 ${_progress.unconfirmed.length} 首'),
                         subtitle: const Text('请先刷新目标歌单，核对后再导入'),
-                        children: [SelectableText(_progress.unconfirmed.join('\n'))],
+                        children: [
+                          SelectableText(_progress.unconfirmed.join('\n')),
+                        ],
                       ),
                     if (_progress.failed.isNotEmpty)
                       ExpansionTile(
                         title: const Text('请求失败的歌曲（可重新导入）'),
                         children: [SelectableText(_progress.failed.join('\n'))],
                       ),
-                    if (_progress.failed.isNotEmpty || _progress.unconfirmed.isNotEmpty || _cancelRequested)
+                    if (_progress.failed.isNotEmpty ||
+                        _progress.unconfirmed.isNotEmpty ||
+                        _cancelRequested)
                       TextButton(
                         onPressed: _import,
                         child: const Text('重新导入（跳过已有歌曲）'),

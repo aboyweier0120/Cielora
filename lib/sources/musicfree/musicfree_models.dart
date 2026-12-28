@@ -50,7 +50,9 @@ const Map<String, PlatformKey> kMusicFreePlatforms = <String, PlatformKey>{
 PlatformKey platformForMf(Object? raw) {
   final key = raw?.toString().trim().toLowerCase() ?? '';
   if (key.isEmpty) return PlatformKey.other;
-  return kMusicFreePlatforms[key] ?? PlatformKey.tryParse(key) ?? PlatformKey.other;
+  return kMusicFreePlatforms[key] ??
+      PlatformKey.tryParse(key) ??
+      PlatformKey.other;
 }
 
 /// 单个音质 → MusicFree 的 QualityKey。
@@ -113,7 +115,9 @@ TrackRef trackFromMfItem(
   }
   return TrackRef(
     sourceId: sourceId,
-    platform: platformForMf(platformRaw.isEmpty ? fallbackPlatform : platformRaw),
+    platform: platformForMf(
+      platformRaw.isEmpty ? fallbackPlatform : platformRaw,
+    ),
     songId: (raw['id'] ?? '').toString(),
     title: (raw['title'] ?? '').toString(),
     artist: (raw['artist'] ?? '').toString(),
@@ -227,7 +231,11 @@ LyricPayload? parseMfLyric(Object? raw) {
     final lrc = raw['rawLrc']?.toString() ?? raw['lrc']?.toString();
     final translation = raw['translation']?.toString();
     final roma = raw['romanization']?.toString() ?? raw['roma']?.toString();
-    final payload = LyricPayload(lrc: lrc, translation: translation, roma: roma);
+    final payload = LyricPayload(
+      lrc: lrc,
+      translation: translation,
+      roma: roma,
+    );
     return payload.isEmpty ? null : payload;
   }
   return null;

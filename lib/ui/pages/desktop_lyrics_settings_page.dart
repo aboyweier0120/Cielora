@@ -141,95 +141,94 @@ class _DesktopLyricsSettingsPageState extends State<DesktopLyricsSettingsPage> {
       body: _body([
         // Background opacity
         _SectionHeader(title: '外观'),
-          const SizedBox(height: 8),
-          _SettingsCard(
-            children: [
-              _SliderTile(
-                icon: Icons.opacity_rounded,
-                iconColor: colorScheme.primary,
-                title: '背景透明度',
-                value: _settings.opacity,
-                min: 0.0,
-                max: 1.0,
-                label: '${(_settings.opacity * 100).round()}%',
-                onChanged: (v) => _update((s) => s.copyWith(opacity: v)),
-              ),
-              _SettingsDivider(),
-              _SliderTile(
-                icon: Icons.format_size_rounded,
-                iconColor: colorScheme.primary,
-                title: '字体大小',
-                value: _settings.fontSize,
-                min: 12,
-                max: 48,
-                label: '${_settings.fontSize.round()}sp',
-                onChanged: (v) => _update((s) => s.copyWith(fontSize: v)),
-              ),
-              _SettingsDivider(),
-              _ColorPickerTile(
-                title: '歌词颜色',
-                currentColor: Color(_settings.textColor),
-                presets: const [
-                  Colors.white,
-                  Color(0xFFFFD700), // Gold
-                  Color(0xFFFF69B4), // Pink
-                  Color(0xFF00BFFF), // Sky blue
-                  Color(0xFF00FF7F), // Spring green
-                  Color(0xFFFF6347), // Tomato
-                  Color(0xFF000000), // Black
-                ],
-                onChanged: (c) =>
-                    _update((s) => s.copyWith(textColor: c.toARGB32())),
-              ),
-              _SettingsDivider(),
-              _ColorPickerTile(
-                title: '背景颜色',
-                currentColor: Color(_settings.backgroundColor),
-                presets: const [
-                  Color(0xFF1A1A2E), // Default Dark Blue
-                  Color(0xFF000000), // Black
-                  Color(0xFF222222), // Dark Grey
-                  Color(0xFF3B1E1E), // Dark Red/Brown
-                  Color(0xFF1B3B1E), // Dark Green
-                  Color(0xFF2A1E3B), // Dark Purple
-                  Color(0xFF1E353B), // Dark Teal
-                ],
-                onChanged: (c) =>
-                    _update((s) => s.copyWith(backgroundColor: c.toARGB32())),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          // Behavior
-          _SectionHeader(title: '行为'),
-          const SizedBox(height: 8),
-          _SettingsCard(
-            children: [
-              _SwitchTile(
-                icon: Icons.lock_rounded,
-                iconColor: colorScheme.primary,
-                title: '锁定位置',
-                subtitle: _settings.locked
-                    ? '在此关闭即可解锁。已允许通知时也可点「解锁悬浮窗」'
-                    : '锁定后无法拖动歌词悬浮窗',
-                value: _settings.locked,
-                onChanged: (v) => _update(
-                  (s) => s.copyWith(locked: v, passthrough: v),
-                ),
-              ),
-              _SettingsDivider(),
-              _SwitchTile(
-                icon: Icons.touch_app_rounded,
-                iconColor: colorScheme.primary,
-                title: '触摸穿透',
-                subtitle: _settings.locked ? '锁定位置时自动开启' : '启用后点击事件会穿透到下层应用',
-                value: _settings.locked ? true : _settings.passthrough,
-                onChanged: _settings.locked
-                    ? null // Disabled when locked (auto-enabled)
-                    : (v) => _update((s) => s.copyWith(passthrough: v)),
-              ),
-            ],
-          ),
+        const SizedBox(height: 8),
+        _SettingsCard(
+          children: [
+            _SliderTile(
+              icon: Icons.opacity_rounded,
+              iconColor: colorScheme.primary,
+              title: '背景透明度',
+              value: _settings.opacity,
+              min: 0.0,
+              max: 1.0,
+              label: '${(_settings.opacity * 100).round()}%',
+              onChanged: (v) => _update((s) => s.copyWith(opacity: v)),
+            ),
+            _SettingsDivider(),
+            _SliderTile(
+              icon: Icons.format_size_rounded,
+              iconColor: colorScheme.primary,
+              title: '字体大小',
+              value: _settings.fontSize,
+              min: 12,
+              max: 48,
+              label: '${_settings.fontSize.round()}sp',
+              onChanged: (v) => _update((s) => s.copyWith(fontSize: v)),
+            ),
+            _SettingsDivider(),
+            _ColorPickerTile(
+              title: '歌词颜色',
+              currentColor: Color(_settings.textColor),
+              presets: const [
+                Colors.white,
+                Color(0xFFFFD700), // Gold
+                Color(0xFFFF69B4), // Pink
+                Color(0xFF00BFFF), // Sky blue
+                Color(0xFF00FF7F), // Spring green
+                Color(0xFFFF6347), // Tomato
+                Color(0xFF000000), // Black
+              ],
+              onChanged: (c) =>
+                  _update((s) => s.copyWith(textColor: c.toARGB32())),
+            ),
+            _SettingsDivider(),
+            _ColorPickerTile(
+              title: '背景颜色',
+              currentColor: Color(_settings.backgroundColor),
+              presets: const [
+                Color(0xFF1A1A2E), // Default Dark Blue
+                Color(0xFF000000), // Black
+                Color(0xFF222222), // Dark Grey
+                Color(0xFF3B1E1E), // Dark Red/Brown
+                Color(0xFF1B3B1E), // Dark Green
+                Color(0xFF2A1E3B), // Dark Purple
+                Color(0xFF1E353B), // Dark Teal
+              ],
+              onChanged: (c) =>
+                  _update((s) => s.copyWith(backgroundColor: c.toARGB32())),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        // Behavior
+        _SectionHeader(title: '行为'),
+        const SizedBox(height: 8),
+        _SettingsCard(
+          children: [
+            _SwitchTile(
+              icon: Icons.lock_rounded,
+              iconColor: colorScheme.primary,
+              title: '锁定位置',
+              subtitle: _settings.locked
+                  ? '在此关闭即可解锁。已允许通知时也可点「解锁悬浮窗」'
+                  : '锁定后无法拖动歌词悬浮窗',
+              value: _settings.locked,
+              onChanged: (v) =>
+                  _update((s) => s.copyWith(locked: v, passthrough: v)),
+            ),
+            _SettingsDivider(),
+            _SwitchTile(
+              icon: Icons.touch_app_rounded,
+              iconColor: colorScheme.primary,
+              title: '触摸穿透',
+              subtitle: _settings.locked ? '锁定位置时自动开启' : '启用后点击事件会穿透到下层应用',
+              value: _settings.locked ? true : _settings.passthrough,
+              onChanged: _settings.locked
+                  ? null // Disabled when locked (auto-enabled)
+                  : (v) => _update((s) => s.copyWith(passthrough: v)),
+            ),
+          ],
+        ),
       ]),
     );
   }

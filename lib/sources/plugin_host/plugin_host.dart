@@ -35,7 +35,12 @@ enum PluginRuntimeState {
 
 /// 插件运行时异常。
 class PluginHostException implements Exception {
-  PluginHostException(this.pluginId, this.message, {this.timedOut = false, this.crash = false});
+  PluginHostException(
+    this.pluginId,
+    this.message, {
+    this.timedOut = false,
+    this.crash = false,
+  });
 
   final String pluginId;
   final String message;
@@ -100,7 +105,8 @@ class PluginWorkerHandle {
   void resetCircuit() {
     _consecutiveFailures = 0;
     _lastError = null;
-    if (_state == PluginRuntimeState.degraded || _state == PluginRuntimeState.disabled) {
+    if (_state == PluginRuntimeState.degraded ||
+        _state == PluginRuntimeState.disabled) {
       _state = isRunning ? PluginRuntimeState.ready : PluginRuntimeState.idle;
     }
   }
@@ -119,74 +125,87 @@ class PluginWorkerHandle {
     final ready = Completer<void>();
     _fromWorker = fromWorker;
 
-    fromWorker.listen((dynamic raw) {
-      if (raw is! Map) return;
-      final type = raw['t'];
-      if (type == 'port') {
-        _toWorker = raw['port'] as SendPort;
-        _toWorker!.send(<String, Object?>{
-          't': 'init',
-          'source': source,
-          'storagePath': storagePath,
-          'mode': mode,
-          'mock': mockResponses,
-        });
-        return;
-      }
-      if (type == 'ready') {
-        _state = PluginRuntimeState.ready;
-        final info = raw['info'];
-        if (info is String && info.trim().isNotEmpty) lxInfo = info;
-        if (!ready.isCompleted) ready.complete();
-        return;
-      }
-      if (type == 'initError') {
-        final message = raw['message'] as String? ?? '未知错误';
-        _lastError = message;
-        _state = PluginRuntimeState.degraded;
+    fromWorker.listen(
+      (dynamic raw) {
+        if (raw is! Map) return;
+        final type = raw['t'];
+        if (type == 'port') {
+          _toWorker = raw['port'] as SendPort;
+          _toWorker!.send(<String, Object?>{
+            't': 'init',
+            'source': source,
+            'storagePath': storagePath,
+            'mode': mode,
+            'mock': mockResponses,
+          });
+          return;
+        }
+        if (type == 'ready') {
+          _state = PluginRuntimeState.ready;
+          final info = raw['info'];
+          if (info is String && info.trim().isNotEmpty) lxInfo = info;
+          if (!ready.isCompleted) ready.complete();
+          return;
+        }
+        if (type == 'initError') {
+          final message = raw['message'] as String? ?? '未知错误';
+          _lastError = message;
+          _state = PluginRuntimeState.degraded;
+          if (!ready.isCompleted) {
+            ready.completeError(
+              PluginHostException(pluginId, '插件初始化失败: $message'),
+            );
+          }
+          _teardown();
+          return;
+        }
+        if (type == 'result') {
+          final id = raw['id'] as int?;
+          final completer = id == null ? null : _inflight.remove(id);
+          if (completer == null || completer.isCompleted) return;
+          if (raw['ok'] == true) {
+            completer.complete(raw['data']);
+          } else {
+            completer.completeError(
+              PluginHostException(
+                pluginId,
+                raw['error'] as String? ?? '插件调用失败',
+              ),
+            );
+          }
+          return;
+        }
+        if (type == 'evalResult') {
+          final id = raw['id'] as int?;
+          final waiter = id == null ? null : _evalWaiters.remove(id);
+          if (waiter == null || waiter.isCompleted) return;
+          if (raw['ok'] == true) {
+            waiter.complete(raw['text'] as String?);
+          } else {
+            waiter.completeError(
+              PluginHostException(
+                pluginId,
+                raw['error'] as String? ?? 'JS 执行失败',
+              ),
+            );
+          }
+          return;
+        }
+        if (type == 'log') {
+          onLog?.call('${raw['level'] ?? 'info'}', '${raw['message'] ?? ''}');
+        }
+      },
+      onDone: () {
+        _failAllPending('插件运行时已退出');
+        _isolate = null;
+        _toWorker = null;
         if (!ready.isCompleted) {
-          ready.completeError(PluginHostException(pluginId, '插件初始化失败: $message'));
-        }
-        _teardown();
-        return;
-      }
-      if (type == 'result') {
-        final id = raw['id'] as int?;
-        final completer = id == null ? null : _inflight.remove(id);
-        if (completer == null || completer.isCompleted) return;
-        if (raw['ok'] == true) {
-          completer.complete(raw['data']);
-        } else {
-          completer.completeError(
-            PluginHostException(pluginId, raw['error'] as String? ?? '插件调用失败'),
+          ready.completeError(
+            PluginHostException(pluginId, '插件运行时启动失败', crash: true),
           );
         }
-        return;
-      }
-      if (type == 'evalResult') {
-        final id = raw['id'] as int?;
-        final waiter = id == null ? null : _evalWaiters.remove(id);
-        if (waiter == null || waiter.isCompleted) return;
-        if (raw['ok'] == true) {
-          waiter.complete(raw['text'] as String?);
-        } else {
-          waiter.completeError(
-            PluginHostException(pluginId, raw['error'] as String? ?? 'JS 执行失败'),
-          );
-        }
-        return;
-      }
-      if (type == 'log') {
-        onLog?.call('${raw['level'] ?? 'info'}', '${raw['message'] ?? ''}');
-      }
-    }, onDone: () {
-      _failAllPending('插件运行时已退出');
-      _isolate = null;
-      _toWorker = null;
-      if (!ready.isCompleted) {
-        ready.completeError(PluginHostException(pluginId, '插件运行时启动失败', crash: true));
-      }
-    });
+      },
+    );
 
     final isolate = await Isolate.spawn<List<Object?>>(
       pluginWorkerEntry,
@@ -218,22 +237,36 @@ class PluginWorkerHandle {
     }
   }
 
-  Future<Object?> _callInner(String method, List<Object?> args, Duration timeout) async {
+  Future<Object?> _callInner(
+    String method,
+    List<Object?> args,
+    Duration timeout,
+  ) async {
     await ensureStarted();
     final id = ++_seq;
     final completer = Completer<Object?>();
     _inflight[id] = completer;
-    _toWorker!.send(<String, Object?>{'t': 'call', 'id': id, 'method': method, 'args': args});
+    _toWorker!.send(<String, Object?>{
+      't': 'call',
+      'id': id,
+      'method': method,
+      'args': args,
+    });
     try {
       final value = await completer.future.timeout(timeout);
       _consecutiveFailures = 0;
-      if (_state == PluginRuntimeState.degraded) _state = PluginRuntimeState.ready;
+      if (_state == PluginRuntimeState.degraded)
+        _state = PluginRuntimeState.ready;
       return value;
     } on TimeoutException {
       _inflight.remove(id);
       _registerFailure('调用 $method 超时（${timeout.inSeconds}s），插件已结束运行');
       _kill();
-      throw PluginHostException(pluginId, '调用 $method 超时（${timeout.inSeconds}s）', timedOut: true);
+      throw PluginHostException(
+        pluginId,
+        '调用 $method 超时（${timeout.inSeconds}s）',
+        timedOut: true,
+      );
     } on PluginHostException catch (e) {
       // 插件自己抛的业务异常不参与熔断，只有运行时崩溃/退出才计数
       if (e.crash) _registerFailure(e.message);
@@ -269,7 +302,11 @@ class PluginWorkerHandle {
         _inflight.remove(id);
         _registerFailure('LX 取址超时（${timeout.inSeconds}s）');
         _kill();
-        throw PluginHostException(pluginId, 'LX 取址超时（${timeout.inSeconds}s）', timedOut: true);
+        throw PluginHostException(
+          pluginId,
+          'LX 取址超时（${timeout.inSeconds}s）',
+          timedOut: true,
+        );
       }
     } finally {
       _release();
@@ -333,14 +370,18 @@ class PluginWorkerHandle {
     _inflight.clear();
     for (final completer in pending) {
       if (!completer.isCompleted) {
-        completer.completeError(PluginHostException(pluginId, message, crash: true));
+        completer.completeError(
+          PluginHostException(pluginId, message, crash: true),
+        );
       }
     }
     final evals = List<Completer<String?>>.of(_evalWaiters.values);
     _evalWaiters.clear();
     for (final waiter in evals) {
       if (!waiter.isCompleted) {
-        waiter.completeError(PluginHostException(pluginId, message, crash: true));
+        waiter.completeError(
+          PluginHostException(pluginId, message, crash: true),
+        );
       }
     }
   }

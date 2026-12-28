@@ -478,7 +478,9 @@ class DownloadIndex {
     if (removedUnavailable != null) _invalidateProtectedIndex();
     _playbackStamps[key] = stamp;
     final path = entry.filePath;
-    if (path != null && discovered.remove(path) == null && _caseInsensitivePaths) {
+    if (path != null &&
+        discovered.remove(path) == null &&
+        _caseInsensitivePaths) {
       final targetKey = pathKey(path);
       discovered.removeWhere((k, _) => pathKey(k) == targetKey);
     }
@@ -567,10 +569,10 @@ class DownloadIndex {
         }
         final song = Song.fromCache(item['song'] as Map<String, dynamic>);
         final quality = AudioQuality.fromApiValue(item['quality'] as String?);
-        final safeHash = song.hash
-            .trim()
-            .toLowerCase()
-            .replaceAll(RegExp(r'[^a-z0-9_-]'), '');
+        final safeHash = song.hash.trim().toLowerCase().replaceAll(
+          RegExp(r'[^a-z0-9_-]'),
+          '',
+        );
         final normalizedKey = safeHash.isNotEmpty
             ? '${safeHash}_${quality.apiValue}'
             : cacheKey.toLowerCase();
@@ -627,7 +629,11 @@ class DownloadIndex {
 
   // SharedPreferences 先改进程内缓存，再返回平台提交结果。只还原本次写入的键，
   // 避免全局 reload 覆盖同时写入的其他设置。
-  Future<void> _writeIndex(SharedPreferences prefs, String key, String data) async {
+  Future<void> _writeIndex(
+    SharedPreferences prefs,
+    String key,
+    String data,
+  ) async {
     final previous = prefs.getString(key);
     try {
       if (!await prefs.setString(key, data)) {

@@ -76,12 +76,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _clockTimer = Timer.periodic(
-      const Duration(seconds: 20),
-      (_) {
-        if (mounted) setState(() {});
-      },
-    );
+    _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) setState(() {});
+    });
     widget.player.addListener(_onExternalChange);
     widget.auth.addListener(_onExternalChange);
     widget.downloads.addListener(_onExternalChange);
@@ -298,9 +295,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _toggleBrightness() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    await widget.theme.setThemeMode(
-      isDark ? ThemeMode.light : ThemeMode.dark,
-    );
+    await widget.theme.setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 
   void _showSourceGuide(String platform) {
@@ -334,15 +329,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 text: '准备插件文件（.js 或 .json），仓库 docs/plugin-spec.md 有完整字段说明。',
               ),
               const SizedBox(height: 10),
-              _GuideRow(
-                index: '2',
-                text: '设置 → 音乐源 → 导入插件，粘贴文本或选择文件。',
-              ),
+              _GuideRow(index: '2', text: '设置 → 音乐源 → 导入插件，粘贴文本或选择文件。'),
               const SizedBox(height: 10),
-              _GuideRow(
-                index: '3',
-                text: '启用后回到首页，最近播放与收藏会自动按源补齐封面与音质。',
-              ),
+              _GuideRow(index: '3', text: '启用后回到首页，最近播放与收藏会自动按源补齐封面与音质。'),
               const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
@@ -426,7 +415,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   song: _history.isEmpty ? null : _history.first,
                   isPlaying: widget.player.isPlaying,
                   queueLength: queue.length,
-                  onPlay: _history.isEmpty ? null : () => _playFrom(_history, 0),
+                  onPlay: _history.isEmpty
+                      ? null
+                      : () => _playFrom(_history, 0),
                   onOpenSources: () => _showSourceGuide('网易云音乐'),
                 ),
                 entries: _EntryCards(
@@ -486,15 +477,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: _SectionBlock(
               title: '音乐源',
               subtitle: '零内置音源，插件自己配；主推网易云、QQ 音乐、汽水音乐',
-              child: _SourceGrid(
-                wide: wide,
-                onTap: _showSourceGuide,
-              ),
+              child: _SourceGrid(wide: wide, onTap: _showSourceGuide),
             ),
           ),
-          SliverToBoxAdapter(
-            child: SizedBox(height: wide ? 120 : 140),
-          ),
+          SliverToBoxAdapter(child: SizedBox(height: wide ? 120 : 140)),
         ],
       ),
     );
@@ -568,10 +554,7 @@ class _HomeHeader extends StatelessWidget {
             Text(
               'Cielora',
               style: (wide ? textTheme.headlineMedium : textTheme.headlineSmall)
-                  ?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -.8,
-                  ),
+                  ?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -.8),
             ),
             const SizedBox(width: 10),
             const SourceStatusChip(),
@@ -588,15 +571,10 @@ class _HomeHeader extends StatelessWidget {
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (wide) ...[
-          _SearchPill(onTap: onSearch),
-          const SizedBox(width: 10),
-        ],
+        if (wide) ...[_SearchPill(onTap: onSearch), const SizedBox(width: 10)],
         _RoundIconButton(
           tooltip: isDark ? '切换到白天' : '切换到夜间',
-          icon: isDark
-              ? Icons.light_mode_rounded
-              : Icons.dark_mode_rounded,
+          icon: isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
           onTap: onToggleBrightness,
         ),
         const SizedBox(width: 8),
@@ -658,7 +636,11 @@ class _SearchPill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Icon(Icons.search_rounded, size: 19, color: scheme.onSurfaceVariant),
+              Icon(
+                Icons.search_rounded,
+                size: 19,
+                color: scheme.onSurfaceVariant,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -879,9 +861,7 @@ class _HeroCard extends StatelessWidget {
                   maxLines: wide ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style:
-                      (wide
-                              ? textTheme.headlineMedium
-                              : textTheme.titleLarge)
+                      (wide ? textTheme.headlineMedium : textTheme.titleLarge)
                           ?.copyWith(
                             fontWeight: FontWeight.w900,
                             letterSpacing: -.6,
@@ -1332,10 +1312,7 @@ class _SectionBlock extends StatelessWidget {
                   ),
                 ),
                 if (actionLabel != null && onAction != null)
-                  TextButton(
-                    onPressed: onAction,
-                    child: Text(actionLabel!),
-                  ),
+                  TextButton(onPressed: onAction, child: Text(actionLabel!)),
               ],
             ),
           ),
@@ -1408,7 +1385,9 @@ class _SongRail extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: scheme.onSurface.withValues(alpha: .82),
-                                borderRadius: BorderRadius.circular(AppRadius.pill),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
                               ),
                               child: Text(
                                 '播放中',
@@ -1571,7 +1550,9 @@ class _StatCard extends StatelessWidget {
           const SizedBox(width: 3),
           Text(
             unit,
-            style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            style: textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -1613,10 +1594,7 @@ class _SourceGrid extends StatelessWidget {
     final horizontal = wide ? 32.0 : 16.0;
     final cards = [
       for (final entry in _entries)
-        _SourceCard(
-          entry: entry,
-          onTap: () => onTap(entry.name),
-        ),
+        _SourceCard(entry: entry, onTap: () => onTap(entry.name)),
     ];
 
     return Padding(

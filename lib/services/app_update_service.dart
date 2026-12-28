@@ -35,10 +35,7 @@ class AppUpdateService {
       throw StateError('更新包下载地址无效');
     }
 
-    final success = await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-    );
+    final success = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!success) {
       throw StateError('无法在浏览器中打开下载链接');
     }

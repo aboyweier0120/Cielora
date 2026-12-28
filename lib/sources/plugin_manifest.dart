@@ -78,10 +78,7 @@ class PluginManifest {
         Quality.flac24bit,
       },
       description: description,
-      config: <String, dynamic>{
-        'script': script,
-        'scriptUrl': ?sourceUrl,
-      },
+      config: <String, dynamic>{'script': script, 'scriptUrl': ?sourceUrl},
     );
   }
 
@@ -248,7 +245,9 @@ class InstalledPlugin {
     return InstalledPlugin(
       manifest: PluginManifest.fromJson(Map<String, dynamic>.from(raw)),
       enabled: json['enabled'] != false,
-      importedAt: importedAtRaw == null ? null : DateTime.tryParse(importedAtRaw),
+      importedAt: importedAtRaw == null
+          ? null
+          : DateTime.tryParse(importedAtRaw),
     );
   }
 }

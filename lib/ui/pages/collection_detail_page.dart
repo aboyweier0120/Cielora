@@ -67,7 +67,8 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
       setState(() {
         _songs = songs;
         _loading = false;
-        if (songs.isEmpty) _error = '这个${widget.collection.kind.label}下暂时没有可显示的曲目';
+        if (songs.isEmpty)
+          _error = '这个${widget.collection.kind.label}下暂时没有可显示的曲目';
       });
     } catch (error) {
       if (!mounted) return;
@@ -121,7 +122,8 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
             title: widget.title ?? collection.title,
             subtitle: [
               collection.kind.label,
-              if (collection.subtitle != null && collection.subtitle!.isNotEmpty)
+              if (collection.subtitle != null &&
+                  collection.subtitle!.isNotEmpty)
                 collection.subtitle!,
               if (!_loading && _songs.isNotEmpty) '${_songs.length} 首',
             ].join(' · '),
@@ -159,10 +161,9 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                 children: [
                   Text(
                     '曲目',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   const Spacer(),
                   if (_songs.isNotEmpty)

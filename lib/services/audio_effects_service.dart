@@ -150,10 +150,10 @@ class AudioEffectsService {
     }
 
     try {
-      final result = await _channel.invokeMethod<bool>('configureVolumeNormalization', {
-        'audioSessionId': audioSessionId,
-        'enabled': enabled,
-      });
+      final result = await _channel.invokeMethod<bool>(
+        'configureVolumeNormalization',
+        {'audioSessionId': audioSessionId, 'enabled': enabled},
+      );
       return result ?? false;
     } on PlatformException catch (error) {
       debugPrint('[Cielora][audio-effects] VolumeNormalization failed: $error');

@@ -22,10 +22,7 @@ Future<String> fileSha256(String path, {Duration? idleTimeout}) async {
           : (idleTimeout.inMilliseconds > 0 ? idleTimeout.inMilliseconds : 1);
       final Object args = timeoutMs == null
           ? path
-          : <String, Object>{
-              'path': path,
-              'idleTimeoutMs': timeoutMs,
-            };
+          : <String, Object>{'path': path, 'idleTimeoutMs': timeoutMs};
       final bytes = await _channel.invokeMethod<Uint8List>('sha256', args);
       if (bytes == null || bytes.length != 32) {
         throw FileSystemException('Invalid SHA-256 response', path);

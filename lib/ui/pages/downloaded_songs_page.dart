@@ -137,82 +137,82 @@ class _DownloadedSongsPageState extends State<DownloadedSongsPage>
   @override
   Widget build(BuildContext context) {
     final page = Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            automaticallyImplyLeading: !widget.embedded,
-            toolbarHeight: widget.embedded ? 66 : kToolbarHeight,
-            titleTextStyle: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w900,
-              letterSpacing: -.6,
-              color: Theme.of(context).colorScheme.onSurface,
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        automaticallyImplyLeading: !widget.embedded,
+        toolbarHeight: widget.embedded ? 66 : kToolbarHeight,
+        titleTextStyle: Theme.of(context).textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w900,
+          letterSpacing: -.6,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+        title: const Text('已下载'),
+        actions: [
+          AnimatedBuilder(
+            animation: Listenable.merge([_tabController, widget.downloads]),
+            builder: (context, _) {
+              if (_tabController.index != 0) return const SizedBox.shrink();
+              final busy = _requesting || widget.downloads.scanning;
+              return IconButton(
+                tooltip: '重新扫描下载目录',
+                onPressed: busy ? null : _rescan,
+                icon: busy
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+              );
+            },
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(58),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AnimatedBuilder(
+              animation: _tabController,
+              builder: (context, _) {
+                return AppSegmentedControl<int>(
+                  values: const [0, 1],
+                  selected: _tabController.index,
+                  labelBuilder: (index) => index == 0 ? '已下载' : '播放缓存',
+                  onSelected: (index) => _tabController.animateTo(index),
+                );
+              },
             ),
-            title: const Text('已下载'),
-            actions: [
-              AnimatedBuilder(
-                animation: Listenable.merge([_tabController, widget.downloads]),
-                builder: (context, _) {
-                  if (_tabController.index != 0) return const SizedBox.shrink();
-                  final busy = _requesting || widget.downloads.scanning;
-                  return IconButton(
-                    tooltip: '重新扫描下载目录',
-                    onPressed: busy ? null : _rescan,
-                    icon: busy
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded),
-                  );
-                },
-              ),
-            ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(58),
+          ),
+        ),
+      ),
+      extendBody: true,
+      body: AdaptiveContentPadding(
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _DownloadedList(
+              onRescan: _requesting ? null : _rescan,
+              onRelink: _relink,
+              api: widget.api,
+              auth: widget.auth,
+              player: widget.player,
+              downloads: widget.downloads,
+            ),
+            _PlayCacheList(downloads: widget.downloads),
+          ],
+        ),
+      ),
+      bottomNavigationBar: widget.embedded
+          ? null
+          : SafeArea(
+              top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: AnimatedBuilder(
-                  animation: _tabController,
-                  builder: (context, _) {
-                    return AppSegmentedControl<int>(
-                      values: const [0, 1],
-                      selected: _tabController.index,
-                      labelBuilder: (index) => index == 0 ? '已下载' : '播放缓存',
-                      onSelected: (index) => _tabController.animateTo(index),
-                    );
-                  },
-                ),
+                padding: const EdgeInsets.only(bottom: 10),
+                child: MiniPlayer(player: widget.player, auth: widget.auth),
               ),
             ),
-          ),
-          extendBody: true,
-          body: AdaptiveContentPadding(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _DownloadedList(
-                  onRescan: _requesting ? null : _rescan,
-                  onRelink: _relink,
-                  api: widget.api,
-                  auth: widget.auth,
-                  player: widget.player,
-                  downloads: widget.downloads,
-                ),
-                _PlayCacheList(downloads: widget.downloads),
-              ],
-            ),
-          ),
-          bottomNavigationBar: widget.embedded
-              ? null
-              : SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: MiniPlayer(player: widget.player, auth: widget.auth),
-                  ),
-                ),
-        );
+    );
 
     // 嵌在主框架里：背景、迷你播放条由外壳提供，这里只交出内容与 AppBar。
     if (widget.embedded) return page;
@@ -379,10 +379,8 @@ class _DownloadedList extends StatelessWidget {
               SliverList.separated(
                 itemCount: failed.length,
                 separatorBuilder: divider,
-                itemBuilder: (context, index) => _FailedRow(
-                  entry: failed[index],
-                  downloads: downloads,
-                ),
+                itemBuilder: (context, index) =>
+                    _FailedRow(entry: failed[index], downloads: downloads),
               ),
             ],
             if (found.isNotEmpty) ...[
@@ -482,9 +480,11 @@ class _DownloadedSongRow extends StatelessWidget {
           player.errorMessage?.isNotEmpty != true) {
         return;
       }
-      Toast.error(song.source == SongSource.local
-          ? '播放失败，请检查文件和音频权限后重新扫描'
-          : '播放失败，请检查下载文件或网络连接');
+      Toast.error(
+        song.source == SongSource.local
+            ? '播放失败，请检查文件和音频权限后重新扫描'
+            : '播放失败，请检查下载文件或网络连接',
+      );
     }
 
     final colorScheme = Theme.of(context).colorScheme;

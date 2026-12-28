@@ -14,8 +14,11 @@ import '../../sources/lx/lx_source.dart';
 import '../../sources/lx/lx_store.dart';
 import '../../sources/platform_keys.dart';
 import '../../sources/plugin_manifest.dart';
+import '../../sources/source_flavor.dart';
+import '../../sources/source_group.dart';
 import '../../sources/source_kind_guess.dart';
 import '../../sources/source_manager.dart';
+import '../../sources/source_probe.dart';
 import '../../sources/source_runtime.dart';
 import '../../sources/source_settings.dart';
 import '../../sources/source_store.dart';
@@ -74,6 +77,18 @@ class _SourcesPageState extends State<SourcesPage> {
   final Map<String, String> _mfProbe = <String, String>{};
   final Set<String> _mfProbing = <String>{};
 
+  /// 状态灯：sourceId → 最近一次检测结论（持久化，重启还在）。
+  Map<String, SourceProbe> _probes = <String, SourceProbe>{};
+  SourceProbeStore? _probeStore;
+
+  /// 聚合分组：一次导入多个源时只占一张卡，卡内二级展开。
+  List<SourceGroup> _groups = <SourceGroup>[];
+  SourceGroupStore? _groupStore;
+  final Set<String> _expandedGroups = <String>{};
+
+  /// 「逐个看」模式：只看非音乐源，方便一条条决定关还是留。
+  bool _nonMusicOnly = false;
+
   bool _busy = false;
   bool _checking = false;
   bool _loading = true;
@@ -110,6 +125,10 @@ class _SourcesPageState extends State<SourcesPage> {
         // 读不到就当没导入过，音源页其余功能不受影响
       }
       if (!mounted) return;
+      final groupStore = await SourceGroupStore.open();
+      final probeStore = await SourceProbeStore.open();
+      await SourceFlavorClassifier.load();
+      if (!mounted) return;
       setState(() {
         _store = store;
         _manager = manager;
@@ -118,6 +137,10 @@ class _SourcesPageState extends State<SourcesPage> {
         _routing = routing;
         _autoUpdate = autoUpdate;
         _lxRecords = lxRecords;
+        _groupStore = groupStore;
+        _probeStore = probeStore;
+        _groups = groupStore.load();
+        _probes = probeStore.load();
         _loading = false;
       });
     } catch (error) {
@@ -140,7 +163,49 @@ class _SourcesPageState extends State<SourcesPage> {
     setState(() {
       _plugins = _store?.load() ?? <InstalledPlugin>[];
       _livePlatforms = _collectLivePlatforms(_manager ?? SourceRuntime.manager);
+      _groups = _groupStore?.load() ?? _groups;
     });
+  }
+
+  /// 某个插件属于哪个聚合组（没有就返回 null）。
+  SourceGroup? _groupOf(String sourceId) {
+    for (final group in _groups) {
+      if (group.sourceIds.contains(sourceId)) return group;
+    }
+    return null;
+  }
+
+  SourceFlavorInfo _flavorOf(InstalledPlugin plugin) =>
+      SourceFlavorClassifier.of(plugin.manifest);
+
+  /// 聚合卡的名字：优先用导入地址的域名，用户一眼能认出从哪来的。
+  String _groupNameFor(String? url, int count) {
+    final uri = url == null ? null : Uri.tryParse(url);
+    final host = uri?.host ?? '';
+    if (host.isNotEmpty) return '$host 聚合（$count 个）';
+    return '聚合音源（$count 个）';
+  }
+
+  /// 改判一个源的音乐属性（手动覆盖自动判定），立刻生效。
+  Future<void> _setFlavor(InstalledPlugin plugin, SourceFlavor? flavor) async {
+    await SourceFlavorClassifier.setOverride(plugin.id, flavor);
+    await _refresh();
+    if (!mounted) return;
+    final name = plugin.manifest.name;
+    final text = flavor == null
+        ? '已恢复「$name」的自动判定'
+        : '已把「$name」标为${flavor == SourceFlavor.music ? '音乐源' : '非音乐源'}';
+    setState(() => _message = text);
+    Toast.show(text, type: ToastType.info);
+  }
+
+  /// 写状态灯并落盘。
+  Future<void> _recordProbe(String sourceId, SourceProbe probe) async {
+    if (!mounted) return;
+    setState(
+      () => _probes = <String, SourceProbe>{..._probes, sourceId: probe},
+    );
+    await _probeStore?.set(sourceId, probe);
   }
 
   static Map<String, List<PlatformKey>> _collectLivePlatforms(
@@ -148,7 +213,7 @@ class _SourcesPageState extends State<SourcesPage> {
   ) {
     if (manager == null) return const <String, List<PlatformKey>>{};
     final result = <String, List<PlatformKey>>{};
-    for (final source in manager.sources) {
+    for (final source in manager.allSources) {
       if (source.platforms.isEmpty) continue;
       result[source.id] = source.platforms.toList(growable: false);
     }
@@ -315,12 +380,26 @@ class _SourcesPageState extends State<SourcesPage> {
     return dir.resolve(file).toString();
   }
 
-  Future<({int ok, int failed, String firstError})> _importSubscription(
-    String text, {
-    String? fromUrl,
-  }) async {
+  Future<
+    ({
+      int ok,
+      int failed,
+      String firstError,
+      int nonMusic,
+      List<InstalledPlugin> imported,
+    })
+  >
+  _importSubscription(String text, {String? fromUrl}) async {
     final store = _store;
-    if (store == null) return (ok: 0, failed: 0, firstError: '音源存储未就绪');
+    if (store == null) {
+      return (
+        ok: 0,
+        failed: 0,
+        firstError: '音源存储未就绪',
+        nonMusic: 0,
+        imported: const <InstalledPlugin>[],
+      );
+    }
     final decoded = jsonDecode(text);
     final rawList = decoded is Map ? decoded['plugins'] : decoded;
     final base = decoded is Map ? decoded['baseUrl']?.toString() : null;
@@ -330,7 +409,9 @@ class _SourcesPageState extends State<SourcesPage> {
     ];
     var ok = 0;
     var failed = 0;
+    var nonMusic = 0;
     var firstError = '';
+    final imported = <InstalledPlugin>[];
     for (final entry in entries) {
       final url = _entryUrl(entry, fromUrl: fromUrl, base: base);
       if (url == null) continue;
@@ -340,19 +421,21 @@ class _SourcesPageState extends State<SourcesPage> {
         final body = (await _downloadText(url)).trim();
         if (body.isEmpty) throw const PluginFormatException('内容为空');
         final looksJson = body.startsWith('{') || body.startsWith('[');
-        if (looksJson) {
-          await store.importFromText(body);
-        } else {
-          await store.importManifest(
-            _manifestForScript(
-              body,
-              label: label,
-              sourceUrl: url,
-              version: version,
-              type: SourceType.musicFree,
-            ),
-          );
-        }
+        final manifest = looksJson
+            ? PluginManifest.parse(body)
+            : _manifestForScript(
+                body,
+                label: label,
+                sourceUrl: url,
+                version: version,
+                type: SourceType.musicFree,
+              );
+        // 非音乐源（DJ / 电台 / 听书）首次导入就关掉，只关不删。
+        final isMusic =
+            SourceFlavorClassifier.of(manifest).flavor == SourceFlavor.music;
+        final plugin = await store.importManifest(manifest, enabled: isMusic);
+        if (!isMusic) nonMusic++;
+        imported.add(plugin);
         ok++;
       } catch (error) {
         failed++;
@@ -361,7 +444,13 @@ class _SourcesPageState extends State<SourcesPage> {
         }
       }
     }
-    return (ok: ok, failed: failed, firstError: firstError);
+    return (
+      ok: ok,
+      failed: failed,
+      firstError: firstError,
+      nonMusic: nonMusic,
+      imported: imported,
+    );
   }
 
   /// 下载失败的原始异常对普通用户太生硬，翻译成能照做的提示。
@@ -395,12 +484,25 @@ class _SourcesPageState extends State<SourcesPage> {
       // 订阅索引：一次把里面所有插件都导进来，省得一个个贴地址。
       if (_looksLikeSubscription(trimmed)) {
         final summary = await _importSubscription(trimmed, fromUrl: sourceUrl);
+        // 一次带进来多个源时合成一张聚合卡，卡内二级展开。
+        if (summary.imported.length >= 2) {
+          await _groupStore?.add(
+            name: _groupNameFor(sourceUrl, summary.imported.length),
+            sourceIds: summary.imported
+                .map((p) => p.id)
+                .toList(growable: false),
+            url: sourceUrl,
+          );
+        }
         await _refresh();
         if (!mounted) return;
+        final nonMusicNote = summary.nonMusic > 0
+            ? '，其中 ${summary.nonMusic} 个非音乐源已默认关闭'
+            : '';
         final message = summary.failed == 0
-            ? '订阅导入完成，共 ${summary.ok} 个音源'
+            ? '订阅导入完成，共 ${summary.ok} 个音源$nonMusicNote'
             : '订阅导入：成功 ${summary.ok} 个，失败 ${summary.failed} 个'
-                  '（${summary.firstError}）';
+                  '（${summary.firstError}）$nonMusicNote';
         setState(() {
           _messageFailed = summary.ok == 0;
           _message = message;
@@ -415,26 +517,31 @@ class _SourcesPageState extends State<SourcesPage> {
       }
       final bool looksJson = trimmed.startsWith('{') || trimmed.startsWith('[');
       final type = forcedType ?? (looksJson ? null : SourceType.musicFree);
-      final plugin = looksJson && forcedType == null
-          ? await store.importFromText(trimmed)
-          : await store.importManifest(
-              _manifestForScript(
-                trimmed,
-                label: label,
-                sourceUrl: sourceUrl,
-                type: type ?? SourceType.musicFree,
-              ),
+      final manifest = looksJson && forcedType == null
+          ? PluginManifest.parse(trimmed)
+          : _manifestForScript(
+              trimmed,
+              label: label,
+              sourceUrl: sourceUrl,
+              type: type ?? SourceType.musicFree,
             );
+      final flavor = SourceFlavorClassifier.of(manifest);
+      final isMusic = flavor.flavor == SourceFlavor.music;
+      final plugin = await store.importManifest(manifest, enabled: isMusic);
       await _refresh();
       if (!mounted) return;
       final warning = _warningFor(plugin.manifest);
+      final nonMusicNote = isMusic
+          ? null
+          : '已导入「${plugin.manifest.name}」，${flavor.reason}，先按非音乐源关着'
+                '（需要就当普通源用可以打开开关）';
       setState(() {
         _messageFailed = false;
-        _message = warning ?? '已导入「${plugin.manifest.name}」';
+        _message = warning ?? nonMusicNote ?? '已导入「${plugin.manifest.name}」';
       });
       Toast.show(
-        warning ?? '已导入「${plugin.manifest.name}」',
-        type: warning == null ? ToastType.success : ToastType.info,
+        warning ?? nonMusicNote ?? '已导入「${plugin.manifest.name}」',
+        type: warning == null && isMusic ? ToastType.success : ToastType.info,
       );
     } catch (error) {
       if (!mounted) return;
@@ -737,6 +844,8 @@ class _SourcesPageState extends State<SourcesPage> {
     setState(() => _busy = true);
     try {
       await store.remove(plugin.id);
+      await _groupStore?.removeMember(plugin.id);
+      await _probeStore?.clear(plugin.id);
       await _routing?.forget(plugin.id);
       _syncRouting();
       await _refresh();
@@ -1003,6 +1112,9 @@ class _SourcesPageState extends State<SourcesPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final lxEnabled = _lxRecords.where((r) => r.enabled).length;
     final mfEnabled = _plugins.where((p) => p.enabled).length;
+    final nonMusic = _plugins
+        .where((p) => _flavorOf(p).flavor == SourceFlavor.nonMusic)
+        .length;
     return Container(
       height: 48,
       padding: const EdgeInsets.only(left: 16, right: 8),
@@ -1023,7 +1135,8 @@ class _SourcesPageState extends State<SourcesPage> {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              '找歌源 ${_plugins.length} 个（启用 $mfEnabled）'
+              '找歌源 ${_plugins.length} 个（启用 $mfEnabled · 音乐 ${_plugins.length - nonMusic}'
+              ' · 非音乐 $nonMusic）'
               ' · 取链源 ${_lxRecords.length} 个（启用 $lxEnabled）',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1170,7 +1283,10 @@ class _SourcesPageState extends State<SourcesPage> {
       (r) => r.enabled && _lxPlatforms.containsKey(r.id),
     );
 
-    final rows = <({PlatformKey platform, String first, String lx})>[];
+    final rows =
+        <
+          ({PlatformKey platform, String first, String lx, SourceProbe? light})
+        >[];
     for (final platform in _orderPlatforms) {
       final covering = <InstalledPlugin>[
         for (final plugin in enabled)
@@ -1192,6 +1308,7 @@ class _SourcesPageState extends State<SourcesPage> {
             ? '—'
             : (preferredName ?? '自动 · ${covering.first.manifest.name}'),
         lx: _lxCellFor(platform, lxEnabled: lxEnabled, probed: lxProbed),
+        light: _lxLightFor(platform),
       ));
     }
 
@@ -1241,6 +1358,7 @@ class _SourcesPageState extends State<SourcesPage> {
                   first: row.platform.label,
                   second: row.first,
                   third: row.lx,
+                  light: row.light,
                 ),
             ],
           ),
@@ -1264,11 +1382,29 @@ class _SourcesPageState extends State<SourcesPage> {
     return probed ? '—' : '待检测';
   }
 
+  /// 取链侧的灯：绿=有启用中的洛雪脚本检测到能兜住这个平台；
+  /// 红=检测过但都兜不住；灰=没检测过。
+  SourceProbe? _lxLightFor(PlatformKey platform) {
+    SourceProbe? red;
+    for (final record in _lxRecords) {
+      if (!record.enabled) continue;
+      final probe = _probes['lx:${record.id}'];
+      if (probe == null) continue;
+      if (probe.light == SourceLight.green &&
+          probe.platforms.contains(platform.key)) {
+        return probe;
+      }
+      if (probe.light == SourceLight.red) red ??= probe;
+    }
+    return red;
+  }
+
   Widget _orderRow(
     BuildContext context, {
     required String first,
     required String second,
     required String third,
+    SourceProbe? light,
     bool header = false,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -1300,7 +1436,25 @@ class _SourcesPageState extends State<SourcesPage> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          SizedBox(width: 132, child: Text(third, style: style)),
+          SizedBox(
+            width: 132,
+            child: Row(
+              children: <Widget>[
+                if (!header) ...<Widget>[
+                  _LightDot(probe: light, size: 6),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    third,
+                    style: style,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1341,12 +1495,26 @@ class _SourcesPageState extends State<SourcesPage> {
         _lxProbe[record.id] = '可用：${parts.join('、')}';
         _lxPlatforms[record.id] = byPlatform;
       });
+      await _recordProbe(
+        'lx:${record.id}',
+        SourceProbe(
+          light: SourceLight.green,
+          reason: parts.isEmpty ? '脚本没有声明任何平台' : '可用：${parts.join('、')}',
+          at: DateTime.now(),
+          platforms: byPlatform.keys.toList(growable: false),
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
+      final reason = SourceRuntime.describeError(error);
       setState(() {
-        _lxProbe[record.id] = SourceRuntime.describeError(error);
+        _lxProbe[record.id] = reason;
         _lxPlatforms.remove(record.id);
       });
+      await _recordProbe(
+        'lx:${record.id}',
+        SourceProbe(light: SourceLight.red, reason: reason, at: DateTime.now()),
+      );
     } finally {
       await probed?.dispose();
       if (mounted) setState(() => _lxProbing.remove(record.id));
@@ -1393,6 +1561,7 @@ class _SourcesPageState extends State<SourcesPage> {
       await SourceRuntime.removeLxScript(record.id);
       _lxProbe.remove(record.id);
       _lxPlatforms.remove(record.id);
+      await _probeStore?.clear('lx:${record.id}');
       await _reloadLx();
       Toast.show('已删除');
     } catch (error) {
@@ -1646,6 +1815,16 @@ class _SourcesPageState extends State<SourcesPage> {
   Widget _installedSection(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final enabledCount = _plugins.where((p) => p.enabled).length;
+    final nonMusic = _plugins
+        .where((p) => _flavorOf(p).flavor == SourceFlavor.nonMusic)
+        .toList(growable: false);
+    final musicCount = _plugins.length - nonMusic.length;
+    final visible = _nonMusicOnly ? nonMusic : _plugins;
+    final items = _buildSourceItems(visible);
+    final limit = _showAllPlugins || _nonMusicOnly
+        ? items.length
+        : math.min(6, items.length);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1654,7 +1833,8 @@ class _SourcesPageState extends State<SourcesPage> {
             const _SectionTitle('找歌源（MusicFree 插件）'),
             const SizedBox(width: 8),
             Text(
-              '${_plugins.length} 个 · 启用 $enabledCount',
+              '${_plugins.length} 个 · 启用 $enabledCount'
+              ' · 音乐 $musicCount · 非音乐 ${nonMusic.length}',
               style: TextStyle(
                 fontSize: 12,
                 color: colorScheme.onSurfaceVariant,
@@ -1669,54 +1849,40 @@ class _SourcesPageState extends State<SourcesPage> {
           ],
         ),
         Text(
-          '负责搜索、榜单、歌单；它拿不到播放地址时，由下面的取链源补上。',
+          '负责搜索、榜单、歌单；它拿不到播放地址时，由下面的取链源补上。'
+          '标为非音乐的源不进搜索、不进发现页，只关不删。',
           style: TextStyle(fontSize: 12.5, color: colorScheme.onSurfaceVariant),
         ),
+        if (nonMusic.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 10),
+          _nonMusicBanner(context, nonMusic),
+        ],
         if (_autoUpdate != null) ...<Widget>[
           const SizedBox(height: 10),
           _autoUpdateBar(context),
         ],
         const SizedBox(height: 12),
-        if (_plugins.isEmpty)
+        if (visible.isEmpty)
           _emptyCard(context)
         else
-          for (
-            var i = 0;
-            i <
-                (_showAllPlugins
-                    ? _plugins.length
-                    : math.min(6, _plugins.length));
-            i++
-          ) ...<Widget>[
-            _SourceCard(
-              plugin: _plugins[i],
-              busy: _busy,
-              platforms: _platformsOf(_plugins[i]),
-              preferredPlatforms: _preferredPlatformsOf(_plugins[i].id),
-              hasUpdate: _updates.containsKey(_plugins[i].id),
-              canUp: i > 0,
-              canDown: i < _plugins.length - 1,
-              probing: _mfProbing.contains(_plugins[i].id),
-              probe: _mfProbe[_plugins[i].id],
-              onOpen: () => _openDetail(_plugins[i]),
-              onProbe: () => _probePlugin(_plugins[i]),
-              onToggle: (value) => _toggle(_plugins[i], value),
-              onUp: () => _move(_plugins[i], -1),
-              onDown: () => _move(_plugins[i], 1),
-              onPrefer: () => _setPreferredEverywhere(_plugins[i]),
-              onClearPrefer: () => _clearPreferred(_plugins[i]),
-              onRemove: () => _remove(_plugins[i]),
-            ),
-            if (i != _plugins.length - 1) const SizedBox(height: 12),
+          for (var i = 0; i < limit; i++) ...<Widget>[
+            if (items[i] case final InstalledPlugin plugin)
+              _sourceCard(plugin, items.length, i)
+            else if (items[i] case (
+              final SourceGroup group,
+              final List<InstalledPlugin> members,
+            ))
+              _groupCard(group, members),
+            if (i != limit - 1) const SizedBox(height: 12),
           ],
-        if (_plugins.length > 6)
+        if (items.length > 6 && !_nonMusicOnly)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
               onPressed: () =>
                   setState(() => _showAllPlugins = !_showAllPlugins),
               child: Text(
-                _showAllPlugins ? '收起，只看前 6 个' : '展开全部 ${_plugins.length} 个',
+                _showAllPlugins ? '收起，只看前 6 个' : '展开全部 ${items.length} 个',
               ),
             ),
           ),
@@ -1724,7 +1890,144 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
+  Widget _sourceCard(InstalledPlugin plugin, int total, int index) {
+    final flavor = _flavorOf(plugin);
+    final manual = flavor.manual;
+    return _SourceCard(
+      plugin: plugin,
+      busy: _busy,
+      platforms: _platformsOf(plugin),
+      preferredPlatforms: _preferredPlatformsOf(plugin.id),
+      hasUpdate: _updates.containsKey(plugin.id),
+      canUp: index > 0,
+      canDown: index < total - 1,
+      probing: _mfProbing.contains(plugin.id),
+      probe: _mfProbe[plugin.id],
+      light: _probes[plugin.id],
+      flavor: flavor,
+      isManualFlavor: manual,
+      onSetFlavor: (value) => _setFlavor(plugin, value),
+      onOpen: () => _openDetail(plugin),
+      onProbe: () => _probePlugin(plugin),
+      onToggle: (value) => _toggle(plugin, value),
+      onUp: () => _move(plugin, -1),
+      onDown: () => _move(plugin, 1),
+      onPrefer: () => _setPreferredEverywhere(plugin),
+      onClearPrefer: () => _clearPreferred(plugin),
+      onRemove: () => _remove(plugin),
+    );
+  }
+
+  /// 把「插件顺序」合并成「插件或聚合卡」的条目顺序。
+  List<Object> _buildSourceItems(List<InstalledPlugin> plugins) {
+    final byId = <String, InstalledPlugin>{
+      for (final plugin in _plugins) plugin.id: plugin,
+    };
+    final items = <Object>[];
+    final addedGroups = <String>{};
+    for (final plugin in plugins) {
+      final group = _groupOf(plugin.id);
+      if (group == null) {
+        items.add(plugin);
+        continue;
+      }
+      if (!addedGroups.add(group.id)) continue;
+      final members = <InstalledPlugin>[
+        for (final id in group.sourceIds)
+          if (byId[id] != null && plugins.contains(byId[id])) byId[id]!,
+      ];
+      if (members.isEmpty) {
+        items.add(plugin);
+        continue;
+      }
+      items.add((group, members));
+    }
+    return items;
+  }
+
+  /// 非音乐源的黄条：说明影响、给一键关掉、给逐个看。
+  Widget _nonMusicBanner(BuildContext context, List<InstalledPlugin> nonMusic) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabled = nonMusic.where((p) => p.enabled).toList(growable: false);
+    const amber = Color(0xFFB07A00);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: amber.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: amber.withValues(alpha: .28)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(Icons.info_outline_rounded, size: 16, color: amber),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              enabled.isEmpty
+                  ? '检测到 ${nonMusic.length} 个非音乐源（DJ / 电台 / 听书一类），已全部关闭。'
+                        '它们不进搜索，需要时随时可以打开。'
+                  : '检测到 ${nonMusic.length} 个非音乐源（DJ / 电台 / 听书一类），'
+                        '其中 ${enabled.length} 个还开着。它们搜不到歌、基本取不到地址，'
+                        '关掉能让搜索和取链更快。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: colorScheme.onSurface.withValues(alpha: .82),
+              ),
+            ),
+          ),
+          if (enabled.isNotEmpty)
+            TextButton(
+              onPressed: _busy ? null : () => _disableAll(nonMusic),
+              child: const Text('全部关掉'),
+            ),
+          TextButton(
+            onPressed: () => setState(() => _nonMusicOnly = !_nonMusicOnly),
+            child: Text(_nonMusicOnly ? '回到全部源' : '逐个看'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _disableAll(List<InstalledPlugin> nonMusic) async {
+    final store = _store;
+    if (store == null) return;
+    for (final plugin in nonMusic) {
+      if (plugin.enabled) await store.setEnabled(plugin.id, false);
+    }
+    await _refresh();
+    if (!mounted) return;
+    setState(() => _message = '已关掉 ${nonMusic.length} 个非音乐源');
+  }
+
+  Widget _groupCard(SourceGroup group, List<InstalledPlugin> members) {
+    final expanded = _expandedGroups.contains(group.id);
+    return _GroupCard(
+      group: group,
+      members: members,
+      expanded: expanded,
+      busy: _busy,
+      probes: _probes,
+      probing: _mfProbing,
+      flavors: <String, SourceFlavorInfo>{
+        for (final plugin in members) plugin.id: _flavorOf(plugin),
+      },
+      onToggleExpand: () => setState(() {
+        if (!_expandedGroups.add(group.id)) _expandedGroups.remove(group.id);
+      }),
+      onToggle: (plugin, value) => _toggle(plugin, value),
+      onProbe: _probePlugin,
+      onRemove: _remove,
+      onSetFlavor: _setFlavor,
+    );
+  }
+
   /// 检测一个 MusicFree 插件：搜一首 → 取一次链，告诉用户它到底能不能听。
+  ///
+  /// 灯的口径（用户拍板）：绿灯只看「能不能搜到歌」。取链大多靠洛雪兜底，
+  /// 把它算进 MF 的灯会把能用的找歌源误判成坏的。
   Future<void> _probePlugin(InstalledPlugin plugin) async {
     if (_mfProbing.contains(plugin.id)) return;
     setState(() => _mfProbing.add(plugin.id));
@@ -1735,17 +2038,36 @@ class _SourcesPageState extends State<SourcesPage> {
         limit: 3,
       );
       if (songs.isEmpty) {
+        const reason = '搜不到结果，可能已失效或只支持特定内容';
         if (!mounted) return;
         setState(() => _mfProbe[plugin.id] = '搜索没有结果，这个插件可能已失效或只支持特定内容');
+        await _recordProbe(
+          plugin.id,
+          SourceProbe(
+            light: SourceLight.red,
+            reason: reason,
+            at: DateTime.now(),
+          ),
+        );
         return;
       }
       final track =
           SourceRuntime.trackFor(songs.first) ??
           SourceRuntime.trackFromSongId(songs.first);
       if (track == null) {
+        const reason = '搜到结果但曲目信息不完整';
         if (!mounted) return;
         setState(
           () => _mfProbe[plugin.id] = '搜到 ${songs.length} 首，但曲目信息不完整，取不了地址',
+        );
+        await _recordProbe(
+          plugin.id,
+          SourceProbe(
+            light: SourceLight.green,
+            reason: reason,
+            at: DateTime.now(),
+            hits: songs.length,
+          ),
         );
         return;
       }
@@ -1762,18 +2084,38 @@ class _SourcesPageState extends State<SourcesPage> {
           _mfProbe[plugin.id] =
               '搜索 ✓ ${songs.length} 首 · 取链 ✓ ${resolved.quality.key}';
         });
+        await _recordProbe(
+          plugin.id,
+          SourceProbe(
+            light: SourceLight.green,
+            reason: '搜到 ${songs.length} 首，取链成功（${resolved.quality.key}）',
+            at: DateTime.now(),
+            hits: songs.length,
+          ),
+        );
       } on SourceFailure catch (failure) {
         if (!mounted) return;
         setState(
           () => _mfProbe[plugin.id] =
               '搜索 ✓ ${songs.length} 首 · 取链 ✗ ${failure.message}',
         );
+        await _recordProbe(
+          plugin.id,
+          SourceProbe(
+            light: SourceLight.green,
+            reason: '搜到 ${songs.length} 首，地址取不到：${failure.message}',
+            at: DateTime.now(),
+            hits: songs.length,
+          ),
+        );
       }
     } catch (error) {
+      final reason = '检测失败：${SourceRuntime.describeError(error)}';
       if (!mounted) return;
-      setState(
-        () =>
-            _mfProbe[plugin.id] = '检测失败：${SourceRuntime.describeError(error)}',
+      setState(() => _mfProbe[plugin.id] = reason);
+      await _recordProbe(
+        plugin.id,
+        SourceProbe(light: SourceLight.red, reason: reason, at: DateTime.now()),
       );
     } finally {
       if (mounted) setState(() => _mfProbing.remove(plugin.id));
@@ -1981,6 +2323,10 @@ class _SourceCard extends StatefulWidget {
     required this.canDown,
     required this.probing,
     required this.probe,
+    required this.light,
+    required this.flavor,
+    required this.isManualFlavor,
+    required this.onSetFlavor,
     required this.onOpen,
     required this.onProbe,
     required this.onToggle,
@@ -2000,6 +2346,10 @@ class _SourceCard extends StatefulWidget {
   final bool canDown;
   final bool probing;
   final String? probe;
+  final SourceProbe? light;
+  final SourceFlavorInfo flavor;
+  final bool isManualFlavor;
+  final ValueChanged<SourceFlavor?> onSetFlavor;
   final VoidCallback onOpen;
   final VoidCallback onProbe;
   final ValueChanged<bool> onToggle;
@@ -2015,6 +2365,17 @@ class _SourceCard extends StatefulWidget {
 
 class _SourceCardState extends State<_SourceCard> {
   bool _hover = false;
+
+  /// 卡片副标题下的一句话：为什么被判成非音乐 / 上次检测为什么红。
+  String? get _flavorNote {
+    final flavor = widget.flavor;
+    if (flavor.flavor == SourceFlavor.nonMusic || flavor.manual) {
+      return flavor.reason;
+    }
+    final light = widget.light;
+    if (light != null && light.light == SourceLight.red) return light.reason;
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2058,11 +2419,13 @@ class _SourceCardState extends State<_SourceCard> {
                 Container(
                   padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
                   decoration: BoxDecoration(
-                    color: _hover
-                        ? colorScheme.primary.withValues(alpha: .06)
-                        : colorScheme.surfaceContainerLow.withValues(
-                            alpha: .55,
-                          ),
+                    color: !plugin.enabled
+                        ? colorScheme.surfaceContainerLow.withValues(alpha: .28)
+                        : (_hover
+                              ? colorScheme.primary.withValues(alpha: .06)
+                              : colorScheme.surfaceContainerLow.withValues(
+                                  alpha: .55,
+                                )),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: _hover
@@ -2103,7 +2466,9 @@ class _SourceCardState extends State<_SourceCard> {
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
-                                      color: colorScheme.onSurface,
+                                      color: plugin.enabled
+                                          ? colorScheme.onSurface
+                                          : colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                 ),
@@ -2112,6 +2477,14 @@ class _SourceCardState extends State<_SourceCard> {
                                   text: blocked ? '洛雪' : 'MusicFree',
                                   color: colorScheme.onSurfaceVariant,
                                 ),
+                                if (widget.flavor.flavor ==
+                                    SourceFlavor.nonMusic) ...<Widget>[
+                                  const SizedBox(width: 6),
+                                  const _Pill(
+                                    text: '非音乐',
+                                    color: Color(0xFF9A6B00),
+                                  ),
+                                ],
                                 if (isPreferred) ...<Widget>[
                                   const SizedBox(width: 6),
                                   _Pill(text: '优先', color: colorScheme.primary),
@@ -2128,21 +2501,11 @@ class _SourceCardState extends State<_SourceCard> {
                             const SizedBox(height: 4),
                             Row(
                               children: <Widget>[
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: running
-                                        ? const Color(0xFF22A06B)
-                                        : colorScheme.onSurfaceVariant
-                                              .withValues(alpha: .5),
-                                  ),
-                                ),
+                                _LightDot(probe: widget.light),
                                 const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
-                                    '${running ? '运行中' : (blocked ? '未接入' : '已停用')}'
+                                    '${running ? '运行中' : (blocked ? '未接入' : '已关闭')}'
                                     ' · v${manifest.version}'
                                     ' · ${manifest.qualities.length} 档音质',
                                     maxLines: 1,
@@ -2155,6 +2518,24 @@ class _SourceCardState extends State<_SourceCard> {
                                 ),
                               ],
                             ),
+                            if (_flavorNote != null) ...<Widget>[
+                              const SizedBox(height: 4),
+                              Text(
+                                _flavorNote!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color:
+                                      widget.flavor.flavor ==
+                                          SourceFlavor.nonMusic
+                                      ? const Color(0xFF9A6B00)
+                                      : colorScheme.onSurfaceVariant.withValues(
+                                          alpha: .8,
+                                        ),
+                                ),
+                              ),
+                            ],
                             if (widget.platforms.isNotEmpty) ...<Widget>[
                               const SizedBox(height: 8),
                               Wrap(
@@ -2199,6 +2580,10 @@ class _SourceCardState extends State<_SourceCard> {
                         canUp: widget.canUp,
                         canDown: widget.canDown,
                         isPreferred: isPreferred,
+                        isNonMusic:
+                            widget.flavor.flavor == SourceFlavor.nonMusic,
+                        isManualFlavor: widget.isManualFlavor,
+                        onSetFlavor: widget.onSetFlavor,
                         onUp: widget.onUp,
                         onDown: widget.onDown,
                         onPrefer: widget.onPrefer,
@@ -2231,6 +2616,285 @@ class _SourceCardState extends State<_SourceCard> {
   }
 }
 
+/// 状态灯小圆点：绿=最近检测成功，红=失败，灰=没检测过。
+/// 灰色只表示「没测过」，关闭态由开关 + 「已关闭」文字表达，免得两种含义混一起。
+class _LightDot extends StatelessWidget {
+  const _LightDot({required this.probe, this.size = 7});
+
+  final SourceProbe? probe;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final probe = this.probe;
+    final color = switch (probe?.light) {
+      SourceLight.green => const Color(0xFF22A06B),
+      SourceLight.red => colorScheme.error,
+      _ => colorScheme.onSurfaceVariant.withValues(alpha: .45),
+    };
+    final at = probe?.at;
+    final message = probe == null
+        ? '还没检测过，点「检测」跑一次'
+        : '${at == null ? '' : '${at.month}/${at.day} '
+                        '${at.hour.toString().padLeft(2, '0')}:'
+                        '${at.minute.toString().padLeft(2, '0')} · '}'
+              '${probe.reason}';
+    return Tooltip(
+      message: message,
+      waitDuration: const Duration(milliseconds: 350),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+      ),
+    );
+  }
+}
+
+/// 聚合卡：一次导入的一批源只占一张卡，卡内二级展开逐个源。
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({
+    required this.group,
+    required this.members,
+    required this.expanded,
+    required this.busy,
+    required this.probes,
+    required this.probing,
+    required this.flavors,
+    required this.onToggleExpand,
+    required this.onToggle,
+    required this.onProbe,
+    required this.onRemove,
+    required this.onSetFlavor,
+  });
+
+  final SourceGroup group;
+  final List<InstalledPlugin> members;
+  final bool expanded;
+  final bool busy;
+  final Map<String, SourceProbe> probes;
+  final Set<String> probing;
+  final Map<String, SourceFlavorInfo> flavors;
+  final VoidCallback onToggleExpand;
+  final void Function(InstalledPlugin plugin, bool value) onToggle;
+  final ValueChanged<InstalledPlugin> onProbe;
+  final ValueChanged<InstalledPlugin> onRemove;
+  final void Function(InstalledPlugin plugin, SourceFlavor? flavor) onSetFlavor;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final music = members
+        .where((p) => flavors[p.id]?.flavor != SourceFlavor.nonMusic)
+        .length;
+    final green = members
+        .where((p) => probes[p.id]?.light == SourceLight.green)
+        .length;
+    final red = members
+        .where((p) => probes[p.id]?.light == SourceLight.red)
+        .length;
+    final enabled = members.where((p) => p.enabled).length;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: .40),
+        ),
+      ),
+      child: Column(
+        children: <Widget>[
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            onTap: onToggleExpand,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: colorScheme.onSurface.withValues(alpha: .06),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.layers_rounded,
+                      size: 20,
+                      color: colorScheme.onSurface.withValues(alpha: .75),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                group.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const _Pill(text: '聚合', color: Color(0xFF4A6B8A)),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${members.length} 个源 · 音乐 $music · 非音乐 ${members.length - music}'
+                          ' · 启用 $enabled'
+                          ' · 可用 $green${red > 0 ? ' · 失败 $red' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (group.url != null &&
+                            group.url!.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 3),
+                          Text(
+                            group.url!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.onSurfaceVariant.withValues(
+                                alpha: .75,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onToggleExpand,
+                    child: Text(expanded ? '收起' : '展开'),
+                  ),
+                  Icon(
+                    expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded) ...<Widget>[
+            Divider(
+              height: 1,
+              color: colorScheme.outlineVariant.withValues(alpha: .35),
+            ),
+            for (var i = 0; i < members.length; i++)
+              _memberRow(context, members[i], first: i == 0),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _memberRow(
+    BuildContext context,
+    InstalledPlugin plugin, {
+    required bool first,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final flavor =
+        flavors[plugin.id] ??
+        (flavor: SourceFlavor.music, reason: '', manual: false);
+    final nonMusic = flavor.flavor == SourceFlavor.nonMusic;
+    return Container(
+      padding: EdgeInsets.fromLTRB(first ? 18 : 18, 4, 8, 4),
+      decoration: BoxDecoration(
+        color: plugin.enabled
+            ? Colors.transparent
+            : colorScheme.onSurface.withValues(alpha: .015),
+      ),
+      child: Row(
+        children: <Widget>[
+          _LightDot(probe: probes[plugin.id]),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              plugin.manifest.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                color: plugin.enabled
+                    ? colorScheme.onSurface
+                    : colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (nonMusic) ...<Widget>[
+            const SizedBox(width: 6),
+            const _Pill(text: '非音乐', color: Color(0xFF9A6B00)),
+          ],
+          if (!plugin.enabled) ...<Widget>[
+            const SizedBox(width: 6),
+            Text(
+              '已关闭',
+              style: TextStyle(
+                fontSize: 11,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: .8),
+              ),
+            ),
+          ],
+          const Spacer(),
+          TextButton(
+            onPressed: busy || probing.contains(plugin.id)
+                ? null
+                : () => onProbe(plugin),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+            ),
+            child: Text(probing.contains(plugin.id) ? '检测中…' : '检测'),
+          ),
+          Transform.scale(
+            scale: .8,
+            child: Switch(
+              value: plugin.enabled,
+              onChanged: busy ? null : (value) => onToggle(plugin, value),
+            ),
+          ),
+          _CardMenu(
+            canUp: false,
+            canDown: false,
+            isPreferred: false,
+            isNonMusic: nonMusic,
+            isManualFlavor: flavor.manual,
+            onSetFlavor: (value) => onSetFlavor(plugin, value),
+            onUp: () {},
+            onDown: () {},
+            onPrefer: () {},
+            onClearPrefer: () {},
+            onRemove: () => onRemove(plugin),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CardMenu extends StatelessWidget {
   const _CardMenu({
     required this.canUp,
@@ -2241,6 +2905,9 @@ class _CardMenu extends StatelessWidget {
     required this.onPrefer,
     required this.onClearPrefer,
     required this.onRemove,
+    this.isNonMusic = false,
+    this.isManualFlavor = false,
+    this.onSetFlavor,
   });
 
   final bool canUp;
@@ -2251,6 +2918,9 @@ class _CardMenu extends StatelessWidget {
   final VoidCallback onPrefer;
   final VoidCallback onClearPrefer;
   final VoidCallback onRemove;
+  final bool isNonMusic;
+  final bool isManualFlavor;
+  final ValueChanged<SourceFlavor?>? onSetFlavor;
 
   @override
   Widget build(BuildContext context) {
@@ -2267,6 +2937,12 @@ class _CardMenu extends StatelessWidget {
             onPrefer();
           case 'unprefer':
             onClearPrefer();
+          case 'music':
+            onSetFlavor?.call(SourceFlavor.music);
+          case 'nonMusic':
+            onSetFlavor?.call(SourceFlavor.nonMusic);
+          case 'autoFlavor':
+            onSetFlavor?.call(null);
           case 'remove':
             onRemove();
         }
@@ -2286,6 +2962,22 @@ class _CardMenu extends StatelessWidget {
         PopupMenuItem<String>(value: 'prefer', child: const Text('设为各平台首选')),
         if (isPreferred)
           PopupMenuItem<String>(value: 'unprefer', child: const Text('取消首选')),
+        const PopupMenuDivider(),
+        if (!isNonMusic)
+          const PopupMenuItem<String>(
+            value: 'nonMusic',
+            child: Text('标为非音乐源（不进搜索）'),
+          ),
+        if (isNonMusic)
+          const PopupMenuItem<String>(
+            value: 'music',
+            child: Text('标为音乐源（进搜索）'),
+          ),
+        if (isManualFlavor)
+          const PopupMenuItem<String>(
+            value: 'autoFlavor',
+            child: Text('恢复自动判定'),
+          ),
         const PopupMenuDivider(),
         const PopupMenuItem<String>(value: 'remove', child: Text('删除音源')),
       ],

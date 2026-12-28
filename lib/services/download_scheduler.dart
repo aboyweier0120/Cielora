@@ -292,7 +292,10 @@ class DownloadScheduler {
           final isComplete = progress >= 1.0 && lastEmitProgress < 1.0;
           final deltaReached = (progress - lastEmitProgress).abs() >= 0.01;
           final intervalReached = nowMs - lastEmitMs >= 100;
-          if (!isFirstByte && !isComplete && !deltaReached && !intervalReached) {
+          if (!isFirstByte &&
+              !isComplete &&
+              !deltaReached &&
+              !intervalReached) {
             return;
           }
           lastEmitMs = nowMs;

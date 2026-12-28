@@ -34,10 +34,7 @@ class RadioPage extends StatelessWidget {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-                  child: AppPageTitle(
-                    title: '电台',
-                    subtitle: '按心情与场景，发现想听的电台',
-                  ),
+                  child: AppPageTitle(title: '电台', subtitle: '按心情与场景，发现想听的电台'),
                 ),
               ),
               SliverToBoxAdapter(
@@ -642,7 +639,11 @@ class _RadioSkeleton extends StatelessWidget {
         children: [
           const _RadioSkeletonBox(width: 112, height: 24, radius: 8),
           const SizedBox(height: 14),
-          const _RadioSkeletonBox(width: double.infinity, height: 170, radius: 14),
+          const _RadioSkeletonBox(
+            width: double.infinity,
+            height: 170,
+            radius: 14,
+          ),
           const SizedBox(height: 22),
           const _RadioSkeletonBox(width: 90, height: 22, radius: 8),
           const SizedBox(height: 12),
@@ -767,4 +768,3 @@ class _RadioData {
   final List<FmStation> recommended;
   final List<FmClassGroup> groups;
 }
-

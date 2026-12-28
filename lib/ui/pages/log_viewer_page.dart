@@ -161,7 +161,8 @@ class _LogViewerPageState extends State<LogViewerPage> {
       String? savedPath;
       var cancelledByUser = false;
       if (!kIsWeb && (Platform.isAndroid || Platform.isMacOS)) {
-        final text = customContent ??
+        final text =
+            customContent ??
             await LogService.instance.exportLogsText(
               maxLines: isFull ? null : 2000,
             );
@@ -365,152 +366,148 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 ],
               ),
             ),
-              // 搜索与过滤栏
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      child: AppSectionHeader(title: '筛选日志'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _searchController,
-                      decoration: InputDecoration(
-                        hintText: '搜索日志关键词...',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                        suffixIcon: _keyword.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _keyword = '');
-                                },
-                              )
-                            : null,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                      onChanged: (val) => setState(() => _keyword = val.trim()),
-                    ),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _buildFilterChip('all', '全部 (${_allEntries.length})'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('error', '仅错误'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('playback', '播放相关'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('download', '下载/缓存'),
-                          const SizedBox(width: 8),
-                          _buildFilterChip('api', '网络/API'),
-                        ],
-                      ),
-                    ),
-                  ],
+          // 搜索与过滤栏
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: AppSectionHeader(title: '筛选日志'),
                 ),
-              ),
-
-              // 日志展示区域
-              Expanded(
-                child: Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                    border: Border.all(color: colorScheme.outlineVariant),
-                  ),
-                  child: entries.isEmpty
-                      ? Center(
-                          child: Text(
-                            '暂无匹配的日志记录',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        )
-                      : SelectionArea(
-                          child: ListView.builder(
-                            controller: _scrollController,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            itemCount: entries.length,
-                            itemBuilder: (context, index) {
-                              final item = entries[index];
-                              return _buildLogItem(item, colorScheme);
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: '搜索日志关键词...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _keyword.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _keyword = '');
                             },
-                          ),
-                        ),
-                ),
-              ),
-
-              // 底部工具栏
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Row(
-                  children: [
-                    Text(
-                      '已显示 ${entries.length} 条',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                    const Spacer(),
-                    Flexible(
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _handleCopyAll,
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('复制日志'),
-                          ),
-                          if (!kIsWeb) FilledButton.icon(
-                            onPressed: _isExporting
-                                ? null
-                                : _handleExportToFile,
-                            icon: _isExporting
-                                ? const SizedBox.square(
-                                    dimension: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.file_download_outlined,
-                                    size: 16,
-                                  ),
-                            label: const Text('导出全量日志'),
-                          ),
-                        ],
-                      ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      borderSide: BorderSide.none,
                     ),
-                  ],
+                  ),
+                  onChanged: (val) => setState(() => _keyword = val.trim()),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFilterChip('all', '全部 (${_allEntries.length})'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('error', '仅错误'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('playback', '播放相关'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('download', '下载/缓存'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('api', '网络/API'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+
+          // 日志展示区域
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              decoration: BoxDecoration(
+                color: colorScheme.surface,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(color: colorScheme.outlineVariant),
+              ),
+              child: entries.isEmpty
+                  ? Center(
+                      child: Text(
+                        '暂无匹配的日志记录',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : SelectionArea(
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        itemCount: entries.length,
+                        itemBuilder: (context, index) {
+                          final item = entries[index];
+                          return _buildLogItem(item, colorScheme);
+                        },
+                      ),
+                    ),
+            ),
+          ),
+
+          // 底部工具栏
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(
+              children: [
+                Text(
+                  '已显示 ${entries.length} 条',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                Flexible(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _handleCopyAll,
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('复制日志'),
+                      ),
+                      if (!kIsWeb)
+                        FilledButton.icon(
+                          onPressed: _isExporting ? null : _handleExportToFile,
+                          icon: _isExporting
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.file_download_outlined,
+                                  size: 16,
+                                ),
+                          label: const Text('导出全量日志'),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
 
     if (widget.embedded) {

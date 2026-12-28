@@ -27,8 +27,10 @@ class SourceSwapTimeoutException implements Exception {
 
 class MusicAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
-  MusicAudioHandler({AudioPlayer? player, this.sourceLoadTimeout = defaultSourceLoadTimeout})
-    : audioPlayer = player ?? AudioPlayer(handleInterruptions: false) {
+  MusicAudioHandler({
+    AudioPlayer? player,
+    this.sourceLoadTimeout = defaultSourceLoadTimeout,
+  }) : audioPlayer = player ?? AudioPlayer(handleInterruptions: false) {
     // 注意：不能使用 .map(...).pipe(playbackState)。pipe 内部是常驻
     // addStream，期间任何外部 playbackState.add()（如 refreshMediaControls）
     // 都会抛 "Bad state: You cannot add items while items are being added
@@ -383,7 +385,9 @@ class MusicAudioHandler extends BaseAudioHandler
     Map<String, dynamic>? extras,
   ]) async {
     final song = _currentSong;
-    if (name == _favoriteActionName && song != null && song.source == SongSource.kugou) {
+    if (name == _favoriteActionName &&
+        song != null &&
+        song.source == SongSource.kugou) {
       await _onFavorite?.call(song);
     }
     return null;
@@ -417,8 +421,7 @@ class MusicAudioHandler extends BaseAudioHandler
   /// 音源用 [defaultNetworkSourceLoadTimeout]，本地音源用 [sourceLoadTimeout]。
   Duration _loadTimeoutFor(String url) {
     if (sourceLoadTimeout != defaultSourceLoadTimeout) return sourceLoadTimeout;
-    final isNetwork =
-        url.startsWith('http://') || url.startsWith('https://');
+    final isNetwork = url.startsWith('http://') || url.startsWith('https://');
     return isNetwork ? defaultNetworkSourceLoadTimeout : sourceLoadTimeout;
   }
 
@@ -814,9 +817,7 @@ class MusicAudioHandler extends BaseAudioHandler
           if (!internal && origin == PlayOrigin.systemMedia) {
             _onSystemPlayStarted?.call();
           }
-          debugPrint(
-            '[Cielora][playback] start-attempt=${attempt + 1} stable',
-          );
+          debugPrint('[Cielora][playback] start-attempt=${attempt + 1} stable');
           return;
         }
         lastError = StateError('播放启动后立即停止');

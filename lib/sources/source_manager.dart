@@ -10,6 +10,7 @@ import 'musicfree/musicfree_source.dart';
 import 'platform_keys.dart';
 import 'plugin_manifest.dart';
 import 'source_collection.dart';
+import 'source_flavor.dart';
 import 'source_settings.dart';
 import 'source_store.dart';
 import 'track_ref.dart';
@@ -95,6 +96,17 @@ class SourceManager {
 
   final Map<String, MusicSource> _sources = <String, MusicSource>{};
 
+  /// 被判为「非音乐」的源 id 集合。
+  ///
+  /// 这些源仍然会实例化（设置页要能对它们点「检测」），但**不参与搜索、榜单、
+  /// 发现页和跨平台取链**——DJ 串烧、电台、听书类插件既搜不到歌又取不到地址，
+  /// 混在候选里只会拖慢搜索、把结果搞乱。
+  final Set<String> _nonMusicIds = <String>{};
+
+  /// 真正参与业务（搜索/榜单/取链候选）的源。
+  Iterable<MusicSource> get _musicSources =>
+      _sources.values.where((s) => !_nonMusicIds.contains(s.id));
+
   /// 洛雪取链源：只在 MusicFree 取不到地址时兜底，不参与搜索与榜单。
   final List<LxSource> _lxSources = <LxSource>[];
 
@@ -115,7 +127,10 @@ class SourceManager {
   /// 单源超时，避免一个坏源拖慢整个搜索。
   static const Duration _sourceTimeout = Duration(seconds: 15);
 
-  List<MusicSource> get sources => _sources.values.toList(growable: false);
+  List<MusicSource> get sources => _musicSources.toList(growable: false);
+
+  /// 含非音乐源在内的全部实例（设置页检测、平台标签回填用）。
+  List<MusicSource> get allSources => _sources.values.toList(growable: false);
 
   List<InstalledPlugin> get installed => _installed;
 
@@ -126,7 +141,7 @@ class SourceManager {
 
   /// 某个平台可用的源，按「用户指定的首选 → 插件顺序」排好。
   List<MusicSource> orderedSourcesFor(PlatformKey platform) {
-    final ready = _sources.values
+    final ready = _musicSources
         .where(
           (source) => source.isReady && source.platforms.contains(platform),
         )
@@ -145,7 +160,7 @@ class SourceManager {
   /// 各平台当前可用的音质。
   Map<PlatformKey, Set<Quality>> get coverage {
     final result = <PlatformKey, Set<Quality>>{};
-    for (final source in _sources.values) {
+    for (final source in _musicSources) {
       if (!source.isReady) continue;
       for (final platform in source.platforms) {
         result
@@ -160,9 +175,16 @@ class SourceManager {
   Future<void> reload() async {
     await disposeAll();
     _installed = _store.load();
+    await SourceFlavorClassifier.load();
+    _nonMusicIds.clear();
 
     for (final plugin in _installed) {
       if (!plugin.enabled) continue;
+      final flavor = SourceFlavorClassifier.of(plugin.manifest);
+      if (flavor.flavor == SourceFlavor.nonMusic) {
+        // 记下但不当业务源。仍在下面实例化，设置页「检测」才点得动。
+        _nonMusicIds.add(plugin.id);
+      }
       final source = _instantiate(plugin.manifest);
       if (source == null) continue;
       try {
@@ -299,7 +321,7 @@ class SourceManager {
     final tasks = <Future<SearchResult>>[];
     final taskMeta = <_SearchTask>[];
 
-    for (final source in _sources.values) {
+    for (final source in _musicSources) {
       if (!source.isReady) continue;
       for (final platform in source.platforms) {
         if (platforms != null && !platforms.contains(platform)) continue;
@@ -572,7 +594,7 @@ class SourceManager {
     if (query.isEmpty) return null;
 
     final probes = <Future<({MusicSource source, TrackRef bridge})>>[];
-    for (final source in _sources.values) {
+    for (final source in _musicSources) {
       if (!source.isReady) continue;
       if (source.id == track.sourceId) continue;
       for (final platform in source.platforms) {
@@ -662,14 +684,15 @@ class SourceManager {
   // ---------------------------------------------------------------- 集合类
 
   /// 所有已启用插件里支持榜单的那些。
-  List<MusicSource> get topListSources =>
-      _sources.values.where((s) => s.isReady && s.supportsTopLists).toList();
+  List<MusicSource> get topListSources => _musicSources
+      .where((s) => s.isReady && s.supportsTopLists)
+      .toList(growable: false);
 
   /// 能提供「集合类内容」的插件（榜单或推荐任一能力即可）。
   ///
   /// 浏览器按插件分组展示，所以这里不做跨插件聚合——每个插件的榜单名
   /// 高度重叠（热歌榜/新歌榜），混在一起用户根本分不清是哪家的。
-  List<MusicSource> get catalogSources => _sources.values
+  List<MusicSource> get catalogSources => _musicSources
       .where(
         (s) => s.isReady && (s.supportsTopLists || s.supportsRecommendSheets),
       )
@@ -742,7 +765,7 @@ class SourceManager {
   /// 推荐分类（含每日推荐）聚合。
   Future<List<SourceCollectionGroup>> recommendSheetTags() async {
     final groups = <SourceCollectionGroup>[];
-    for (final source in _sources.values) {
+    for (final source in _musicSources) {
       if (!source.isReady || !source.supportsRecommendSheets) continue;
       try {
         final sourceGroups = await source.recommendSheetTags().timeout(

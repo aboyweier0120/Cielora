@@ -99,10 +99,10 @@ class ThemeController extends ChangeNotifier {
   Color get seedColor => _seedColor;
   ThemeMode get themeMode => _themeMode;
   String get themeModeLabel => switch (_themeMode) {
-        ThemeMode.system => '跟随系统',
-        ThemeMode.light => '白天（白）',
-        ThemeMode.dark => '夜间（黑）',
-      };
+    ThemeMode.system => '跟随系统',
+    ThemeMode.light => '白天（白）',
+    ThemeMode.dark => '夜间（黑）',
+  };
   bool get backgroundEnabled => _backgroundEnabled;
   String? get backgroundImagePath => _backgroundImagePath;
   double get backgroundOpacity => _backgroundOpacity;
@@ -319,7 +319,8 @@ class ThemeController extends ChangeNotifier {
 
   static double _normalizePlayerBlur(double value) {
     final bounded = value.clamp(0.0, maxPlayerBackgroundBlur);
-    return (bounded / playerBackgroundBlurStep).round() * playerBackgroundBlurStep;
+    return (bounded / playerBackgroundBlurStep).round() *
+        playerBackgroundBlurStep;
   }
 
   Future<void> setPlayerBackgroundBlur(double blur) async {
