@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:permission_handler/permission_handler.dart';
 import '../../services/platform_file_dialog.dart';
+import '../../services/window_bridge.dart';
+import '../layout/skeleton.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../design_tokens.dart';
 import '../settings_section.dart';
@@ -25,6 +27,7 @@ import '../adaptive_layout.dart';
 import '../widgets/desktop_player_bar.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/settings_tiles.dart';
+import '../widgets/window_controls.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
 import '../widgets/toast.dart';
@@ -85,17 +88,9 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: Icons.play_circle_outline_rounded,
     ),
     (id: SettingsSection.lyric, label: '歌词', icon: Icons.lyrics_outlined),
-    (
-      id: SettingsSection.appearance,
-      label: '外观',
-      icon: Icons.palette_outlined,
-    ),
+    (id: SettingsSection.appearance, label: '外观', icon: Icons.palette_outlined),
     (id: SettingsSection.local, label: '下载', icon: Icons.download_outlined),
-    (
-      id: SettingsSection.storage,
-      label: '存储与诊断',
-      icon: Icons.storage_outlined,
-    ),
+    (id: SettingsSection.storage, label: '存储与诊断', icon: Icons.storage_outlined),
     (id: SettingsSection.about, label: '关于', icon: Icons.info_outline_rounded),
   ];
 
@@ -169,17 +164,14 @@ class _SettingsPageState extends State<SettingsPage> {
       child: LiquidGlassBackground(
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            leading: wide || !_compactOpen
-                ? null
-                : IconButton(
-                    tooltip: '返回设置',
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () => setState(() => _compactOpen = false),
-                  ),
-            title: Text(wide || !showDetail ? '设置' : current.label),
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(LayoutSkeleton.topBarHeight),
+            child: _SettingsHeader(
+              title: wide || !showDetail ? '设置' : current.label,
+              onBack: wide || !_compactOpen
+                  ? null
+                  : () => setState(() => _compactOpen = false),
+            ),
           ),
           body: wide
               ? Row(
@@ -212,9 +204,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 设置页里点封面/歌名：和主框架一样打开播放页，返回仍回到设置。
   void _openPlayerPage() {
     final navigator = Navigator.of(context, rootNavigator: true);
-    navigator.push(
-      PlayerRoute(player, auth),
-    );
+    navigator.push(PlayerRoute(player, auth));
   }
 
   /// 右栏顶部的分区标题与一句说明，避免内容区"凭空开始"。
@@ -1302,6 +1292,57 @@ class _SettingsRailItem extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 设置页的自绘头部：和主框架顶栏同高（60），整条空白都是窗口拖动区。
+///
+/// 无边框之后系统标题栏没有了，设置又完全让位了主框架顶栏，
+/// 结果用户在设置里既拖不动窗口、也找不到最小化/关闭按钮。
+class _SettingsHeader extends StatelessWidget {
+  const _SettingsHeader({required this.title, this.onBack});
+
+  final String title;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: LayoutSkeleton.topBarHeight,
+      // 拖动层必须包在外面：标题是段落，会自己吃掉命中测试，
+      // 若拖动层垫在下面，整条头部就只剩两侧窄缝能拖。
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanStart: (_) => WindowBridge.startDrag(),
+        onDoubleTap: () => WindowBridge.toggleMaximize(),
+        child: Row(
+          children: [
+            if (onBack != null)
+              IconButton(
+                tooltip: '返回设置',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: onBack,
+              )
+            else
+              const SizedBox(width: LayoutSkeleton.topBarPaddingLeft),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+            const WindowControls(),
+          ],
         ),
       ),
     );

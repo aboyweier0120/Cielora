@@ -14,6 +14,7 @@ import '../../sources/lx/lx_source.dart';
 import '../../sources/lx/lx_store.dart';
 import '../../sources/platform_keys.dart';
 import '../../sources/plugin_manifest.dart';
+import '../../sources/source_kind_guess.dart';
 import '../../sources/source_manager.dart';
 import '../../sources/source_runtime.dart';
 import '../../sources/source_settings.dart';
@@ -63,6 +64,11 @@ class _SourcesPageState extends State<SourcesPage> {
   /// LX 脚本探测结果：id → 一句能力说明或失败原因。
   final Map<String, String> _lxProbe = <String, String>{};
   final Set<String> _lxProbing = <String>{};
+
+  /// LX 脚本探测出的平台能力：id → 平台 key → 音质串（如 flac/320k/128k）。
+  /// 取链顺序表用它回答「这个平台洛雪到底能不能兜住」。
+  final Map<String, Map<String, String>> _lxPlatforms =
+      <String, Map<String, String>>{};
 
   /// MusicFree 插件检测结果：pluginId → 一句「搜索 + 取链」结论。
   final Map<String, String> _mfProbe = <String, String>{};
@@ -576,6 +582,73 @@ class _SourcesPageState extends State<SourcesPage> {
     return last.replaceAll(RegExp(r'\.(js|json)$', caseSensitive: false), '');
   }
 
+  /// 猜一猜这段内容是 MusicFree 插件还是洛雪取链脚本（实现见源层）。
+  static SourceType _guessType(String text) => guessSourceType(text);
+
+  /// 「自动识别」：先下载再看内容决定走哪条导入链路。
+  Future<void> _importAutoFromUrl(String url) async {
+    setState(() => _busy = true);
+    try {
+      final text = await _downloadText(url);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (_guessType(text) == SourceType.lxScript) {
+        await _importLxText(text, sourceUrl: url);
+      } else {
+        await _importText(
+          text,
+          label: _labelFromUrl(url),
+          sourceUrl: url,
+          forcedType: SourceType.musicFree,
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final reason = _friendlyNetError(error);
+      setState(() {
+        _busy = false;
+        _messageFailed = true;
+        _message = '下载音源失败：$reason';
+      });
+      Toast.show('下载音源失败：$reason', type: ToastType.error);
+    }
+  }
+
+  /// 「自动识别」：本地文件或粘贴内容，同样先判断再分流。
+  Future<void> _importAutoBytes(List<int> bytes, String name) async {
+    if (bytes.isEmpty) {
+      Toast.show('文件是空的', type: ToastType.error);
+      return;
+    }
+    final text = utf8.decode(bytes, allowMalformed: true);
+    if (_guessType(text) == SourceType.lxScript) {
+      await _importLxText(text, sourceUrl: name);
+      return;
+    }
+    await _importBytes(bytes, name, forcedType: SourceType.musicFree);
+  }
+
+  Future<bool> _pickAutoFile() async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const <String>['js', 'json', 'txt'],
+      );
+      if (picked.isEmpty) return false;
+      final file = picked.first;
+      if (file.path == null) {
+        Toast.show('读不到这个文件', type: ToastType.error);
+        return false;
+      }
+      final bytes = await File(file.path!).readAsBytes();
+      await _importAutoBytes(bytes, file.name);
+      return true;
+    } catch (error) {
+      Toast.show('读取文件失败：$error', type: ToastType.error);
+      return false;
+    }
+  }
+
   Future<void> _importFromUrl(String url, {SourceType? forcedType}) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -826,19 +899,38 @@ class _SourcesPageState extends State<SourcesPage> {
       context: context,
       builder: (dialogContext) => _AddSourceDialog(
         busy: _busy,
-        onImportUrl: (url, type) => type == SourceType.lxScript
-            ? _importLxFromUrl(url)
-            : _importFromUrl(url, forcedType: type),
+        onImportUrl: (url, type) async {
+          if (type == SourceType.lxScript) {
+            await _importLxFromUrl(url);
+            return;
+          }
+          if (type == SourceType.musicFree) {
+            await _importFromUrl(url, forcedType: type);
+            return;
+          }
+          await _importAutoFromUrl(url);
+        },
         onPickFile: (type) async {
           if (type == SourceType.lxScript) {
             await _pickLxFile();
             return true;
           }
-          return _pickFile(forcedType: type);
+          if (type == SourceType.musicFree) {
+            return _pickFile(forcedType: type);
+          }
+          return _pickAutoFile();
         },
-        onDropFile: (bytes, name, type) => type == SourceType.lxScript
-            ? _importLxText(utf8.decode(bytes, allowMalformed: true))
-            : _importBytes(bytes, name, forcedType: type),
+        onDropFile: (bytes, name, type) async {
+          if (type == SourceType.lxScript) {
+            await _importLxText(utf8.decode(bytes, allowMalformed: true));
+            return;
+          }
+          if (type == SourceType.musicFree) {
+            await _importBytes(bytes, name, forcedType: type);
+            return;
+          }
+          await _importAutoBytes(bytes, name);
+        },
       ),
     );
   }
@@ -1055,20 +1147,35 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
+  /// 取链顺序表固定展示这六个音乐平台（不含本地与其他）。
+  static const List<PlatformKey> _orderPlatforms = <PlatformKey>[
+    PlatformKey.wy,
+    PlatformKey.tx,
+    PlatformKey.kg,
+    PlatformKey.kw,
+    PlatformKey.mg,
+    PlatformKey.sd,
+  ];
+
   /// 取链顺序：同一平台先试谁。只读表 + 恢复默认（后续再加拖动排序）。
+  ///
+  /// 平台是固定六行，不随插件上报情况增减——否则没跑过运行时的插件不会上报
+  /// 平台，表格会忽长忽短，看起来像漏了。
   Widget _orderSection(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final routing = _routing;
     final enabled = _plugins.where((p) => p.enabled).toList(growable: false);
     final lxEnabled = _lxRecords.any((r) => r.enabled);
+    final lxProbed = _lxRecords.any(
+      (r) => r.enabled && _lxPlatforms.containsKey(r.id),
+    );
 
-    final rows = <({PlatformKey platform, String first})>[];
-    for (final platform in PlatformKey.priorityOrder) {
+    final rows = <({PlatformKey platform, String first, String lx})>[];
+    for (final platform in _orderPlatforms) {
       final covering = <InstalledPlugin>[
         for (final plugin in enabled)
           if (_platformsOf(plugin).contains(platform)) plugin,
       ];
-      if (covering.isEmpty) continue;
       final preferredId = routing?.preferredFor(platform.key);
       String? preferredName;
       if (preferredId != null) {
@@ -1081,7 +1188,10 @@ class _SourcesPageState extends State<SourcesPage> {
       }
       rows.add((
         platform: platform,
-        first: preferredName ?? '自动 · ${covering.first.manifest.name}',
+        first: covering.isEmpty
+            ? '—'
+            : (preferredName ?? '自动 · ${covering.first.manifest.name}'),
+        lx: _lxCellFor(platform, lxEnabled: lxEnabled, probed: lxProbed),
       ));
     }
 
@@ -1101,7 +1211,7 @@ class _SourcesPageState extends State<SourcesPage> {
         ),
         Text(
           '同一平台的歌，按这个顺序找播放地址，失败自动往下一格；'
-          '表格只反映你设过的首选，没设过的平台按导入顺序走。',
+          '「-」表示当前没有插件认领这个平台，取链源那一列来自脚本自己的检测结果。',
           style: TextStyle(
             fontSize: 12.5,
             height: 1.6,
@@ -1109,54 +1219,49 @@ class _SourcesPageState extends State<SourcesPage> {
           ),
         ),
         const SizedBox(height: 10),
-        if (rows.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: .4),
-              ),
-            ),
-            child: Text(
-              '导入并启用找歌源之后，这里会按平台列出取链顺序。',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          )
-        else
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: .4),
-              ),
-            ),
-            child: Column(
-              children: <Widget>[
-                _orderRow(
-                  context,
-                  first: '平台',
-                  second: '第 1 顺位',
-                  third: '洛雪兜底',
-                  header: true,
-                ),
-                for (final row in rows)
-                  _orderRow(
-                    context,
-                    first: row.platform.label,
-                    second: row.first,
-                    third: lxEnabled ? '可用' : '未启用',
-                  ),
-              ],
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: colorScheme.outlineVariant.withValues(alpha: .4),
             ),
           ),
+          child: Column(
+            children: <Widget>[
+              _orderRow(
+                context,
+                first: '平台',
+                second: '第 1 顺位',
+                third: '洛雪兜底',
+                header: true,
+              ),
+              for (final row in rows)
+                _orderRow(
+                  context,
+                  first: row.platform.label,
+                  second: row.first,
+                  third: row.lx,
+                ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+
+  /// 某个平台的洛雪兜底情况：优先用脚本检测到的音质，没检测就如实说没检测。
+  String _lxCellFor(
+    PlatformKey platform, {
+    required bool lxEnabled,
+    required bool probed,
+  }) {
+    if (!lxEnabled) return '未启用';
+    for (final record in _lxRecords) {
+      if (!record.enabled) continue;
+      final qualities = _lxPlatforms[record.id]?[platform.key];
+      if (qualities != null && qualities.isNotEmpty) return 'LX $qualities';
+    }
+    return probed ? '—' : '待检测';
   }
 
   Widget _orderRow(
@@ -1195,7 +1300,7 @@ class _SourcesPageState extends State<SourcesPage> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          SizedBox(width: 88, child: Text(third, style: style)),
+          SizedBox(width: 132, child: Text(third, style: style)),
         ],
       ),
     );
@@ -1221,16 +1326,27 @@ class _SourcesPageState extends State<SourcesPage> {
     LxSource? probed;
     try {
       probed = await SourceRuntime.probeLxScript(record);
-      final parts = <String>[
-        for (final item in probed.declared.values)
+      final parts = <String>[];
+      final byPlatform = <String, String>{};
+      for (final item in probed.declared.values) {
+        final qualities = item.qualities.map((q) => q.key).join('/');
+        if (qualities.isNotEmpty) byPlatform[item.platform.key] = qualities;
+        parts.add(
           '${item.platform.label}'
-              '${item.qualities.isEmpty ? '' : '（${item.qualities.map((q) => q.key).join('/')}）'}',
-      ];
+          '${qualities.isEmpty ? '' : '（$qualities）'}',
+        );
+      }
       if (!mounted) return;
-      setState(() => _lxProbe[record.id] = '可用：${parts.join('、')}');
+      setState(() {
+        _lxProbe[record.id] = '可用：${parts.join('、')}';
+        _lxPlatforms[record.id] = byPlatform;
+      });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _lxProbe[record.id] = SourceRuntime.describeError(error));
+      setState(() {
+        _lxProbe[record.id] = SourceRuntime.describeError(error);
+        _lxPlatforms.remove(record.id);
+      });
     } finally {
       await probed?.dispose();
       if (mounted) setState(() => _lxProbing.remove(record.id));
@@ -1276,6 +1392,7 @@ class _SourcesPageState extends State<SourcesPage> {
     try {
       await SourceRuntime.removeLxScript(record.id);
       _lxProbe.remove(record.id);
+      _lxPlatforms.remove(record.id);
       await _reloadLx();
       Toast.show('已删除');
     } catch (error) {
@@ -2322,10 +2439,11 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   String? _pickedName;
   bool _dragging = false;
 
-  bool get _isLx => _typeIndex == 1;
+  bool get _isAuto => _typeIndex == 0;
+  bool get _isLx => _typeIndex == 2;
 
-  SourceType get _forcedType =>
-      _isLx ? SourceType.lxScript : SourceType.musicFree;
+  SourceType? get _forcedType =>
+      _isAuto ? null : (_isLx ? SourceType.lxScript : SourceType.musicFree);
 
   @override
   void dispose() {
@@ -2376,8 +2494,9 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
               _Segmented<int>(
                 value: _typeIndex,
                 items: const <(int, String)>[
-                  (0, 'MusicFree 找歌源'),
-                  (1, '洛雪取链脚本'),
+                  (0, '自动识别'),
+                  (1, 'MusicFree'),
+                  (2, '洛雪脚本'),
                 ],
                 onChanged: (value) => setState(() => _typeIndex = value),
               ),
@@ -2409,9 +2528,11 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  _isLx
-                      ? '洛雪脚本只出播放地址，不参与搜索与榜单；支持 .js 地址，也可以直接粘贴脚本源码'
-                      : '支持单脚本 .js 地址、插件清单 .json 地址，也可以直接粘贴脚本源码',
+                  _isAuto
+                      ? '自动判断是 MusicFree 插件还是洛雪脚本；支持 .js/.json 地址，也可以直接粘贴内容'
+                      : (_isLx
+                            ? '洛雪脚本只出播放地址，不参与搜索与榜单；支持 .js 地址，也可以直接粘贴脚本源码'
+                            : '支持单脚本 .js 地址、插件清单 .json 地址，也可以直接粘贴脚本源码'),
                   style: TextStyle(
                     fontSize: 11.5,
                     color: colorScheme.onSurfaceVariant,

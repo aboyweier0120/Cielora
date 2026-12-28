@@ -158,52 +158,46 @@ class _ShellTopBarState extends State<ShellTopBar> {
 
     return SizedBox(
       height: LayoutSkeleton.topBarHeight,
-      child: Stack(
-        children: [
-          // 背景层：整条顶栏都是窗口拖动区。无边框之后系统标题栏没有了，
-          // 用户在本机测试时反馈"只有问候行能拖"，所以把顶栏的空白处
-          // （两段之间的留白、功能区两侧）一起接上手势。
-          // 用底层而不是包一层：搜索框、图标按钮、窗口三按钮命中自己，
-          // 空白处才落到这一层，点击不会被抢走。
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) => WindowBridge.startDrag(),
-              // 无边框窗口丢掉了系统「双击标题栏最大化」，这里补回来。
-              onDoubleTap: () => WindowBridge.toggleMaximize(),
-            ),
-          ),
-          Row(
-            children: [
-              // -------------------------------------------- 问候行 + 音源徽标
-              Expanded(
-                child: _greetingBlock(
-                  context,
-                  compact:
-                      contentWidth < LayoutSkeleton.greetingCompactBreakpoint,
+      // 拖动层包在外层：标题/文字是段落，会自己吃掉命中测试，
+      // 垫在下面的透明层只能接到两侧窄缝。包在外层时，
+      // 搜索框、图标按钮、窗口三按钮仍先命中自己。
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanStart: (_) => WindowBridge.startDrag(),
+        child: Stack(
+          children: [
+            Row(
+              children: [
+                // -------------------------------------------- 问候行 + 音源徽标
+                Expanded(
+                  child: _greetingBlock(
+                    context,
+                    compact:
+                        contentWidth < LayoutSkeleton.greetingCompactBreakpoint,
+                  ),
                 ),
-              ),
-              // -------------------------------------------------- 功能区
-              _searchField(context, searchWidth),
-              const SizedBox(width: LayoutSkeleton.spaceXs),
-              _TopIconButton(
-                tooltip: isDark ? '切换到白天' : '切换到夜间',
-                icon: isDark
-                    ? Icons.light_mode_rounded
-                    : Icons.dark_mode_rounded,
-                onTap: widget.onToggleBrightness,
-              ),
-              _TopIconButton(
-                tooltip: '设置',
-                icon: Icons.settings_outlined,
-                onTap: widget.onOpenSettings,
-              ),
-              const SizedBox(width: LayoutSkeleton.spaceXs),
-              // 贴着窗口右上角，和顶栏等高。
-              const WindowControls(),
-            ],
-          ),
-        ],
+                // -------------------------------------------------- 功能区
+                _searchField(context, searchWidth),
+                const SizedBox(width: LayoutSkeleton.spaceXs),
+                _TopIconButton(
+                  tooltip: isDark ? '切换到白天' : '切换到夜间',
+                  icon: isDark
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_rounded,
+                  onTap: widget.onToggleBrightness,
+                ),
+                _TopIconButton(
+                  tooltip: '设置',
+                  icon: Icons.settings_outlined,
+                  onTap: widget.onOpenSettings,
+                ),
+                const SizedBox(width: LayoutSkeleton.spaceXs),
+                // 贴着窗口右上角，和顶栏等高。
+                const WindowControls(),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
