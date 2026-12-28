@@ -24,7 +24,10 @@ Future<T?> showAdaptiveChoice<T>({
   required BuildContext context,
   required String title,
   String? description,
-  required Widget Function(BuildContext context, void Function([T? value]) close)
+  required Widget Function(
+    BuildContext context,
+    void Function([T? value]) close,
+  )
   builder,
   double maxWidth = 480,
   bool showCancel = true,
@@ -101,7 +104,10 @@ Future<T?> _showAdaptivePanel<T>({
   required BuildContext context,
   required String title,
   String? description,
-  required Widget Function(BuildContext context, void Function([T? value]) close)
+  required Widget Function(
+    BuildContext context,
+    void Function([T? value]) close,
+  )
   builder,
   required double maxWidth,
   required bool showCancel,

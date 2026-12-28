@@ -2804,7 +2804,12 @@ class _GroupCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    _lightStats(context, green: green, untested: untested, red: red),
+                    _lightStats(
+                      context,
+                      green: green,
+                      untested: untested,
+                      red: red,
+                    ),
                   ],
                 ),
               ),
@@ -2862,6 +2867,7 @@ class _GroupCard extends StatelessWidget {
     );
   }
 }
+
 class _CardMenu extends StatelessWidget {
   const _CardMenu({
     required this.canUp,

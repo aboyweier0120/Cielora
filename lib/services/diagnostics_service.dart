@@ -107,7 +107,8 @@ class DiagnosticsService {
           'startedAt': _sessionStart!.toIso8601String(),
           'lastSeenAt': _sessionStart!.toIso8601String(),
           'version': AppConfig.appVersion,
-          'os': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+          'os':
+              '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
         }),
       );
       _sessionFile = file;
@@ -130,7 +131,8 @@ class DiagnosticsService {
           'startedAt': start.toIso8601String(),
           'lastSeenAt': DateTime.now().toIso8601String(),
           'version': AppConfig.appVersion,
-          'os': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+          'os':
+              '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
         }),
       );
     } catch (_) {}
@@ -158,9 +160,9 @@ class DiagnosticsService {
       final list = List<AbnormalExit>.of(await readAbnormalExits());
       list.insert(0, exit);
       final kept = list.take(_maxExits).toList();
-      await _exitsFile(root).writeAsString(
-        jsonEncode(kept.map((e) => e.toJson()).toList()),
-      );
+      await _exitsFile(
+        root,
+      ).writeAsString(jsonEncode(kept.map((e) => e.toJson()).toList()));
     } catch (_) {
     } finally {
       try {
@@ -214,15 +216,15 @@ class DiagnosticsService {
     final now = DateTime.now();
     final exits = await readAbnormalExits();
     final logDir = LogService.instance.logDirectory;
-    final logs = logDir == null
-        ? const <File>[]
-        : await _logFiles(logDir);
+    final logs = logDir == null ? const <File>[] : await _logFiles(logDir);
 
     buffer.writeln('# Cielora 诊断报告');
     buffer.writeln();
     buffer.writeln('- 生成时间：${_fmt(now)}');
     buffer.writeln('- 版本：${AppConfig.appVersion}');
-    buffer.writeln('- 系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
+    buffer.writeln(
+      '- 系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    );
     buffer.writeln('- Dart：${Platform.version}');
     buffer.writeln('- CPU 核心：${Platform.numberOfProcessors}');
     buffer.writeln('- 进程内存：${_mb(ProcessInfo.currentRss)}');
@@ -329,9 +331,7 @@ class DiagnosticsService {
 
     // 2. 日志：近 3 天、单文件最多 5MB，外加上次会话尾巴
     final logDir = LogService.instance.logDirectory;
-    final logFiles = logDir == null
-        ? const <File>[]
-        : await _logFiles(logDir);
+    final logFiles = logDir == null ? const <File>[] : await _logFiles(logDir);
     var added = 0;
     for (final file in logFiles) {
       if (added >= _maxLogFiles) break;
@@ -346,7 +346,9 @@ class DiagnosticsService {
     final tailFile = _tailFile(root);
     if (await tailFile.exists()) {
       final bytes = await tailFile.readAsBytes();
-      archive.addFile(ArchiveFile('logs/previous-session-tail.log', bytes.length, bytes));
+      archive.addFile(
+        ArchiveFile('logs/previous-session-tail.log', bytes.length, bytes),
+      );
     }
 
     // 3. Windows 事件日志里的本进程崩溃/挂起
@@ -368,7 +370,10 @@ class DiagnosticsService {
             },
           )
           .toList();
-      await addText('state/sources.json', const JsonEncoder.withIndent('  ').convert(state));
+      await addText(
+        'state/sources.json',
+        const JsonEncoder.withIndent('  ').convert(state),
+      );
     } catch (_) {}
 
     if (includePrefs) {
@@ -378,9 +383,9 @@ class DiagnosticsService {
     final exits = await readAbnormalExits();
     await addText(
       'state/abnormal-exits.json',
-      const JsonEncoder.withIndent('  ').convert(
-        exits.map((e) => e.toJson()).toList(),
-      ),
+      const JsonEncoder.withIndent(
+        '  ',
+      ).convert(exits.map((e) => e.toJson()).toList()),
     );
 
     // 5. 清单 + sha256（用 jsonEncode 生成，系统串里的引号不会把 JSON 打坏）
@@ -495,15 +500,16 @@ foreach ($item in $items) {
 }
 ''';
     try {
-      final result = await Process.run('powershell', <String>[
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        script,
-      ], stdoutEncoding: utf8, stderrEncoding: utf8);
+      final result = await Process.run(
+        'powershell',
+        <String>['-NoProfile', '-NonInteractive', '-Command', script],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
       final text = '${result.stdout}'.trim();
       if (text.isEmpty) return '事件日志里没有崩溃/挂起记录。';
-      final relevant = text.contains(exe) || text.toLowerCase().contains('cielora')
+      final relevant =
+          text.contains(exe) || text.toLowerCase().contains('cielora')
           ? text
           : '（最近 20 条崩溃/挂起事件里没有出现 $exe）\n\n$text';
       return '进程：$exe\n\n$relevant';

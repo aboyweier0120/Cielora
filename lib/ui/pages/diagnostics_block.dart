@@ -112,7 +112,8 @@ class _DiagnosticsBlockState extends State<DiagnosticsBlock> {
           children: <Widget>[
             SettingsTile(
               icon: Icons.memory_rounded,
-              title: '${AppConfig.appName} ${AppConfig.appVersion}'
+              title:
+                  '${AppConfig.appName} ${AppConfig.appVersion}'
                   '（构建 ${AppConfig.appVersionCode}）',
               subtitle: kIsWeb
                   ? 'Web 预览版'
@@ -253,7 +254,10 @@ class _DiagnosticsBlockState extends State<DiagnosticsBlock> {
               children: <Widget>[
                 Text(
                   '${_fmt(exit.startedAt)} 启动 · 运行 ${_runtimeOf(exit.ran)}',
-                  style: TextStyle(fontSize: 12.5, color: colorScheme.onSurface),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colorScheme.onSurface,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(

@@ -33,28 +33,6 @@ class AppearanceSettingsPage extends StatelessWidget {
     return '标准';
   }
 
-  Future<void> _selectCarModeScale(BuildContext context) async {
-    final labels = <double, String>{
-      0.85: '0.85x（紧凑 / 较低 DPI）',
-      1.0: '1.0x（标准）',
-      1.15: '1.15x（适度放大 / 默认推荐）',
-      1.3: '1.3x（大号 / 宽屏）',
-      1.5: '1.5x（特大 / 远视距）',
-    };
-    final selected = await showChoiceDialog<double>(
-      context: context,
-      title: '车机界面缩放',
-      options: [
-        for (final scale in ThemeController.carModeScaleOptions)
-          ChoiceOption(value: scale, label: labels[scale] ?? '${scale}x'),
-      ],
-      current: theme.carModeScale,
-    );
-    if (selected != null) {
-      await theme.setCarModeScale(selected);
-    }
-  }
-
   Future<void> _selectFontScale(BuildContext context) async {
     final selected = await showChoiceDialog<double>(
       context: context,
@@ -176,22 +154,6 @@ class AppearanceSettingsPage extends StatelessWidget {
                   },
                 ),
                 const SettingsDivider(),
-              ],
-              SettingsSwitchTile(
-                icon: Icons.directions_car_rounded,
-                title: '车机模式',
-                subtitle: '横屏时使用左侧播放面板布局并放大文字',
-                value: theme.carModeEnabled,
-                onChanged: (value) => theme.setCarModeEnabled(value),
-              ),
-              if (theme.carModeEnabled) ...[
-                const SettingsDivider(),
-                SettingsTile(
-                  icon: Icons.aspect_ratio_rounded,
-                  title: '车机界面缩放',
-                  subtitle: '${theme.carModeScale}x',
-                  onTap: () => _selectCarModeScale(context),
-                ),
               ],
             ],
           ),

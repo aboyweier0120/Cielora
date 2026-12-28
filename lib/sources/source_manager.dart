@@ -656,8 +656,12 @@ class SourceManager {
     }
 
     // 两条路都自己吞异常（异常已经记进 failures），这里只等「谁先成」。
-    unawaited(primary.then<void>((_) {}, onError: (Object _) {}).whenComplete(done));
-    unawaited(hedge.then<void>((_) {}, onError: (Object _) {}).whenComplete(done));
+    unawaited(
+      primary.then<void>((_) {}, onError: (Object _) {}).whenComplete(done),
+    );
+    unawaited(
+      hedge.then<void>((_) {}, onError: (Object _) {}).whenComplete(done),
+    );
 
     ResolvedHit? hit;
     try {

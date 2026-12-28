@@ -28,6 +28,8 @@ class ShellTopBar extends StatefulWidget {
     required this.onExitSearch,
     required this.onToggleBrightness,
     required this.onOpenSettings,
+    this.innerTitle,
+    this.onBackFromInner,
   });
 
   final TextEditingController searchController;
@@ -41,6 +43,12 @@ class ShellTopBar extends StatefulWidget {
   final VoidCallback onExitSearch;
   final VoidCallback onToggleBrightness;
   final VoidCallback onOpenSettings;
+
+  /// 内容区里是否压着二级页：非空时左侧问候行换成「← 标题」。
+  final String? innerTitle;
+
+  /// 点「← 标题」回到上一页（内容区内层路由栈）。
+  final VoidCallback? onBackFromInner;
 
   @override
   State<ShellTopBar> createState() => _ShellTopBarState();
@@ -175,8 +183,7 @@ class _ShellTopBarState extends State<ShellTopBar> {
                     compact:
                         contentWidth < LayoutSkeleton.greetingCompactBreakpoint,
                   ),
-                ),
-                // -------------------------------------------------- 功能区
+                ), // -------------------------------------------------- 功能区
                 _searchField(context, searchWidth),
                 const SizedBox(width: LayoutSkeleton.spaceXs),
                 _TopIconButton(
@@ -204,7 +211,12 @@ class _ShellTopBarState extends State<ShellTopBar> {
 
   /// 问候块兼作窗口拖动区：文本这块没有别的交互，按住能拖、双击能最大化。
   /// 徽标紧跟在文本后面（不是被推到最右），两者一起靠左。
+  ///
+  /// 内容区压着二级页时整块换成「← 标题」：标题同样能拖窗口、双击最大化，
+  /// 左侧箭头是唯一的返回入口（docs §2.3 方案 A）。
   Widget _greetingBlock(BuildContext context, {required bool compact}) {
+    final title = widget.innerTitle;
+    if (title != null) return _innerTitleBlock(context, title);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Row(
@@ -237,6 +249,42 @@ class _ShellTopBarState extends State<ShellTopBar> {
         ),
         // 徽标比问候行小一档，状态只用圆点表达；紧随问候行，不顶到最右。
         const SourceStatusChip(compact: true, showCount: false),
+        const Spacer(),
+      ],
+    );
+  }
+
+  /// 二级页标题块：「← 标题」。占的宽度和问候行一致，右侧功能区不跳位。
+  Widget _innerTitleBlock(BuildContext context, String title) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        _InnerBackButton(tooltip: '返回（Esc）', onTap: widget.onBackFromInner),
+        Flexible(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) => WindowBridge.startDrag(),
+            onDoubleTap: () => WindowBridge.toggleMaximize(),
+            child: Padding(
+              padding: const EdgeInsets.only(
+                left: LayoutSkeleton.spaceXs,
+                right: LayoutSkeleton.spaceXs,
+              ),
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodyMedium?.copyWith(
+                  fontSize: LayoutSkeleton.greetingFontSize,
+                  letterSpacing: LayoutSkeleton.greetingLetterSpacing,
+                  fontWeight: FontWeight.w800,
+                  color: scheme.onSurface.withValues(alpha: .9),
+                ),
+              ),
+            ),
+          ),
+        ),
         const Spacer(),
       ],
     );
@@ -453,6 +501,57 @@ class _TopIconButtonState extends State<_TopIconButton> {
               shape: BoxShape.circle,
             ),
             child: Icon(widget.icon, size: 18, color: scheme.onSurfaceVariant),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶栏左侧的「←」：只有内容区压着二级页时才出现，点它回上一层。
+class _InnerBackButton extends StatefulWidget {
+  const _InnerBackButton({required this.tooltip, required this.onTap});
+
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  State<_InnerBackButton> createState() => _InnerBackButtonState();
+}
+
+class _InnerBackButtonState extends State<_InnerBackButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: widget.tooltip,
+      waitDuration: const Duration(milliseconds: 500),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            width: 28,
+            height: 28,
+            margin: const EdgeInsets.only(
+              left: LayoutSkeleton.topBarPaddingLeft,
+            ),
+            decoration: BoxDecoration(
+              color: _hover
+                  ? scheme.onSurface.withValues(alpha: .07)
+                  : Colors.transparent,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.arrow_back_rounded,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),

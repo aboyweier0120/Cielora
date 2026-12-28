@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../controllers/player_controller.dart';
-import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../design_tokens.dart';
@@ -180,11 +179,6 @@ class _RadioSectionState extends State<_RadioSection> {
 
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.sizeOf(context);
-    final isLandscape = screenSize.width > screenSize.height;
-    // 电台双卡+网格布局是车机专属，普通横屏用原布局。
-    final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
-
     return FutureBuilder<_RadioData>(
       future: _future,
       builder: (context, snapshot) {
@@ -202,96 +196,6 @@ class _RadioSectionState extends State<_RadioSection> {
           );
         }
         final radio = data ?? _RadioData.empty;
-
-        if (isCarMode) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: AppSectionHeader(
-                    title: '推荐电台',
-                    action: IconButton.filledTonal(
-                      tooltip: '刷新',
-                      onPressed: _refresh,
-                      icon: const Icon(Icons.refresh_rounded),
-                      style: IconButton.styleFrom(
-                        fixedSize: const Size.square(42),
-                        shape: const CircleBorder(),
-                      ),
-                    ),
-                  ),
-                ),
-                if (radio.recommended.isNotEmpty)
-                  SizedBox(
-                    height: 190,
-                    child: radio.recommended.length >= 2
-                        ? Row(
-                            children: [
-                              Expanded(
-                                child: _RadioHeroCard(
-                                  station: radio.recommended[0],
-                                  loading:
-                                      _loadingStationId ==
-                                      radio.recommended[0].id,
-                                  onTap: () =>
-                                      _playStation(radio.recommended[0]),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.lg),
-                              Expanded(
-                                child: _RadioHeroCard(
-                                  station: radio.recommended[1],
-                                  loading:
-                                      _loadingStationId ==
-                                      radio.recommended[1].id,
-                                  onTap: () =>
-                                      _playStation(radio.recommended[1]),
-                                ),
-                              ),
-                            ],
-                          )
-                        : _RadioHeroCard(
-                            station: radio.recommended.first,
-                            loading:
-                                _loadingStationId == radio.recommended.first.id,
-                            onTap: () => _playStation(radio.recommended.first),
-                          ),
-                  ),
-                if (radio.recommended.length > 2) ...[
-                  const SizedBox(height: 14),
-                  _RadioStationGrid(
-                    stations: radio.recommended.skip(2).toList(),
-                    loadingStationId: _loadingStationId,
-                    onTap: _playStation,
-                  ),
-                ],
-                for (final group in radio.groups) ...[
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    child: AppSectionHeader(
-                      title: group.name,
-                      action: Icon(
-                        Icons.radio_rounded,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  _RadioStationGrid(
-                    stations: group.stations,
-                    loadingStationId: _loadingStationId,
-                    onTap: _playStation,
-                  ),
-                ],
-                if (radio.recommended.isEmpty && radio.groups.isEmpty)
-                  const _RadioEmpty(),
-              ],
-            ),
-          );
-        }
 
         return Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.xl),
@@ -467,45 +371,6 @@ class _RadioStationRail extends StatelessWidget {
           );
         },
       ),
-    );
-  }
-}
-
-class _RadioStationGrid extends StatelessWidget {
-  const _RadioStationGrid({
-    required this.stations,
-    required this.loadingStationId,
-    required this.onTap,
-  });
-
-  final List<FmStation> stations;
-  final String? loadingStationId;
-  final ValueChanged<FmStation> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    if (stations.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      itemCount: stations.length,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 160,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 14,
-        childAspectRatio: 0.72,
-      ),
-      itemBuilder: (context, index) {
-        final station = stations[index];
-        return _RadioStationCard(
-          station: station,
-          loading: loadingStationId == station.id,
-          onTap: () => onTap(station),
-        );
-      },
     );
   }
 }

@@ -22,7 +22,6 @@ import 'services/cache_service.dart';
 import 'services/app_events.dart';
 import 'services/close_behavior.dart';
 import 'services/deep_link_service.dart';
-import 'services/device_info_service.dart';
 import 'services/diagnostics_service.dart';
 import 'services/log_service.dart';
 import 'services/window_bridge.dart';
@@ -63,7 +62,8 @@ void _installMainThreadWatchdog() {
   });
 }
 
-Future<void> main() async {  WidgetsFlutterBinding.ensureInitialized();
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   // 只在 Linux 注册 libmpv，Windows 沿用 just_audio_windows。
   if (!kIsWeb && Platform.isLinux) {
     JustAudioMediaKit.ensureInitialized(windows: false);
@@ -85,9 +85,7 @@ Future<void> main() async {  WidgetsFlutterBinding.ensureInitialized();
       androidStopForegroundOnPause: false,
     ),
   );
-  final themeInit = themeController
-      .detectAutomotive(const DeviceInfoService())
-      .then((_) => themeController.load());
+  final themeInit = themeController.load();
   final searchUiInit = SearchUiSettings.instance.init();
   // 音源插件在后台加载：不阻塞首帧，但首页搜索前通常已就绪。
   unawaited(
@@ -227,9 +225,9 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
           unawaited(WindowBridge.showWindow());
         case 'quit':
           unawaited(
-            DiagnosticsService.instance
-                .endSession()
-                .then((_) => WindowBridge.quitApp()),
+            DiagnosticsService.instance.endSession().then(
+              (_) => WindowBridge.quitApp(),
+            ),
           );
       }
     };

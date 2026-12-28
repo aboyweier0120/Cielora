@@ -98,11 +98,13 @@ class _HomePageV2State extends State<HomePageV2> {
   void _openDaily() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '每日推荐'),
         builder: (_) => SourceCatalogPage(
           player: widget.player,
           auth: widget.auth,
           title: '每日推荐',
           initialTab: 1,
+          embedded: true,
         ),
       ),
     );
@@ -111,11 +113,13 @@ class _HomePageV2State extends State<HomePageV2> {
   void _openCatalog({required int tab, required String title}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: RouteSettings(name: title),
         builder: (_) => SourceCatalogPage(
           player: widget.player,
           auth: widget.auth,
           title: title,
           initialTab: tab,
+          embedded: true,
         ),
       ),
     );
@@ -161,7 +165,11 @@ class _HomePageV2State extends State<HomePageV2> {
                 label: '每日',
                 title: '每日推荐',
                 caption: '每天 6:00 换一批 · 30 首',
-                colors: const [Color(0xFF2B3A55), Color(0xFF5B6F8C), Color(0xFF8B9DB5)],
+                colors: const [
+                  Color(0xFF2B3A55),
+                  Color(0xFF5B6F8C),
+                  Color(0xFF8B9DB5),
+                ],
                 onTap: _openDaily,
               ),
               _PlayCardData(
@@ -169,7 +177,11 @@ class _HomePageV2State extends State<HomePageV2> {
                 label: '漫游',
                 title: '私人漫游',
                 caption: '从你没听过的歌开始',
-                colors: const [Color(0xFF3A2B46), Color(0xFF6B4A63), Color(0xFF9A7288)],
+                colors: const [
+                  Color(0xFF3A2B46),
+                  Color(0xFF6B4A63),
+                  Color(0xFF9A7288),
+                ],
                 onTap: _startRoam,
               ),
               _PlayCardData(
@@ -177,7 +189,11 @@ class _HomePageV2State extends State<HomePageV2> {
                 label: '熟歌',
                 title: '熟歌模式',
                 caption: _history.isEmpty ? '先听几首歌再来' : '只放你听过的和收藏的',
-                colors: const [Color(0xFF2D3B33), Color(0xFF4F6555), Color(0xFF7F9179)],
+                colors: const [
+                  Color(0xFF2D3B33),
+                  Color(0xFF4F6555),
+                  Color(0xFF7F9179),
+                ],
                 onTap: _startFamiliar,
               ),
             ],
@@ -273,10 +289,8 @@ class _PlayCardRow extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           itemCount: cards.length,
           separatorBuilder: (_, _) => const SizedBox(width: _gap),
-          itemBuilder: (_, i) => SizedBox(
-            width: 264,
-            child: _PlayCard(data: cards[i]),
-          ),
+          itemBuilder: (_, i) =>
+              SizedBox(width: 264, child: _PlayCard(data: cards[i])),
         ),
       );
     }
@@ -458,8 +472,10 @@ class _ModuleRowState extends State<_ModuleRow> {
     if (position.maxScrollExtent <= 0) return;
     // 步长取整张卡（含间距），翻页后卡片始终对齐，不会停在半张上。
     final step = (widget.cardSize + _cardGap) * 2;
-    final target = (_controller.offset + direction * step)
-        .clamp(0.0, position.maxScrollExtent);
+    final target = (_controller.offset + direction * step).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
     _controller.animateTo(
       target,
       duration: const Duration(milliseconds: 240),
@@ -497,7 +513,10 @@ class _ModuleRowState extends State<_ModuleRow> {
                   widget.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               ListenableBuilder(
@@ -521,7 +540,9 @@ class _ModuleRowState extends State<_ModuleRow> {
                       TextButton(
                         onPressed: widget.onMore,
                         style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                          ),
                           minimumSize: const Size(0, 24),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           foregroundColor: scheme.onSurfaceVariant,
@@ -643,7 +664,11 @@ class _ModuleCard extends StatelessWidget {
               '待接入',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, height: 1.3, color: Color(0xFF9AA0AC)),
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.3,
+                color: Color(0xFF9AA0AC),
+              ),
             ),
           ),
         ),

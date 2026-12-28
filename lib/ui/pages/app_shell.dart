@@ -27,7 +27,6 @@ import '../widgets/liquid_glass_ui.dart';
 import '../widgets/badge_aware_progress_ring.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/artwork.dart';
-import '../widgets/car_left_player_panel.dart';
 import '../widgets/player_queue_view.dart';
 import '../widgets/shell_top_bar.dart';
 import '../widgets/state_selector.dart';
@@ -36,7 +35,6 @@ import '../adaptive_layout.dart';
 import 'downloaded_songs_page.dart';
 import 'discover_page_v2.dart';
 import 'home_page_v2.dart';
-import 'library_page.dart';
 import 'local_songs_page.dart';
 import 'playback_history_page.dart';
 import 'playlists_hub_page.dart';
@@ -76,6 +74,15 @@ class _AppShellState extends State<AppShell>
   var _index = 0;
   final _navigatorKey = GlobalKey<NavigatorState>();
 
+  /// 内容区内的路由栈：导航栏（首页/发现/我的）只是这个栈的第 0 层，
+  /// 二级页 push 进来只占展示区，导航栏、顶栏、播放条都留在外面。
+  /// 顶栏左侧问候行据此换成「← 当前二级页标题」（docs §2.3，方案 A）。
+  final ValueNotifier<String?> _innerRouteTitle = ValueNotifier<String?>(null);
+  late final _innerTitleObserver = _InnerRouteTitleObserver(_innerRouteTitle);
+
+  /// 内层栈根页当前选中的导航项：切换导航栏时改它，根页跟着换。
+  final ValueNotifier<int> _navIndexNotifier = ValueNotifier<int>(0);
+
   // 播放页覆盖层与桌面右侧队列抽屉
   final ValueNotifier<({bool visible, bool occluded})> _playerOverlayState =
       ValueNotifier((visible: false, occluded: false));
@@ -112,26 +119,6 @@ class _AppShellState extends State<AppShell>
   double _playerDragDistance = 0; // 跟随手指的累计拖动距离
   double _playerScreenWidth = 1;
   late List<Widget> _portraitPages;
-  late List<Widget> _carPages;
-
-  void _switchToMyTab() {
-    // 「我的」（资料库）不再占左栏位置：最近播放/已下载/本地音乐都进了播放列表，
-    // 资料库改由首页的资料库卡片直接打开。
-    final navigator = _navigatorKey.currentState;
-    if (navigator == null) return;
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => LibraryPage(
-          api: widget.api,
-          auth: widget.auth,
-          player: widget.player,
-          downloads: widget.downloads,
-          theme: widget.theme,
-          localMusic: widget.localMusic,
-        ),
-      ),
-    );
-  }
 
   void _rebuildCachedPages() {
     final homePage = HomePageV2(
@@ -168,15 +155,7 @@ class _AppShellState extends State<AppShell>
       auth: widget.auth,
       embedded: true,
     );
-    final libraryPage = LibraryPage(
-      api: widget.api,
-      auth: widget.auth,
-      player: widget.player,
-      downloads: widget.downloads,
-      theme: widget.theme,
-      localMusic: widget.localMusic,
-    );
-    // 顺序必须与左栏 tabs 完全一致：0 首页 / 1 发现（每日推荐+排行榜）/ 2 我的（播放列表）
+    // 顺序必须与左栏 tabs 完全一致：0 首页 / 1 发现 / 2 我的（播放列表）
     final pages = <Widget>[
       homePage,
       discoverPage,
@@ -187,8 +166,6 @@ class _AppShellState extends State<AppShell>
       ),
     ];
     _portraitPages = pages;
-    // 车机同样三项：首页 / 发现 / 资料库
-    _carPages = [homePage, discoverPage, libraryPage];
   }
 
   void _setOverlayState({bool? visible, bool? occluded}) {
@@ -220,10 +197,10 @@ class _AppShellState extends State<AppShell>
     WidgetsBinding.instance.addPostFrameCallback((_) => _onOpenPlayerRequest());
   }
 
-  NavigatorState _activeNavigator(BuildContext context) {
-    return _navigatorKey.currentState ??
-        Toast.navigatorKey.currentState ??
-        Navigator.of(context);
+  /// 返回上一条内层路由（顶栏「← 标题」的点击行为）。
+  void _popInnerRoute() {
+    final nav = _navigatorKey.currentState;
+    if (nav != null && nav.canPop()) unawaited(nav.maybePop());
   }
 
   /// 进入搜索态：不 push 路由，只把内容区换成搜索结果。
@@ -603,6 +580,12 @@ class _AppShellState extends State<AppShell>
     // 左栏顺序与 _portraitPages 一一对应（首页/发现/我的），
     // 直接按索引取页，不再做下标重映射。
     setState(() => _index = index.clamp(0, _portraitPages.length - 1));
+    // 在内层栈的二级页上点导航栏 = 回到底层并换页，不留旧二级页。
+    final nav = _navigatorKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.popUntil((route) => route.isFirst);
+    }
+    _navIndexNotifier.value = _getPortraitIndex();
   }
 
   void _handleEscape() {
@@ -655,97 +638,6 @@ class _AppShellState extends State<AppShell>
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final colorScheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height;
-
-    // 车机布局：仅在横屏且开启车机模式时启用（左侧播放面板 + 顶栏）。
-    // 关闭时回到普通布局（宽屏用 NavigationRail），与原项目行为一致；
-    // 平板横屏适配留给上游后续开发。
-    if (isLandscape && widget.theme.carModeEnabled) {
-      // 车机模式下文字相对放大（保留系统无障碍设置）。
-      final baseTextScaler = MediaQuery.textScalerOf(context);
-      final scaledTextScaler = _RelativeTextScaler(
-        base: baseTextScaler,
-        multiplier: widget.theme.carModeScale,
-      );
-      return _wrapPlayerOverlay(
-        MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: scaledTextScaler),
-          child: PopScope(
-            // 拦截 Android 返回键：先尝试 pop 内层 Navigator（搜索/设置/歌单等
-            // push 到内层 Navigator 的页面），内层无法 pop 时才退出应用。
-            // 不加 PopScope 会导致返回键只 pop root Navigator（只有一个 AppShell
-            // route），从歌单页面返回直接退出应用。
-            canPop: false,
-            onPopInvokedWithResult: (didPop, _) {
-              if (didPop) return;
-              if (_playerVisible) {
-                _closePlayer();
-                return;
-              }
-              final nav = _navigatorKey.currentState;
-              if (nav != null && nav.canPop()) {
-                nav.pop();
-              } else {
-                SystemNavigator.pop();
-              }
-            },
-            child: Scaffold(
-              body: Row(
-                children: [
-                  // ExcludeSemantics 规避 CarLeftPlayerPanel 频繁响应 player 更新
-                  // 导致的 Windows AXTree 竞态崩溃（Flutter Windows 引擎 bug）
-                  ExcludeSemantics(
-                    excluding:
-                        !kIsWeb &&
-                        defaultTargetPlatform == TargetPlatform.windows,
-                    child: CarLeftPlayerPanel(
-                      player: widget.player,
-                      auth: widget.auth,
-                      onOpenPlayer: _openPlayer,
-                    ),
-                  ),
-                  const VerticalDivider(width: 1, thickness: 1),
-                  Expanded(
-                    child: Navigator(
-                      key: _navigatorKey,
-                      onGenerateRoute: (settings) {
-                        return MaterialPageRoute(
-                          builder: (navContext) {
-                            // 车机只有「我的 / 推荐 / 排行榜」三页，播放列表落到「我的」
-                            final activePageIndex = switch (_index) {
-                              0 => 1,
-                              2 => 2,
-                              3 => 1,
-                              _ => 0,
-                            };
-
-                            return Scaffold(
-                              body: Column(
-                                children: [
-                                  _buildCarTopNavBar(navContext, colorScheme),
-                                  const Divider(height: 1),
-                                  Expanded(
-                                    child: _LazyIndexedStack(
-                                      index: activePageIndex,
-                                      children: _carPages,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     // Original Portrait / Desktop Layout
     final useNavRail = size.width >= LayoutSkeleton.navRailBreakpoint;
     final useDesktopBar = useNavRail && AdaptiveLayout.isDesktop;
@@ -765,9 +657,22 @@ class _AppShellState extends State<AppShell>
     Widget pageArea = Stack(
       children: [
         Positioned.fill(
-          child: _LazyIndexedStack(
-            index: portraitIndex,
-            children: _portraitPages,
+          // 内层 Navigator：内容区自己一个路由栈。
+          // 任何页面的 Navigator.of(context).push 都落在这里 → 二级页只占
+          // 展示区，导航栏/顶栏/播放条常驻（docs §2.3 方案 A）。
+          // 设置页、播放页这类「独立框架」显式走 rootNavigator。
+          child: Navigator(
+            key: _navigatorKey,
+            observers: [_innerTitleObserver],
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => ValueListenableBuilder<int>(
+                valueListenable: _navIndexNotifier,
+                builder: (context, index, _) => _LazyIndexedStack(
+                  index: index.clamp(0, _portraitPages.length - 1),
+                  children: _portraitPages,
+                ),
+              ),
+            ),
           ),
         ),
         if (useNavRail && !useDesktopBar)
@@ -865,17 +770,24 @@ class _AppShellState extends State<AppShell>
       // 顶栏只覆盖内容区宽度，三窗口按钮正好贴窗口右上角（docs §2）。
       final contentColumn = Column(
         children: [
-          ShellTopBar(
-            searchController: _searchController,
-            searchFocusNode: _searchFocusNode,
-            searchMode: _searchMode,
-            onSearchSubmitted: _submitSearch,
-            onExitSearch: _exitSearch,
-            onToggleBrightness: _toggleBrightness,
-            onOpenSettings: () {
-              _closePlayer();
-              _openSettings(context);
-            },
+          // 有二级页在内层栈上时，顶栏左侧从问候行切成「← 标题」，
+          // 右侧搜索/日夜/设置/窗口三按钮原地不动（docs §2.3 方案 A）。
+          ValueListenableBuilder<String?>(
+            valueListenable: _innerRouteTitle,
+            builder: (context, innerTitle, _) => ShellTopBar(
+              searchController: _searchController,
+              searchFocusNode: _searchFocusNode,
+              searchMode: _searchMode,
+              onSearchSubmitted: _submitSearch,
+              onExitSearch: _exitSearch,
+              onToggleBrightness: _toggleBrightness,
+              onOpenSettings: () {
+                _closePlayer();
+                _openSettings(context);
+              },
+              innerTitle: innerTitle,
+              onBackFromInner: _popInnerRoute,
+            ),
           ),
           Expanded(child: pageArea),
         ],
@@ -974,138 +886,56 @@ class _AppShellState extends State<AppShell>
       ),
     );
     _settingsRoute = route;
-    _activeNavigator(context).push(route).whenComplete(() {
+    // 设置页走**根** Navigator：内容区已经有自己的内层栈，
+    // 若跟着内层走，设置会被塞进展示区里，导航栏和顶栏还在。
+    Navigator.of(context, rootNavigator: true).push(route).whenComplete(() {
       if (identical(_settingsRoute, route)) _settingsRoute = null;
       // 设置里可能增删/启停了音源，回来让顶栏徽标重读一次。
       AppEvents.notifySourceStatusChanged();
     });
   }
+}
 
-  Widget _buildCarTopNavBar(BuildContext context, ColorScheme colorScheme) {
-    final tabs = ['首页', '发现', '我的'];
-    final topInset = MediaQuery.paddingOf(context).top;
-    return Container(
-      // 顶部加上状态栏高度，避免导航栏内容被状态栏遮挡
-      padding: EdgeInsets.fromLTRB(16, topInset, 16, 0),
-      height: 72 + topInset, // Increased from 64
-      child: Row(
-        children: [
-          // Search Pill Button
-          GestureDetector(
-            onTap: () => _openSearch(context),
-            child: Container(
-              height: 46, // Increased from 38
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-              ), // Increased from 16
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(
-                  alpha: .54,
-                ),
-                borderRadius: BorderRadius.circular(
-                  AppRadius.xxl,
-                ), // Increased from 19 (height/2)
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.search_rounded,
-                    color: colorScheme.onSurfaceVariant,
-                    size: 22, // Increased from 20
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '搜索',
-                    style: TextStyle(
-                      color: colorScheme.onSurfaceVariant,
-                      fontSize: 16, // Increased from default
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 32), // Increased from 24
-          // Choice Chip Tabs
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final entry in tabs.indexed)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                      ), // Increased from 6
-                      child: ChoiceChip(
-                        showCheckmark: false,
-                        label: Text(
-                          entry.$2,
-                          style: TextStyle(
-                            fontSize: 17, // Increased from default
-                            fontWeight: _index == entry.$1
-                                ? FontWeight.w900
-                                : FontWeight.w600,
-                          ),
-                        ),
-                        selected: _index == entry.$1,
-                        onSelected: (selected) {
-                          if (selected) {
-                            setState(() {
-                              _index = entry.$1;
-                            });
-                          }
-                        },
-                        selectedColor: colorScheme.primary.withValues(
-                          alpha: 0.18,
-                        ),
-                        labelStyle: TextStyle(
-                          color: _index == entry.$1
-                              ? colorScheme.primary
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                        backgroundColor: Colors.transparent,
-                        side: BorderSide.none,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ), // Added explicit padding
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppRadius.md,
-                          ), // Added explicit shape for larger tap area
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          // Settings Icon
-          IconButton(
-            tooltip: '设置',
-            iconSize: 28, // Increased iconSize from default (24)
-            icon: const Icon(Icons.settings_rounded),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SettingsPage(
-                    api: widget.api,
-                    auth: widget.auth,
-                    player: widget.player,
-                    theme: widget.theme,
-                    downloads: widget.downloads,
-                    cache: widget.cache,
-                    localMusic: widget.localMusic,
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
+/// 跟踪内容区内层路由栈，把「当前二级页标题」写给顶栏。
+///
+/// 栈深 1 = 还在导航栏那一页（首页/发现/我的），告诉顶栏恢复问候行；
+/// 栈深 ≥2 = 进了二级页，取第 2 层的 [RouteSettings.name] 当标题。
+/// 二级页 push 时用 `RouteSettings(name: '最近热歌')` 就能让顶栏显示「← 最近热歌」。
+class _InnerRouteTitleObserver extends NavigatorObserver {
+  _InnerRouteTitleObserver(this._title);
+
+  final ValueNotifier<String?> _title;
+  final List<Route<dynamic>> _stack = <Route<dynamic>>[];
+
+  void _sync() {
+    // 没起名字的二级页也必须有返回入口，标题兜底成「返回」。
+    final next = _stack.length > 1 ? (_stack[1].settings.name ?? '返回') : null;
+    if (_title.value != next) _title.value = next;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.add(route);
+    _sync();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    _sync();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    _sync();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (at >= 0 && newRoute != null) _stack[at] = newRoute;
+    _sync();
   }
 }
 
@@ -1186,37 +1016,6 @@ class _LazyIndexedStackState extends State<_LazyIndexedStack>
       ),
     );
   }
-}
-
-/// 在已有 [TextScaler] 基础上再乘固定倍数（Flutter 内置 TextScaler 无 `*` 运算符）。
-class _RelativeTextScaler extends TextScaler {
-  const _RelativeTextScaler({required this.base, required this.multiplier});
-
-  final TextScaler base;
-  final double multiplier;
-
-  @override
-  double scale(double fontSize) => base.scale(fontSize) * multiplier;
-
-  @override
-  double get textScaleFactor {
-    // ignore: deprecated_member_use
-    final baseFactor = base.textScaleFactor;
-    return baseFactor * multiplier;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is _RelativeTextScaler &&
-          base == other.base &&
-          multiplier == other.multiplier;
-
-  @override
-  int get hashCode => Object.hash(base, multiplier);
-
-  @override
-  String toString() => '$base × $multiplier';
 }
 
 /// 全局快捷键作用域（桌面端）：

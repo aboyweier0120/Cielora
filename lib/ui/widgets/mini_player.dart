@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
-import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/cover_service.dart';
 import '../design_tokens.dart';
@@ -32,16 +31,13 @@ class MiniPlayer extends StatelessWidget {
   final VoidCallback? onOpenPlayer;
 
   void _openPlayerByRoute(BuildContext context) {
-    Navigator.of(context).push(PlayerRoute(player, auth));
+    // 播放页是整窗的，必须走根 Navigator：内容区有内层栈，
+    // 跟着内层走会被塞进展示区里、底部导航条压在上面。
+    Navigator.of(context, rootNavigator: true).push(PlayerRoute(player, auth));
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    if (size.width > size.height && ThemeController.instance.carModeEnabled) {
-      return const SizedBox.shrink();
-    }
-
     return ListenableSelector<
       ({
         String songKey,

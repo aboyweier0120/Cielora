@@ -508,9 +508,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _aboutSectionChildren(BuildContext context) {
     // 顶部那张「关于 Cielora / 开源许可」双行卡与下面的品牌卡内容重复，删掉。
-    return [
-      SizedBox(height: 660, child: AboutPage(api: api, embedded: true)),
-    ];
+    return [SizedBox(height: 660, child: AboutPage(api: api, embedded: true))];
   }
 
   String _startupBehaviorLabel(PlayerController player) {
@@ -530,16 +528,8 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       title: '启动时',
       options: const [
-        ChoiceOption(
-          value: 0,
-          label: '不自动播放',
-          subtitle: '打开应用后停留在首页，由你手动选择播放',
-        ),
-        ChoiceOption(
-          value: 1,
-          label: '恢复上次播放列表',
-          subtitle: '自动加载并播放上一次播放的列表',
-        ),
+        ChoiceOption(value: 0, label: '不自动播放', subtitle: '打开应用后停留在首页，由你手动选择播放'),
+        ChoiceOption(value: 1, label: '恢复上次播放列表', subtitle: '自动加载并播放上一次播放的列表'),
         ChoiceOption(value: 2, label: '播放推荐歌单', subtitle: '自动加载并播放推荐歌单'),
       ],
       current: current,

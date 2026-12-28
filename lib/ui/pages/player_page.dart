@@ -3911,34 +3911,18 @@ class _ControlsState extends State<_Controls> {
     final color = widget.bright
         ? Colors.white
         : Theme.of(context).colorScheme.onSurface;
-    final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = widget.compactOverride || constraints.maxWidth < 360;
         final dense = widget.denseOverride;
-        // 超大按钮仅在车机模式开启时使用，普通横屏用标准尺寸。
-        final isCar = isLandscape && ThemeController.instance.carModeEnabled;
-        final edgeButtonSize = dense
-            ? 34.0
-            : (isCar ? 52.0 : (compact ? 38.0 : 42.0));
-        final edgeIconSize = dense
-            ? 20.0
-            : (isCar ? 30.0 : (compact ? 22.0 : 24.0));
-        final skipButtonSize = dense
-            ? 42.0
-            : (isCar ? 64.0 : (compact ? 46.0 : 50.0));
-        final skipIconSize = dense
-            ? 31.0
-            : (isCar ? 44.0 : (compact ? 35.0 : 39.0));
-        final playButtonSize = dense
-            ? 56.0
-            : (isCar ? 86.0 : (compact ? 64.0 : 72.0));
-        final playIconSize = dense
-            ? 42.0
-            : (isCar ? 58.0 : (compact ? 46.0 : 52.0));
-        final gap = dense ? 3.0 : (isCar ? 18.0 : (compact ? 6.0 : 10.0));
+        final edgeButtonSize = dense ? 34.0 : (compact ? 38.0 : 42.0);
+        final edgeIconSize = dense ? 20.0 : (compact ? 22.0 : 24.0);
+        final skipButtonSize = dense ? 42.0 : (compact ? 46.0 : 50.0);
+        final skipIconSize = dense ? 31.0 : (compact ? 35.0 : 39.0);
+        final playButtonSize = dense ? 56.0 : (compact ? 64.0 : 72.0);
+        final playIconSize = dense ? 42.0 : (compact ? 46.0 : 52.0);
+        final gap = dense ? 3.0 : (compact ? 6.0 : 10.0);
         final playFill = widget.bright
             ? Colors.white
             : Theme.of(context).colorScheme.onSurface;

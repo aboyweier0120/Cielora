@@ -148,11 +148,8 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
                     : ListView.builder(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         itemCount: rows.length,
-                        itemBuilder: (context, index) => _row(
-                          context,
-                          rows[index],
-                          index: index,
-                        ),
+                        itemBuilder: (context, index) =>
+                            _row(context, rows[index], index: index),
                       ),
               ),
               Divider(
@@ -222,10 +219,7 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
         _Filter.music,
         '音乐 ${widget.members.where((p) => !_isNonMusic(p)).length}',
       ),
-      (
-        _Filter.nonMusic,
-        '非音乐 ${widget.members.where(_isNonMusic).length}',
-      ),
+      (_Filter.nonMusic, '非音乐 ${widget.members.where(_isNonMusic).length}'),
       (
         _Filter.failed,
         '失败 ${widget.members.where((p) => widget.probes[p.id]?.light == SourceLight.red).length}',
@@ -285,7 +279,11 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
     );
   }
 
-  Widget _row(BuildContext context, InstalledPlugin plugin, {required int index}) {
+  Widget _row(
+    BuildContext context,
+    InstalledPlugin plugin, {
+    required int index,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final flavor = _flavorOf(plugin);
     final nonMusic = flavor.flavor == SourceFlavor.nonMusic;
@@ -355,7 +353,9 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
               ),
             ),
             TextButton(
-              onPressed: widget.busy || probing ? null : () => widget.onProbe(plugin),
+              onPressed: widget.busy || probing
+                  ? null
+                  : () => widget.onProbe(plugin),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 minimumSize: const Size(0, 30),
@@ -443,10 +443,7 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
                   onPressed: widget.busy
                       ? null
                       : () => setState(() => _confirmDisable = true),
-                  child: const Text(
-                    '全部关掉非音乐',
-                    style: TextStyle(fontSize: 12),
-                  ),
+                  child: const Text('全部关掉非音乐', style: TextStyle(fontSize: 12)),
                 ),
                 const SizedBox(width: 4),
               ],

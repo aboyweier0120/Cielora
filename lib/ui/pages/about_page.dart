@@ -292,15 +292,19 @@ class _AboutPageState extends State<AboutPage> {
             SizedBox(height: 14),
             Text('第三方组件', style: TextStyle(fontWeight: FontWeight.w700)),
             SizedBox(height: 4),
-            Text('Flutter / Dart（BSD-3-Clause）、just_audio（MIT）、'
-                'media_kit（MIT）、dio（MIT）、archive（MIT）、'
-                'QuickJS（MIT）、shared_preferences 等插件（BSD-3-Clause）。'),
+            Text(
+              'Flutter / Dart（BSD-3-Clause）、just_audio（MIT）、'
+              'media_kit（MIT）、dio（MIT）、archive（MIT）、'
+              'QuickJS（MIT）、shared_preferences 等插件（BSD-3-Clause）。',
+            ),
             SizedBox(height: 14),
             Text('字体', style: TextStyle(fontWeight: FontWeight.w700)),
             SizedBox(height: 4),
-            Text('拉丁字母与数字使用 Inter（SIL Open Font License 1.1，'
-                '允许免费商用与随软件分发）。中文使用系统字体回退'
-                '（Windows 为微软雅黑），不随软件打包，避免许可与体积问题。'),
+            Text(
+              '拉丁字母与数字使用 Inter（SIL Open Font License 1.1，'
+              '允许免费商用与随软件分发）。中文使用系统字体回退'
+              '（Windows 为微软雅黑），不随软件打包，避免许可与体积问题。',
+            ),
             SizedBox(height: 14),
             Text('完整清单', style: TextStyle(fontWeight: FontWeight.w700)),
             SizedBox(height: 4),
@@ -730,11 +734,7 @@ class _LicenseCard extends StatelessWidget {
       onTap: onOpen,
       child: Row(
         children: [
-          Icon(
-            Icons.verified_user_outlined,
-            size: 18,
-            color: scheme.onSurface,
-          ),
+          Icon(Icons.verified_user_outlined, size: 18, color: scheme.onSurface),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

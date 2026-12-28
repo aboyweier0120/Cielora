@@ -18,11 +18,7 @@ import 'source_catalog_page.dart';
 /// 这一版是版面骨架：四个榜单/歌单入口已接到现有二级页，
 /// 「歌单分类 / 歌手 / 曲风」三个依赖源标签能力的模块先给明确提示，不放空壳。
 class DiscoverPageV2 extends StatelessWidget {
-  const DiscoverPageV2({
-    super.key,
-    required this.player,
-    required this.auth,
-  });
+  const DiscoverPageV2({super.key, required this.player, required this.auth});
 
   final PlayerController player;
   final AuthController auth;
@@ -34,14 +30,22 @@ class DiscoverPageV2 extends StatelessWidget {
   /// 卡片行间距。
   static const double _gap = LayoutSkeleton.gridGap;
 
-  void _openCatalog(BuildContext context, {required int tab, required String title}) {
+  void _openCatalog(
+    BuildContext context, {
+    required int tab,
+    required String title,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        // 顶栏会读它当「← 标题」（docs §2.3 方案 A）。
+        settings: RouteSettings(name: title),
         builder: (_) => SourceCatalogPage(
           player: player,
           auth: auth,
           title: title,
           initialTab: tab,
+          // 外壳已有播放条，这里不再自带一条。
+          embedded: true,
         ),
       ),
     );
@@ -93,14 +97,22 @@ class DiscoverPageV2 extends StatelessWidget {
                 title: '最近热歌',
                 caption: '各源热歌榜合成一张',
                 kind: '榜单',
-                colors: const [Color(0xFF243049), Color(0xFF4B5F80), Color(0xFF7D8EA8)],
+                colors: const [
+                  Color(0xFF243049),
+                  Color(0xFF4B5F80),
+                  Color(0xFF7D8EA8),
+                ],
                 onTap: (ctx) => _openCatalog(ctx, tab: 0, title: '热歌榜'),
               ),
               _ModuleSpec(
                 title: '新歌上架',
                 caption: '按发行时间取最新',
                 kind: '榜单',
-                colors: const [Color(0xFF33263D), Color(0xFF5C4468), Color(0xFF8B7396)],
+                colors: const [
+                  Color(0xFF33263D),
+                  Color(0xFF5C4468),
+                  Color(0xFF8B7396),
+                ],
                 onTap: (ctx) => _openCatalog(ctx, tab: 0, title: '新歌上架'),
               ),
               _ModuleSpec(
@@ -108,14 +120,22 @@ class DiscoverPageV2 extends StatelessWidget {
                 caption: '24 小时涨幅 · 部分源不提供',
                 kind: '榜单',
                 warning: true,
-                colors: const [Color(0xFF3A2C26), Color(0xFF6B5044), Color(0xFF9C8272)],
+                colors: const [
+                  Color(0xFF3A2C26),
+                  Color(0xFF6B5044),
+                  Color(0xFF9C8272),
+                ],
                 onTap: (ctx) => _openCatalog(ctx, tab: 0, title: '飙升榜'),
               ),
               _ModuleSpec(
                 title: '全部榜单',
                 caption: '按源列出所有榜单',
                 kind: '索引',
-                colors: const [Color(0xFF1F2F33), Color(0xFF3D5A5F), Color(0xFF6B8A8D)],
+                colors: const [
+                  Color(0xFF1F2F33),
+                  Color(0xFF3D5A5F),
+                  Color(0xFF6B8A8D),
+                ],
                 onTap: (ctx) => _openCatalog(ctx, tab: 0, title: '全部榜单'),
               ),
             ],
@@ -132,21 +152,33 @@ class DiscoverPageV2 extends StatelessWidget {
                 title: '推荐歌单',
                 caption: '各源封面墙',
                 kind: '歌单',
-                colors: const [Color(0xFF2A2F38), Color(0xFF47505F), Color(0xFF79839A)],
+                colors: const [
+                  Color(0xFF2A2F38),
+                  Color(0xFF47505F),
+                  Color(0xFF79839A),
+                ],
                 onTap: (ctx) => _openCatalog(ctx, tab: 1, title: '推荐歌单'),
               ),
               _ModuleSpec(
                 title: '歌单分类',
                 caption: '按标签筛歌单',
                 kind: '歌单',
-                colors: const [Color(0xFF3B3630), Color(0xFF63594B), Color(0xFF94897A)],
+                colors: const [
+                  Color(0xFF3B3630),
+                  Color(0xFF63594B),
+                  Color(0xFF94897A),
+                ],
                 onTap: (_) => Toast.info('歌单分类需要源返回歌单标签，接入后开放'),
               ),
               _ModuleSpec(
                 title: '歌手',
                 caption: '按字母 / 地区找歌手',
                 kind: '索引',
-                colors: const [Color(0xFF2B3340), Color(0xFF4A5567), Color(0xFF7A8699)],
+                colors: const [
+                  Color(0xFF2B3340),
+                  Color(0xFF4A5567),
+                  Color(0xFF7A8699),
+                ],
                 onTap: (_) => Toast.info('歌手分类需要源支持歌手目录，接入后开放'),
               ),
               _ModuleSpec(
@@ -154,7 +186,11 @@ class DiscoverPageV2 extends StatelessWidget {
                 caption: '流行 · 摇滚 · 电子…',
                 kind: '索引',
                 warning: true,
-                colors: const [Color(0xFF39303A), Color(0xFF5F4D5F), Color(0xFF8F7D8D)],
+                colors: const [
+                  Color(0xFF39303A),
+                  Color(0xFF5F4D5F),
+                  Color(0xFF8F7D8D),
+                ],
                 onTap: (_) => Toast.info('曲风依赖源返回曲风标签，接入后开放'),
               ),
             ],
@@ -210,12 +246,18 @@ class _Section extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               Text(
                 '$count 个模块',
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant.withValues(alpha: .7)),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: scheme.onSurfaceVariant.withValues(alpha: .7),
+                ),
               ),
             ],
           ),
@@ -299,7 +341,11 @@ class _ModuleCard extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x05000000), Color(0x75000000), Color(0xB8000000)],
+                  colors: [
+                    Color(0x05000000),
+                    Color(0x75000000),
+                    Color(0xB8000000),
+                  ],
                   stops: [0.30, 0.66, 1],
                 ),
               ),
@@ -384,7 +430,9 @@ class _StatusDot extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
-        boxShadow: [BoxShadow(color: color.withValues(alpha: .28), spreadRadius: 3)],
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: .28), spreadRadius: 3),
+        ],
       ),
     );
   }

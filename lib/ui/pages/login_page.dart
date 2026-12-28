@@ -31,7 +31,7 @@ class LoginPage extends StatefulWidget {
     required AuthController auth,
     required MusicApi api,
   }) {
-    return Navigator.of(context).push(
+    return Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
         builder: (routeContext) => LoginPage(

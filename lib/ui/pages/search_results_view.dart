@@ -811,12 +811,15 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             : '这个源里没有，但「${next.source.name}」有 ${next.count} 条。',
         action: next == null
             ? null
-            : _emptyActions(primaryLabel: '看 ${next.source.name}', onPrimary: () {
-                setState(() {
-                  _selectedId = next.source.id;
-                  _userPicked = true;
-                });
-              }),
+            : _emptyActions(
+                primaryLabel: '看 ${next.source.name}',
+                onPrimary: () {
+                  setState(() {
+                    _selectedId = next.source.id;
+                    _userPicked = true;
+                  });
+                },
+              ),
       );
     }
 
@@ -899,9 +902,8 @@ class _SearchResultsViewState extends State<SearchResultsView> {
               child: const Text('换个关键词'),
             ),
           TextButton(
-            onPressed: () => AppEvents.requestOpenSettings(
-              section: SettingsSection.source,
-            ),
+            onPressed: () =>
+                AppEvents.requestOpenSettings(section: SettingsSection.source),
             child: const Text('去音源页'),
           ),
         ],
