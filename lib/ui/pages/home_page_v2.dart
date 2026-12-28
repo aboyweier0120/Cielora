@@ -16,15 +16,16 @@ import '../layout/skeleton.dart';
 import '../widgets/toast.dart';
 import 'source_catalog_page.dart';
 
-/// Cielora 首页（新版，按 docs/information-architecture.md 落地）。
+/// Cielora 首页（按 docs/information-architecture.md 落地）。
 ///
-/// 版面自上而下：
-/// 1. 三张可播卡（每日推荐 / 私人漫游 / 熟歌模式）—— 点一下就直接开播
-/// 2. 三个内容模块（热歌榜 / 新歌榜 / 推荐歌单）—— 点标题进二级页
+/// 版面契约（用户 2026-12-28 定稿）：
+/// 1. **尽量一屏放完**——1336×864 下不滚动就能看到三张可播卡 + 热歌榜 + 下半两栏。
+/// 2. 三张可播卡：每日推荐 / 私人漫游 / 熟歌模式，点一下直接开播。
+/// 3. 热歌榜整行、**横向可滑**；新歌榜与推荐歌单各占半栏、各自横向可滑。
+///    行尾露半张卡告诉用户「还有更多」，翻页箭头放在标题行右侧，不遮挡卡片。
 ///
-/// **这一版只做版面骨架**：可播卡里「熟歌模式」用本地播放历史真跑通了，
-/// 其余两张与三个模块的取数按既定顺序留到「音源打通」阶段接入，
-/// 现在点击分别走「跳已存在的页面」和「明确提示」，不放假的播放行为。
+/// 这一版仍是版面骨架：熟歌模式已接本地播放历史真开播，其余两张与三个模块的
+/// 取数留到「音源打通」阶段接入。
 class HomePageV2 extends StatefulWidget {
   const HomePageV2({
     super.key,
@@ -50,9 +51,24 @@ class HomePageV2 extends StatefulWidget {
 }
 
 class _HomePageV2State extends State<HomePageV2> {
-  /// 熟歌模式的取歌池：只来自本地播放历史，零依赖源。
   List<Song> _history = const <Song>[];
   bool _loadingHistory = true;
+
+  // ---- 一屏布局的四个关键尺寸（改这里就能整体缩放首页）----
+  /// 可播卡高度。
+  static const double _playCardHeight = 176;
+
+  /// 整行模块的卡片边长（热歌榜）。
+  static const double _wideCardSize = 172;
+
+  /// 半栏模块的卡片边长（新歌榜 / 推荐歌单）。
+  static const double _halfCardSize = 124;
+
+  /// 卡片下方文字区高度。
+  static const double _cardTextHeight = 28;
+
+  /// 模块之间 / 半栏之间的留白。
+  static const double _rowGap = 20;
 
   @override
   void initState() {
@@ -79,7 +95,6 @@ class _HomePageV2State extends State<HomePageV2> {
 
   // ---------------------------------------------------------------- 交互
 
-  /// 每日推荐：现在走插件「推荐歌单」页，内置接口已停用，避免打开一片空白。
   void _openDaily() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -93,7 +108,6 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
-  /// 模块卡 / 「查看全部」：进发现页对应的分页。
   void _openCatalog({required int tab, required String title}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -107,7 +121,6 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
-  /// 熟歌模式：本地历史洗牌后取 30 首直接开播。
   void _startFamiliar() {
     if (_loadingHistory) {
       Toast.info('正在读取播放记录…');
@@ -123,7 +136,6 @@ class _HomePageV2State extends State<HomePageV2> {
     Toast.success('熟歌模式：${queue.length} 首');
   }
 
-  /// 私人漫游需要「没听过的歌」，必须等源打通后才成立。
   void _startRoam() {
     Toast.info('私人漫游需要音源数据，接入后开放');
   }
@@ -136,11 +148,12 @@ class _HomePageV2State extends State<HomePageV2> {
     final padding = bp.contentPadding;
 
     return SingleChildScrollView(
-      padding: padding,
+      padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _PlayCardRow(
+            height: _playCardHeight,
             compact: bp == SkeletonBreakpoint.compact,
             cards: [
               _PlayCardData(
@@ -169,28 +182,45 @@ class _HomePageV2State extends State<HomePageV2> {
               ),
             ],
           ),
-          const SizedBox(height: LayoutSkeleton.spaceM),
-          _ModuleSection(
+          const SizedBox(height: _rowGap),
+          _ModuleRow(
             title: '热歌榜',
             subtitle: '各源热歌聚合 · 接入音源后显示真实榜单',
-            placeholderCount: 5,
+            cardSize: _wideCardSize,
+            textHeight: _cardTextHeight,
+            count: 8,
             onMore: () => _openCatalog(tab: 0, title: '热歌榜'),
           ),
-          const SizedBox(height: LayoutSkeleton.spaceM),
-          _ModuleSection(
-            title: '新歌榜',
-            subtitle: '最新上架 · 接入音源后显示真实榜单',
-            placeholderCount: 5,
-            onMore: () => _openCatalog(tab: 0, title: '新歌榜'),
+          const SizedBox(height: _rowGap),
+          // 下半行：新歌榜（左） + 推荐歌单（右），各自横向可滑。
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _ModuleRow(
+                  title: '新歌榜',
+                  subtitle: '最新上架',
+                  dense: true,
+                  cardSize: _halfCardSize,
+                  textHeight: _cardTextHeight,
+                  count: 6,
+                  onMore: () => _openCatalog(tab: 0, title: '新歌榜'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xxl),
+              Expanded(
+                child: _ModuleRow(
+                  title: '推荐歌单',
+                  subtitle: '封面墙',
+                  dense: true,
+                  cardSize: _halfCardSize,
+                  textHeight: _cardTextHeight,
+                  count: 6,
+                  onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: LayoutSkeleton.spaceM),
-          _ModuleSection(
-            title: '推荐歌单',
-            subtitle: '封面墙 · 接入音源后显示真实歌单',
-            placeholderCount: 5,
-            onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
-          ),
-          const SizedBox(height: LayoutSkeleton.spaceL),
         ],
       ),
     );
@@ -211,7 +241,7 @@ class _PlayCardData {
 
   final IconData icon;
 
-  /// 左上角的小标签（简称），避免和底部大标题重复。
+  /// 左上角小标签（简称），避免和底部大标题重复。
   final String label;
 
   final String title;
@@ -221,27 +251,28 @@ class _PlayCardData {
 }
 
 class _PlayCardRow extends StatelessWidget {
-  const _PlayCardRow({required this.cards, required this.compact});
+  const _PlayCardRow({
+    required this.cards,
+    required this.height,
+    required this.compact,
+  });
 
   final List<_PlayCardData> cards;
+  final double height;
   final bool compact;
 
   static const double _gap = LayoutSkeleton.gridGap;
-  static const double _tallHeight = 200;
-  static const double _compactHeight = 168;
 
   @override
   Widget build(BuildContext context) {
-    final height = compact ? _compactHeight : _tallHeight;
-
-    // 紧凑档（内容区 < 600）：不压缩成三张窄条，改成横向滚动保比例。
+    // 紧凑档（内容区 < 600）：不压成窄条，改成横向滚动保比例。
     if (compact) {
       return SizedBox(
         height: height,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: cards.length,
-          separatorBuilder: (_, __) => const SizedBox(width: _gap),
+          separatorBuilder: (_, _) => const SizedBox(width: _gap),
           itemBuilder: (_, i) => SizedBox(
             width: 264,
             child: _PlayCard(data: cards[i]),
@@ -250,21 +281,17 @@ class _PlayCardRow extends StatelessWidget {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = (constraints.maxWidth - _gap * (cards.length - 1)) / cards.length;
-        return SizedBox(
-          height: height,
-          child: Row(
-            children: [
-              for (var i = 0; i < cards.length; i++) ...[
-                if (i > 0) const SizedBox(width: _gap),
-                SizedBox(width: width, child: _PlayCard(data: cards[i])),
-              ],
-            ],
-          ),
-        );
-      },
+    // 用 Expanded 等分，宽度由父容器决定，永不横向溢出。
+    return SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          for (var i = 0; i < cards.length; i++) ...[
+            if (i > 0) const SizedBox(width: _gap),
+            Expanded(child: _PlayCard(data: cards[i])),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -294,7 +321,6 @@ class _PlayCard extends StatelessWidget {
                 ),
               ),
             ),
-            // 底部压暗，保证标题在任何封面上都读得清。
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -328,6 +354,8 @@ class _PlayCard extends StatelessWidget {
                   const Spacer(),
                   Text(
                     data.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 18,
                       height: 1.25,
@@ -335,7 +363,7 @@ class _PlayCard extends StatelessWidget {
                       color: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 4),
                   Text(
                     data.caption,
                     maxLines: 1,
@@ -353,15 +381,15 @@ class _PlayCard extends StatelessWidget {
               right: AppSpacing.lg,
               bottom: AppSpacing.lg,
               child: Container(
-                width: 34,
-                height: 34,
+                width: 32,
+                height: 32,
                 decoration: const BoxDecoration(
                   color: Color(0xF2FFFFFF),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.play_arrow_rounded,
-                  size: 20,
+                  size: 19,
                   color: Color(0xFF14151A),
                 ),
               ),
@@ -373,105 +401,204 @@ class _PlayCard extends StatelessWidget {
   }
 }
 
-// ==================================================================== 模块区
+// ==================================================================== 模块行
 
-class _ModuleSection extends StatelessWidget {
-  const _ModuleSection({
+/// 一个内容模块：标题行 + 一行**横向可滑**的卡片。
+///
+/// 卡片固定边长，超出容器就横向滚动；翻页箭头在标题行右侧，
+/// 只在还能往那一侧滑时点亮，不遮挡卡片内容。
+class _ModuleRow extends StatefulWidget {
+  const _ModuleRow({
     required this.title,
     required this.subtitle,
-    required this.placeholderCount,
+    required this.cardSize,
+    required this.textHeight,
+    required this.count,
     required this.onMore,
+    this.dense = false,
   });
 
   final String title;
   final String subtitle;
-  final int placeholderCount;
+  final double cardSize;
+  final double textHeight;
+  final int count;
   final VoidCallback onMore;
+
+  /// 半栏模块用紧凑版标题。
+  final bool dense;
+
+  @override
+  State<_ModuleRow> createState() => _ModuleRowState();
+}
+
+class _ModuleRowState extends State<_ModuleRow> {
+  final ScrollController _controller = ScrollController();
+
+  static const double _cardGap = 12;
+
+  @override
+  void initState() {
+    super.initState();
+    // 首帧后重建一次，让箭头按真实的 maxScrollExtent 决定亮/灭。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _page(int direction) {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    if (position.maxScrollExtent <= 0) return;
+    // 步长取整张卡（含间距），翻页后卡片始终对齐，不会停在半张上。
+    final step = (widget.cardSize + _cardGap) * 2;
+    final target = (_controller.offset + direction * step)
+        .clamp(0.0, position.maxScrollExtent);
+    _controller.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  bool get _canLeft => _controller.hasClients && _controller.offset > 2;
+
+  bool get _canRight =>
+      !_controller.hasClients ||
+      _controller.offset < _controller.position.maxScrollExtent - 2;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final titleStyle = TextStyle(
+      fontSize: widget.dense ? 15 : 17,
+      height: 1.2,
+      fontWeight: FontWeight.w700,
+      letterSpacing: .2,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 20,
-                height: 1.2,
-                fontWeight: FontWeight.w700,
-                letterSpacing: .2,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 2),
+        SizedBox(
+          height: 28,
+          child: Row(
+            children: [
+              Text(widget.title, style: titleStyle),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
                 child: Text(
-                  subtitle,
+                  widget.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
                 ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            TextButton(
-              onPressed: onMore,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                minimumSize: const Size(0, 28),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: scheme.onSurfaceVariant,
-                textStyle: const TextStyle(fontSize: 12),
+              ListenableBuilder(
+                listenable: _controller,
+                builder: (context, _) {
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _PageArrow(
+                        icon: Icons.chevron_left_rounded,
+                        enabled: _canLeft,
+                        onTap: () => _page(-1),
+                      ),
+                      const SizedBox(width: 2),
+                      _PageArrow(
+                        icon: Icons.chevron_right_rounded,
+                        enabled: _canRight,
+                        onTap: () => _page(1),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      TextButton(
+                        onPressed: widget.onMore,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                          minimumSize: const Size(0, 24),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: scheme.onSurfaceVariant,
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        child: const Text('查看全部 ›'),
+                      ),
+                    ],
+                  );
+                },
               ),
-              child: const Text('查看全部 ›'),
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = LayoutSkeleton.columnsFor(
-              constraints.maxWidth,
-            ).clamp(2, 5);
-            final cardWidth = LayoutSkeleton.cardWidthFor(
-              constraints.maxWidth,
-              columns,
-            );
-            return SizedBox(
-              height: cardWidth,
-              child: Row(
-                children: [
-                  for (var i = 0; i < columns; i++) ...[
-                    if (i > 0) const SizedBox(width: LayoutSkeleton.gridGap),
-                    SizedBox(
-                      width: cardWidth,
-                      child: _PlaceholderCover(seed: i),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
+        const SizedBox(height: 10),
+        SizedBox(
+          height: widget.cardSize + widget.textHeight,
+          child: ListView.separated(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: widget.count,
+            separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
+            itemBuilder: (context, i) => SizedBox(
+              width: widget.cardSize,
+              child: _ModuleCard(seed: i, textHeight: widget.textHeight),
+            ),
+          ),
         ),
       ],
     );
   }
 }
 
-/// 接入前的占位封面：灰阶渐变 + 音符，明确是「还没接数据」而不是「加载中」。
-class _PlaceholderCover extends StatelessWidget {
-  const _PlaceholderCover({required this.seed});
+class _PageArrow extends StatelessWidget {
+  const _PageArrow({
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 22,
+      height: 22,
+      child: Material(
+        color: enabled ? scheme.surfaceContainerHighest : Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: enabled ? onTap : null,
+          child: Icon(
+            icon,
+            size: 16,
+            color: enabled
+                ? scheme.onSurfaceVariant
+                : scheme.onSurfaceVariant.withValues(alpha: .28),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 接入前的占位封面：灰阶渐变 + 音符。
+class _ModuleCard extends StatelessWidget {
+  const _ModuleCard({required this.seed, required this.textHeight});
 
   final int seed;
+  final double textHeight;
 
   static const List<List<Color>> _gradients = [
     [Color(0xFF3A3F49), Color(0xFF23272E)],
@@ -479,23 +606,48 @@ class _PlaceholderCover extends StatelessWidget {
     [Color(0xFF363F42), Color(0xFF21282B)],
     [Color(0xFF3F3A45), Color(0xFF26232B)],
     [Color(0xFF3C4148), Color(0xFF24282D)],
+    [Color(0xFF3B3A3E), Color(0xFF252426)],
   ];
 
   @override
   Widget build(BuildContext context) {
     final colors = _gradients[seed % _gradients.length];
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: colors,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: 1,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
+            ),
+            child: const Center(
+              child: Icon(
+                Icons.music_note_rounded,
+                size: 20,
+                color: Color(0x38FFFFFF),
+              ),
+            ),
+          ),
         ),
-      ),
-      child: const Center(
-        child: Icon(Icons.music_note_rounded, size: 22, color: Color(0x38FFFFFF)),
-      ),
+        SizedBox(
+          height: textHeight,
+          child: const Padding(
+            padding: EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              '待接入',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, height: 1.3, color: Color(0xFF9AA0AC)),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
