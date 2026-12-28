@@ -34,6 +34,7 @@ import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
 import 'downloaded_songs_page.dart';
+import 'discover_page_v2.dart';
 import 'home_page_v2.dart';
 import 'library_page.dart';
 import 'local_songs_page.dart';
@@ -42,7 +43,6 @@ import 'playlists_hub_page.dart';
 import 'player_page.dart';
 import 'search_results_view.dart';
 import 'settings_page.dart';
-import 'source_catalog_page.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -143,14 +143,11 @@ class _AppShellState extends State<AppShell>
       downloads: widget.downloads,
       localMusic: widget.localMusic,
     );
-    // 排行榜 / 每日推荐合并进「发现」：一个页面两个 tab，
-    // 左栏因此从四项收成三项（首页 / 发现 / 我的），后续再长收藏、歌单也有地方放。
-    final discoverPage = SourceCatalogPage(
+    // 发现页：8 个模块的目录（榜单 / 歌单与分类），点卡进二级内容页。
+    // 原来这里直接挂榜单+歌单双 tab，现在改成模块目录（见 docs/information-architecture.md §2.2）。
+    final discoverPage = DiscoverPageV2(
       player: widget.player,
       auth: widget.auth,
-      embedded: true,
-      initialTab: 1,
-      title: '发现',
     );
     final historyPage = PlaybackHistoryPage(
       api: widget.api,
