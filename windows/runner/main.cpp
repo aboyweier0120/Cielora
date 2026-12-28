@@ -77,11 +77,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   const double scale = static_cast<double>(dpi) / 96.0;
 
-  double width = work_width * 0.92 / scale;
-  double height = work_height * 0.90 / scale;
-  if (width > 1440.0) width = 1440.0;
-  if (height > 950.0) height = 950.0;
-  // 最小窗口与 docs/layout-skeleton.md 的 1024×640 保持一致。
+  // 默认启动尺寸固定 1024×720：避免每次打开都铺满屏幕、还得手动缩小。
+  // 仅当工作区本身比这个尺寸更小时才收缩，且不低于 layout-skeleton.md 的 1024×640 下限。
+  double width = 1024.0;
+  double height = 720.0;
+  if (width * scale > work_width) width = work_width / scale;
+  if (height * scale > work_height) height = work_height / scale;
   if (width < 1024.0) width = 1024.0;
   if (height < 640.0) height = 640.0;
 

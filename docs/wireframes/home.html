@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cielora 首页线框 · 骨架版</title>
+<style>
+  :root{
+    --bg:#e9ebef; --panel:#fff; --line:#e7e9ee; --ink:#14151a; --mute:#7c8494;
+    --soft:#f5f6f8; --nav-w:240px; --top-h:60px; --player-h:84px; --pad:26px; --gap:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);
+       font-family:"Inter","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+       -webkit-font-smoothing:antialiased;padding-top:56px}
+
+  /* ===== 顶部工具条 ===== */
+  .toolbar{position:fixed;top:0;left:0;right:0;height:56px;z-index:30;display:flex;align-items:center;gap:8px;
+           padding:0 18px;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);font-size:13px}
+  .toolbar .t{font-weight:700;margin-right:10px;letter-spacing:.2px}
+  .btn{padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13px;color:#3a3f4a}
+  .btn.on{background:#14151a;color:#fff;border-color:#14151a}
+  .tip{margin-left:auto;color:var(--mute);font-size:12px}
+
+  /* ===== 舞台 ===== */
+  .viewport{display:flex;justify-content:center;overflow:hidden}
+  .stage{width:1440px;height:950px;background:var(--panel);display:flex;flex-direction:column;
+         transform-origin:top center;box-shadow:0 18px 60px rgba(20,21,26,.14);position:relative;overflow:hidden}
+  .stage.sm{width:1024px;height:950px}
+
+  /* ===== 主体三栏 ===== */
+  .body{flex:1;display:flex;min-height:0}
+  .nav{width:var(--nav-w);flex:0 0 var(--nav-w);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0 12px}
+  .stage.sm .nav{width:64px;flex:0 0 64px;padding:0 8px;align-items:center}
+
+  .brand{height:var(--top-h);display:flex;align-items:center;gap:9px;padding:0 8px}
+  .brand .dot{width:22px;height:22px;border-radius:50%;background:#14151a;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .stage.sm .brand b{display:none}
+  .stage.sm .brand{padding:0}
+
+  .navlist{margin-top:10px;display:flex;flex-direction:column;gap:2px}
+  .item{height:40px;border-radius:10px;display:flex;align-items:center;gap:11px;padding:0 10px;color:#3d434e;font-size:14px}
+  .item.active{background:#14151a;color:#fff;font-weight:600}
+  .item i{width:17px;height:17px;flex:0 0 17px;border-radius:4px;background:currentColor;opacity:.22}
+  .item.active i{opacity:.9;background:#fff}
+  .stage.sm .item{justify-content:center;padding:0}
+  .stage.sm .item span{display:none}
+
+  .navfoot{margin-top:auto;padding:10px 6px 16px;display:flex;flex-direction:column;gap:12px}
+  .collapse{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+  .stage.sm .collapse span{display:none}
+  .who{display:flex;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+  .who .av{width:30px;height:30px;border-radius:50%;background:#d9dce2}
+  .who .n1{font-size:13px;font-weight:600}
+  .who .n2{font-size:11px;color:var(--mute)}
+  .stage.sm .who .txt{display:none}
+
+  /* ===== 右侧 ===== */
+  .main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .topbar{height:var(--top-h);display:flex;align-items:center;gap:8px;padding:0 16px 0 16px;border-bottom:1px solid transparent}
+  .greet{font-size:15px;font-weight:700;letter-spacing:0}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#4b5563;margin-left:8px}
+  .badge em{width:5px;height:5px;border-radius:50%;background:#34c759;display:inline-block}
+  .search{margin-left:auto;height:36px;width:380px;border-radius:18px;background:var(--soft);border:1px solid var(--line);
+          display:flex;align-items:center;gap:8px;padding:0 14px;color:#9aa2b1;font-size:13px}
+  .ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#5b6270;font-size:14px}
+  .wins{display:flex;margin-left:6px}
+  .win{width:46px;height:var(--top-h);display:grid;place-items:center;color:#6b7280;font-size:13px}
+
+  .content{flex:1;overflow:auto;padding:22px var(--pad) 40px}
+
+  /* ===== 可播卡 ===== */
+  .playcards{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--gap)}
+  .stage.sm .playcards{grid-template-columns:repeat(3,1fr);gap:14px}
+  .pcard{position:relative;border-radius:14px;overflow:hidden;height:200px;color:#fff;
+         display:flex;flex-direction:column;justify-content:flex-end;padding:16px 18px}
+  .pcard .cov{position:absolute;inset:0}
+  .pcard .cov::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.06) 0%,rgba(0,0,0,.52) 62%,rgba(0,0,0,.68) 100%)}
+  .pcard .ic{position:absolute;top:14px;left:16px;font-size:12px;opacity:.92;letter-spacing:.3px}
+  .pcard .meta{position:relative}
+  .pcard h3{font-size:18px;font-weight:700;letter-spacing:.2px}
+  .pcard p{font-size:12px;opacity:.82;margin-top:5px}
+  .pcard .go{position:absolute;right:16px;bottom:16px;width:32px;height:32px;border-radius:50%;
+             background:rgba(255,255,255,.92);color:#14151a;display:grid;place-items:center;font-size:12px;font-weight:700}
+  .pcard.c1 .cov{background:linear-gradient(135deg,#2b3a55,#5b6f8c 55%,#8b9db5)}
+  .pcard.c2 .cov{background:linear-gradient(135deg,#3a2b46,#6b4a63 55%,#9a7288)}
+  .pcard.c3 .cov{background:linear-gradient(135deg,#2d3b33,#4f6555 55%,#7f9179)}
+  .stage.sm .pcard{height:168px}
+  .stage.sm .pcard h3{font-size:16px}
+
+  /* ===== 模块 ===== */
+  .module{margin-top:24px}
+  .mhead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+  .mhead h2{font-size:20px;font-weight:700;letter-spacing:.2px}
+  .mhead .sub{font-size:12px;color:var(--mute)}
+  .mhead .more{margin-left:auto;font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:20px;padding:4px 10px}
+  .row{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--gap)}
+  .stage.sm .row{grid-template-columns:repeat(4,1fr);gap:14px}
+  .covc{border-radius:10px;overflow:hidden;position:relative;aspect-ratio:1/1}
+  .covc .num{position:absolute;top:6px;left:8px;font-size:11px;color:#fff;opacity:.9}
+  .covc .tag{position:absolute;left:8px;bottom:8px;font-size:10px;color:#fff;background:rgba(0,0,0,.42);
+             padding:2px 6px;border-radius:5px;backdrop-filter:blur(2px)}
+  .cardtxt{margin-top:9px}
+  .cardtxt .t1{font-size:13px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .cardtxt .t2{font-size:12px;color:var(--mute);margin-top:4px}
+  .g1{background:linear-gradient(135deg,#1f2937,#374151)}
+  .g2{background:linear-gradient(135deg,#3f3d56,#5a5773)}
+  .g3{background:linear-gradient(135deg,#463b34,#6b5749)}
+  .g4{background:linear-gradient(135deg,#243b40,#3d5c62)}
+  .g5{background:linear-gradient(135deg,#3a3340,#57495f)}
+
+  /* ===== 播放条 ===== */
+  .player{height:var(--player-h);flex:0 0 var(--player-h);border-top:1px solid var(--line);
+          display:flex;align-items:center;gap:18px;padding:0 20px;background:#fff}
+  .player .cov56{width:56px;height:56px;border-radius:8px;background:linear-gradient(135deg,#c9ccd3,#a9aeb8)}
+  .player .info{width:190px}
+  .player .s1{font-size:14px;font-weight:600}
+  .player .s2{font-size:12px;color:var(--mute);margin-top:3px}
+  .ctrls{display:flex;align-items:center;gap:14px;color:#4b5563}
+  .playbtn{width:38px;height:38px;border-radius:50%;background:#14151a;color:#fff;display:grid;place-items:center;font-size:13px}
+  .prog{flex:1;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--mute)}
+  .bar{flex:1;height:3px;border-radius:2px;background:#e3e5ea;position:relative}
+  .bar::before{content:"";position:absolute;left:0;top:0;height:3px;width:24%;border-radius:2px;background:#14151a}
+  .bar::after{content:"";position:absolute;left:24%;top:-3px;width:9px;height:9px;border-radius:50%;background:#14151a}
+  .pright{display:flex;align-items:center;gap:14px;color:#4b5563;font-size:12px}
+  .qtag{border:1px solid var(--line);border-radius:5px;padding:2px 6px;font-size:11px;color:#4b5563}
+  .vol{width:86px;height:3px;border-radius:2px;background:#e3e5ea;position:relative}
+  .vol::after{content:"";position:absolute;left:62%;top:-3px;width:9px;height:9px;border-radius:50%;background:#14151a}
+
+  /* ===== 尺寸标注层 ===== */
+  .stage.measure [data-h]::after{content:attr(data-h);position:absolute;top:6px;right:8px;z-index:9;
+        background:rgba(239,68,68,.92);color:#fff;font-size:10px;line-height:1;padding:4px 6px;border-radius:4px;letter-spacing:.2px}
+  .stage.measure [data-h]{position:relative;outline:1px dashed rgba(239,68,68,.55)}
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="t">Cielora · 首页线框</div>
+  <button class="btn on" id="b1440">1440 桌面</button>
+  <button class="btn" id="b1024">1024 紧凑</button>
+  <button class="btn" id="bm">尺寸标注</button>
+  <div class="tip">骨架图：只定区块位置与比例，颜色/圆角/质感属 S3 视觉阶段</div>
+</div>
+
+<div class="viewport" id="vp">
+<div class="stage" id="stage">
+
+  <!-- ===== 左导航 ===== -->
+  <div class="nav">
+    <div class="brand"><div class="dot">C</div><b>Cielora</b></div>
+    <div class="navlist">
+      <div class="item active"><i></i><span>首页</span></div>
+      <div class="item"><i></i><span>发现</span></div>
+      <div class="item"><i></i><span>最近播放</span></div>
+      <div class="item"><i></i><span>我的</span></div>
+    </div>
+    <div class="navfoot">
+      <div class="collapse"><i style="width:14px;height:14px;border-radius:3px;background:#b9bec7"></i><span>收起</span></div>
+      <div class="who"><div class="av"></div><div class="txt"><div class="n1">我</div><div class="n2">本地 · 已配置</div></div></div>
+    </div>
+  </div>
+
+  <!-- ===== 右侧 ===== -->
+  <div class="main">
+    <div class="topbar" data-h="60 高">
+      <div class="greet">晚上好，21:54 · 12 月 28 日 · 星期一<span class="badge"><em></em>已配置 5 个音源</span></div>
+      <div class="search">搜索歌曲、歌手、歌单</div>
+      <div class="ico">☾</div>
+      <div class="ico">⚙</div>
+      <div class="wins"><div class="win">—</div><div class="win">□</div><div class="win">✕</div></div>
+    </div>
+
+    <div class="content">
+
+      <!-- 可播卡 -->
+      <div class="playcards" data-h="200 高 · 3 张 · 每张 372×200 · gap 16">
+        <div class="pcard c1">
+          <div class="cov"></div>
+          <div class="ic">每日</div>
+          <div class="meta">
+            <h3>每日推荐</h3>
+            <p>每天 6:00 换一批 · 30 首</p>
+          </div>
+          <div class="go">▶</div>
+        </div>
+        <div class="pcard c2">
+          <div class="cov"></div>
+          <div class="ic">漫游</div>
+          <div class="meta">
+            <h3>私人漫游</h3>
+            <p>从你没听过的歌开始</p>
+          </div>
+          <div class="go">▶</div>
+        </div>
+        <div class="pcard c3">
+          <div class="cov"></div>
+          <div class="ic">熟歌</div>
+          <div class="meta">
+            <h3>熟歌模式</h3>
+            <p>只放你听过的和收藏的</p>
+          </div>
+          <div class="go">▶</div>
+        </div>
+      </div>
+
+      <!-- 模块 1 -->
+      <div class="module" data-h="约 320 高">
+        <div class="mhead">
+          <h2>热歌榜</h2><div class="sub">各源热歌聚合 · 3 个源可播</div>
+          <div class="more">查看全部 ›</div>
+        </div>
+        <div class="row">
+          <div><div class="covc g1"><div class="num">1</div><div class="tag">林岸</div></div><div class="cardtxt"><div class="t1">夜航西飞</div><div class="t2">热歌榜 · 第 1 位</div></div></div>
+          <div><div class="covc g2"><div class="num">2</div><div class="tag">陈序</div></div><div class="cardtxt"><div class="t1">未寄出的信</div><div class="t2">热歌榜 · 第 2 位</div></div></div>
+          <div><div class="covc g3"><div class="num">3</div><div class="tag">苏迟</div></div><div class="cardtxt"><div class="t1">海边的房间</div><div class="t2">热歌榜 · 第 3 位</div></div></div>
+          <div><div class="covc g4"><div class="num">4</div><div class="tag">贺白</div></div><div class="cardtxt"><div class="t1">第三个月亮</div><div class="t2">热歌榜 · 第 4 位</div></div></div>
+          <div><div class="covc g5"><div class="num">5</div><div class="tag">周野</div></div><div class="cardtxt"><div class="t1">像风一样</div><div class="t2">热歌榜 · 第 5 位</div></div></div>
+        </div>
+      </div>
+
+      <!-- 模块 2 -->
+      <div class="module">
+        <div class="mhead">
+          <h2>新歌榜</h2><div class="sub">最新上架 · 按发行时间</div>
+          <div class="more">查看全部 ›</div>
+        </div>
+        <div class="row">
+          <div><div class="covc g3"><div class="tag">NEW</div></div><div class="cardtxt"><div class="t1">所有的深爱都是秘密</div><div class="t2">第 1 天</div></div></div>
+          <div><div class="covc g5"><div class="tag">NEW</div></div><div class="cardtxt"><div class="t1">梦停留的地方</div><div class="t2">第 2 天</div></div></div>
+          <div><div class="covc g1"><div class="tag">NEW</div></div><div class="cardtxt"><div class="t1">随意倾听我的故事吗</div><div class="t2">第 3 天</div></div></div>
+          <div><div class="covc g4"><div class="tag">NEW</div></div><div class="cardtxt"><div class="t1">一曲悠然流梦中</div><div class="t2">第 4 天</div></div></div>
+          <div><div class="covc g2"><div class="tag">NEW</div></div><div class="cardtxt"><div class="t1">简单的温热</div><div class="t2">第 5 天</div></div></div>
+        </div>
+      </div>
+
+      <!-- 模块 3 -->
+      <div class="module">
+        <div class="mhead">
+          <h2>推荐歌单</h2><div class="sub">封面墙 · 点击进入歌单</div>
+          <div class="more">查看全部 ›</div>
+        </div>
+        <div class="row">
+          <div><div class="covc g2"><div class="tag">128 首</div></div><div class="cardtxt"><div class="t1">8090 年代：那些卡带里的歌</div><div class="t2">陈序 制作</div></div></div>
+          <div><div class="covc g4"><div class="tag">96 首</div></div><div class="cardtxt"><div class="t1">深夜驾驶：高速公路上的低频</div><div class="t2">林岸 制作</div></div></div>
+          <div><div class="covc g1"><div class="tag">54 首</div></div><div class="cardtxt"><div class="t1">下雨天适合听的钢琴</div><div class="t2">苏迟 制作</div></div></div>
+          <div><div class="covc g5"><div class="tag">203 首</div></div><div class="cardtxt"><div class="t1">华语摇滚三十年</div><div class="t2">贺白 制作</div></div></div>
+          <div><div class="covc g3"><div class="tag">77 首</div></div><div class="cardtxt"><div class="t1">一个人住的第 3 年</div><div class="t2">周野 制作</div></div></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== 播放条 ===== -->
+  <div class="player">
+    <div class="cov56"></div>
+    <div class="info"><div class="s1">发如雪</div><div class="s2">周杰伦</div></div>
+    <div class="ctrls"><span>♡</span><span>⤺</span><span>⏮</span><div class="playbtn">▶</div><span>⏭</span><span>⤻</span></div>
+    <div class="prog"><span>00:12</span><div class="bar"></div><span>04:59</span></div>
+    <div class="pright"><span class="qtag">FLAC</span><span>🔊</span><div class="vol"></div><span>☰</span></div>
+  </div>
+
+</div>
+</div>
+
+<script>
+  const stage = document.getElementById('stage');
+  const vp = document.getElementById('vp');
+
+  function fit(){
+    const w = stage.offsetWidth, h = stage.offsetHeight;
+    const avail = window.innerWidth - 32;
+    const s = Math.min(1, avail / w);
+    stage.style.transform = 'scale(' + s + ')';
+    vp.style.height = (h * s + 24) + 'px';
+    vp.style.alignItems = 'flex-start';
+  }
+
+  document.getElementById('b1440').onclick = function(){
+    stage.classList.remove('sm'); stage.classList.add('desk');
+    this.classList.add('on'); document.getElementById('b1024').classList.remove('on');
+    fit();
+  };
+  document.getElementById('b1024').onclick = function(){
+    stage.classList.add('sm');
+    this.classList.add('on'); document.getElementById('b1440').classList.remove('on');
+    fit();
+  };
+  document.getElementById('bm').onclick = function(){
+    stage.classList.toggle('measure'); this.classList.toggle('on');
+  };
+  window.addEventListener('resize', fit);
+  fit();
+</script>
+</body>
+</html>
