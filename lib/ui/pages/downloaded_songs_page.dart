@@ -30,6 +30,7 @@ class DownloadedSongsPage extends StatefulWidget {
     required this.player,
     required this.downloads,
     this.embedded = false,
+    this.titleInTopBar = false,
   });
 
   final MusicApi api;
@@ -39,6 +40,9 @@ class DownloadedSongsPage extends StatefulWidget {
 
   /// 挂在主框架里（左侧导航）时为 true。
   final bool embedded;
+
+  /// 作为内层路由打开时为 true：标题由外壳顶栏显示，页内不再重复（docs §2.5 A2）。
+  final bool titleInTopBar;
 
   @override
   State<DownloadedSongsPage> createState() => _DownloadedSongsPageState();
@@ -141,14 +145,19 @@ class _DownloadedSongsPageState extends State<DownloadedSongsPage>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: !widget.embedded,
-        toolbarHeight: widget.embedded ? 66 : kToolbarHeight,
+        automaticallyImplyLeading: !widget.embedded && !widget.titleInTopBar,
+        toolbarHeight: widget.titleInTopBar
+            ? 0
+            : (widget.embedded ? 66 : kToolbarHeight),
         titleTextStyle: Theme.of(context).textTheme.headlineSmall?.copyWith(
           fontWeight: FontWeight.w900,
           letterSpacing: -.6,
           color: Theme.of(context).colorScheme.onSurface,
         ),
-        title: const Text('已下载'),
+        // 标题归外壳顶栏时整条标题栏收起（docs §2.5 A2）。
+        title: widget.titleInTopBar
+            ? const SizedBox.shrink()
+            : const Text('已下载'),
         actions: [
           AnimatedBuilder(
             animation: Listenable.merge([_tabController, widget.downloads]),

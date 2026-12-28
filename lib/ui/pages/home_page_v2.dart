@@ -15,6 +15,7 @@ import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/toast.dart';
 import 'source_catalog_page.dart';
+import '../navigation/content_route.dart';
 
 /// Cielora 首页（按 docs/information-architecture.md 落地）。
 ///
@@ -97,8 +98,8 @@ class _HomePageV2State extends State<HomePageV2> {
 
   void _openDaily() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: '每日推荐'),
+      contentRoute<void>(
+        title: '每日推荐',
         builder: (_) => SourceCatalogPage(
           player: widget.player,
           auth: widget.auth,
@@ -112,8 +113,8 @@ class _HomePageV2State extends State<HomePageV2> {
 
   void _openCatalog({required int tab, required String title}) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        settings: RouteSettings(name: title),
+      contentRoute<void>(
+        title: title,
         builder: (_) => SourceCatalogPage(
           player: widget.player,
           auth: widget.auth,

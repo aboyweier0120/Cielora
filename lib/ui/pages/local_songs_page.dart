@@ -29,6 +29,7 @@ class LocalSongsPage extends StatefulWidget {
     required this.localMusic,
     this.auth,
     this.embedded = false,
+    this.titleInTopBar = false,
     this.dense = false,
   });
 
@@ -38,6 +39,9 @@ class LocalSongsPage extends StatefulWidget {
 
   /// 挂在主框架里（左侧导航）时为 true。
   final bool embedded;
+
+  /// 作为内层路由打开时为 true：标题由外壳顶栏显示，页内不再重复（docs §2.5 A2）。
+  final bool titleInTopBar;
 
   /// 作为设置页里的一块内嵌时用紧凑标题，避免标题比分区标题还大。
   final bool dense;
@@ -442,10 +446,11 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: !widget.embedded && !widget.dense,
-        toolbarHeight: widget.dense
-            ? 56
-            : (widget.embedded ? 66 : kToolbarHeight),
+        automaticallyImplyLeading:
+            !widget.embedded && !widget.dense && !widget.titleInTopBar,
+        toolbarHeight: widget.titleInTopBar
+            ? 0
+            : (widget.dense ? 56 : (widget.embedded ? 66 : kToolbarHeight)),
         titleTextStyle:
             (widget.dense
                     ? Theme.of(context).textTheme.titleLarge
@@ -455,7 +460,10 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
                   letterSpacing: -.6,
                   color: colorScheme.onSurface,
                 ),
-        title: const Text('本地音乐'),
+        // 标题归外壳顶栏时整条标题栏收起（docs §2.5 A2）。
+        title: widget.titleInTopBar
+            ? const SizedBox.shrink()
+            : const Text('本地音乐'),
         actions: [
           AnimatedBuilder(
             animation: widget.localMusic,

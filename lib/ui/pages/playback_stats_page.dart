@@ -68,7 +68,10 @@ class _PlaybackStatsPageState extends State<PlaybackStatsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('播放统计'),
+        // 顶栏已给「← 播放统计」，页内不再重复标题与返回箭头（docs §2.5 A2）。
+        automaticallyImplyLeading: false,
+        title: const SizedBox.shrink(),
+        toolbarHeight: 44,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         actions: [

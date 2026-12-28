@@ -7,6 +7,7 @@ import '../../services/music_api.dart';
 import '../widgets/artwork.dart';
 import '../widgets/mini_player.dart';
 import 'playlist_detail_page.dart';
+import '../navigation/content_route.dart';
 
 class AlbumShopPage extends StatefulWidget {
   const AlbumShopPage({
@@ -79,12 +80,14 @@ class _AlbumShopPageState extends State<AlbumShopPage> {
       coverUrl: album.coverUrl,
     );
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: playlist.title,
         builder: (_) => PlaylistDetailPage(
           api: widget.api,
           auth: widget.auth,
           player: widget.player,
           playlist: playlist,
+          embedded: true,
         ),
       ),
     );

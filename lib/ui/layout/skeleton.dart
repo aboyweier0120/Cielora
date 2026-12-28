@@ -57,6 +57,13 @@ class LayoutSkeleton {
   static const double greetingFontSize = 15;
   static const double greetingLetterSpacing = 0;
 
+  /// 二级页标题字号（顶栏「← 标题」，docs §2.5 方案 A）。
+  ///
+  /// 比问候行高一档，落在 finesse product 固定字号阶梯的 18 档
+  /// （12 / 14 / 16 / 18 / 20 / 24）：用户要凭它知道「自己停在哪一页」，
+  /// 太小就和状态文字糊成一片。
+  static const double topBarTitleFontSize = 18;
+
   /// 音源徽标字号（比问候行小一档）。
   static const double sourceChipFontSize = 12;
 

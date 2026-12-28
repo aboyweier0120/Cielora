@@ -18,6 +18,7 @@ import '../widgets/app_section.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/source_collection_card.dart';
 import '../widgets/toast.dart';
+import '../navigation/content_route.dart';
 
 /// 搜索结果的类型。
 ///
@@ -491,11 +492,14 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final auth = widget.auth;
     if (auth == null) return;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      contentRoute<void>(
+        title: collection.title,
         builder: (_) => CollectionDetailPage(
           player: widget.player,
           auth: auth,
           collection: collection,
+          embedded: true,
+          titleInTopBar: true,
         ),
       ),
     );

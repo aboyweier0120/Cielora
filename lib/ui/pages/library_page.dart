@@ -25,6 +25,7 @@ import 'vip_info_page.dart';
 import 'local_songs_page.dart';
 import '../../controllers/local_music_controller.dart';
 import '../../core/pinyin_utils.dart';
+import '../navigation/content_route.dart';
 
 /// 歌单排序模式。
 enum _PlaylistSortMode { defaultOrder, byName, bySongCount }
@@ -112,7 +113,8 @@ class _LibraryPageState extends State<LibraryPage> {
 
   void _openPlaylist(PlaylistSummary playlist) {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: playlist.title,
         builder: (_) => PlaylistDetailPage(
           api: widget.api,
           auth: widget.auth,
@@ -124,7 +126,8 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _openSettings() {
-    Navigator.of(context).push(
+    // 设置页是整窗独立框架，必须走根路由（docs §2.5 三类例外）。
+    Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (_) => SettingsPage(
           api: widget.api,
@@ -433,7 +436,8 @@ class _LibraryPageState extends State<LibraryPage> {
                             IconButton(
                               tooltip: '播放统计',
                               onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute(
+                                contentRoute(
+                                  title: '播放统计',
                                   builder: (_) =>
                                       PlaybackStatsPage(player: widget.player),
                                 ),
@@ -458,7 +462,8 @@ class _LibraryPageState extends State<LibraryPage> {
                       child: _UserProfileHeader(
                         auth: widget.auth,
                         onOpenVip: () => Navigator.of(context).push(
-                          MaterialPageRoute(
+                          contentRoute(
+                            title: '会员权益',
                             builder: (_) =>
                                 VipInfoPage(api: widget.api, auth: widget.auth),
                           ),
@@ -481,32 +486,41 @@ class _LibraryPageState extends State<LibraryPage> {
                             : () => _openPlaylist(widget.auth.likedPlaylist!),
                         onOpenRecent: () async {
                           await Navigator.of(context).push(
-                            MaterialPageRoute(
+                            contentRoute(
+                              title: '最近播放',
                               builder: (_) => PlaybackHistoryPage(
                                 api: widget.api,
                                 auth: widget.auth,
                                 player: widget.player,
+                                embedded: true,
+                                titleInTopBar: true,
                               ),
                             ),
                           );
                           _loadRecentCover();
                         },
                         onOpenLocal: () => Navigator.of(context).push(
-                          MaterialPageRoute(
+                          contentRoute(
+                            title: '本地音乐',
                             builder: (_) => LocalSongsPage(
                               player: widget.player,
                               localMusic: widget.localMusic,
                               auth: widget.auth,
+                              embedded: true,
+                              titleInTopBar: true,
                             ),
                           ),
                         ),
                         onOpenDownloads: () => Navigator.of(context).push(
-                          MaterialPageRoute(
+                          contentRoute(
+                            title: '已下载',
                             builder: (_) => DownloadedSongsPage(
                               api: widget.api,
                               auth: widget.auth,
                               player: widget.player,
                               downloads: widget.downloads,
+                              embedded: true,
+                              titleInTopBar: true,
                             ),
                           ),
                         ),
@@ -656,7 +670,8 @@ class _LibraryPageState extends State<LibraryPage> {
                             setState(() => _expandedCloud = !_expandedCloud),
                         child: _CloudDriveSectionItem(
                           onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
+                            contentRoute(
+                              title: '我的云盘',
                               builder: (_) => CloudDrivePage(
                                 api: widget.api,
                                 auth: widget.auth,

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -6,6 +8,7 @@ import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/toast.dart';
 import 'source_catalog_page.dart';
+import '../navigation/content_route.dart';
 
 /// Cielora 发现页（按 docs/information-architecture.md §2.2 落地）。
 ///
@@ -36,9 +39,8 @@ class DiscoverPageV2 extends StatelessWidget {
     required String title,
   }) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        // 顶栏会读它当「← 标题」（docs §2.3 方案 A）。
-        settings: RouteSettings(name: title),
+      contentRoute<void>(
+        title: title,
         builder: (_) => SourceCatalogPage(
           player: player,
           auth: auth,
@@ -54,6 +56,18 @@ class DiscoverPageV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final padding = SkeletonScope.breakpointOf(context).contentPadding;
+    // 8 个模块必须在展示区一屏放完：卡宽会被内容区宽度撑大（窗口越宽 / 导航越窄，
+    // 4 列卡越大），所以卡尺寸由「宽度」和「可用高度反算的上限」取小值。
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final availableHeight =
+        screenHeight -
+        LayoutSkeleton.topBarHeight -
+        LayoutSkeleton.playerBarHeight;
+    // 页标题 28 + 间距 20 + 两段小标题(24+12)*2 + 两行之间的 gap。
+    const fixedHeight = 28 + 20 + (24 + 12) * 2 + _gap;
+    final maxCardSize =
+        ((availableHeight - padding.top - padding.bottom - fixedHeight) / 2)
+            .clamp(120.0, 320.0);
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -92,6 +106,7 @@ class DiscoverPageV2 extends StatelessWidget {
             count: 4,
             columns: _columns,
             gap: _gap,
+            maxCardSize: maxCardSize,
             cards: [
               _ModuleSpec(
                 title: '最近热歌',
@@ -147,6 +162,7 @@ class DiscoverPageV2 extends StatelessWidget {
             count: 4,
             columns: _columns,
             gap: _gap,
+            maxCardSize: maxCardSize,
             cards: [
               _ModuleSpec(
                 title: '推荐歌单',
@@ -211,6 +227,7 @@ class _Section extends StatelessWidget {
     required this.columns,
     required this.gap,
     required this.cards,
+    this.maxCardSize,
   });
 
   final String title;
@@ -219,6 +236,9 @@ class _Section extends StatelessWidget {
   final int columns;
   final double gap;
   final List<_ModuleSpec> cards;
+
+  /// 卡片边长上限（按可用高度反算），保证两行一屏放完；null = 只按宽度算。
+  final double? maxCardSize;
 
   @override
   Widget build(BuildContext context) {
@@ -265,7 +285,11 @@ class _Section extends StatelessWidget {
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
-            final size = (constraints.maxWidth - gap * (columns - 1)) / columns;
+            final byWidth =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            final size = maxCardSize == null
+                ? byWidth
+                : math.min(byWidth, maxCardSize!);
             return Wrap(
               spacing: gap,
               runSpacing: gap,

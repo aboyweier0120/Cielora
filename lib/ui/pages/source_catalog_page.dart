@@ -13,6 +13,7 @@ import '../design_tokens.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
 import 'collection_detail_page.dart';
+import '../navigation/content_route.dart';
 
 /// 插件内容浏览页：把用户导入的插件提供的「榜单」和「推荐歌单」摆出来。
 ///
@@ -340,8 +341,20 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   }
 
   Future<void> _selectSheet(CatalogItem item) async {
-    setState(() => _selectedSheet = item.collection);
-    await _loadSongs(item.collection);
+    // 点歌单卡 → 走真正的二级页：顶栏显示「← 歌单名」，导航栏与播放条常驻
+    // （docs §2.5）。不再在列表里内联展开一条「页中页」详情。
+    await Navigator.of(context).push(
+      contentRoute<void>(
+        title: item.collection.title,
+        builder: (_) => CollectionDetailPage(
+          player: widget.player,
+          auth: widget.auth,
+          collection: item.collection,
+          embedded: true,
+          titleInTopBar: true,
+        ),
+      ),
+    );
   }
 
   /// 取集合第一页曲目。
@@ -839,11 +852,14 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
 
   void _openCollection(SourceCollection collection) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      contentRoute<void>(
+        title: collection.title,
         builder: (_) => CollectionDetailPage(
           player: widget.player,
           auth: widget.auth,
           collection: collection,
+          embedded: true,
+          titleInTopBar: true,
         ),
       ),
     );

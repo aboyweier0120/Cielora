@@ -255,9 +255,11 @@ class _ShellTopBarState extends State<ShellTopBar> {
   }
 
   /// 二级页标题块：「← 标题」。占的宽度和问候行一致，右侧功能区不跳位。
+  ///
+  /// 标题字号比问候行高一档（18 vs 15）：这里是唯一的「我在哪」提示，
+  /// 太小会和状态文字糊成一片（用户 2026-12-28 拍板）。
   Widget _innerTitleBlock(BuildContext context, String title) {
     final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     return Row(
       children: [
         _InnerBackButton(tooltip: '返回（Esc）', onTap: widget.onBackFromInner),
@@ -275,11 +277,12 @@ class _ShellTopBarState extends State<ShellTopBar> {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontSize: LayoutSkeleton.greetingFontSize,
-                  letterSpacing: LayoutSkeleton.greetingLetterSpacing,
+                style: TextStyle(
+                  fontSize: LayoutSkeleton.topBarTitleFontSize,
+                  letterSpacing: -.2,
+                  height: 1.2,
                   fontWeight: FontWeight.w800,
-                  color: scheme.onSurface.withValues(alpha: .9),
+                  color: scheme.onSurface.withValues(alpha: .94),
                 ),
               ),
             ),
@@ -536,8 +539,8 @@ class _InnerBackButtonState extends State<_InnerBackButton> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
-            width: 28,
-            height: 28,
+            width: 30,
+            height: 30,
             margin: const EdgeInsets.only(
               left: LayoutSkeleton.topBarPaddingLeft,
             ),
@@ -549,7 +552,7 @@ class _InnerBackButtonState extends State<_InnerBackButton> {
             ),
             child: Icon(
               Icons.arrow_back_rounded,
-              size: 18,
+              size: 19,
               color: scheme.onSurfaceVariant,
             ),
           ),

@@ -11,6 +11,7 @@ import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import 'artist_detail_page.dart';
+import '../navigation/content_route.dart';
 
 /// 最近播放：按时间倒序列出播放过的歌，可整队列续播。
 class PlaybackHistoryPage extends StatefulWidget {
@@ -20,6 +21,7 @@ class PlaybackHistoryPage extends StatefulWidget {
     required this.auth,
     required this.player,
     this.embedded = false,
+    this.titleInTopBar = false,
   });
 
   final MusicApi api;
@@ -28,6 +30,10 @@ class PlaybackHistoryPage extends StatefulWidget {
 
   /// 挂在主框架里（左侧导航）时为 true，背景与迷你播放条由外壳提供。
   final bool embedded;
+
+  /// 作为内层路由打开时为 true：标题已经由外壳顶栏显示（「← 最近播放」），
+  /// 页内不再重复大标题与返回箭头（docs §2.5 A2）。
+  final bool titleInTopBar;
 
   @override
   State<PlaybackHistoryPage> createState() => _PlaybackHistoryPageState();
@@ -93,7 +99,8 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
     );
     if (artist.name.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: artist.name,
         builder: (_) => ArtistDetailPage(
           api: widget.api,
           auth: widget.auth,
@@ -175,6 +182,9 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
             SliverToBoxAdapter(
               child: GlassPageHeader(
                 title: '最近播放',
+                // 内层路由的标题归外壳顶栏（「← 最近播放」），页内只留副标题 + 操作。
+                showTitle: !widget.titleInTopBar,
+                showBack: widget.titleInTopBar ? false : null,
                 subtitle: '按时间倒序排，最多 200 首',
                 count: loading ? null : songs.length,
                 actions: [

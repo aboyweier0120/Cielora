@@ -10,6 +10,7 @@ import '../design_tokens.dart';
 import '../widgets/app_section.dart';
 import '../widgets/artist_album_card.dart';
 import 'playlist_detail_page.dart';
+import '../navigation/content_route.dart';
 
 /// 歌手全部专辑页（issue #188：歌手页只显示最早 20 张且无法展开）。
 ///
@@ -122,7 +123,8 @@ class _ArtistAlbumsPageState extends State<ArtistAlbumsPage> {
 
   void _openAlbum(ArtistAlbum album) {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: album.name,
         builder: (_) => PlaylistDetailPage(
           api: widget.api,
           auth: widget.auth,
@@ -131,6 +133,7 @@ class _ArtistAlbumsPageState extends State<ArtistAlbumsPage> {
             album,
             artistName: widget.artistName,
           ),
+          embedded: true,
         ),
       ),
     );
@@ -162,7 +165,14 @@ class _ArtistAlbumsPageState extends State<ArtistAlbumsPage> {
     final footer = _buildFooter(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.artistName} 的专辑')),
+      appBar: AppBar(
+        // 顶栏已给「← XX 的专辑」，页内不再重复标题与返回箭头（docs §2.5 A2）。
+        automaticallyImplyLeading: false,
+        title: const SizedBox.shrink(),
+        toolbarHeight: 8,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: CustomScrollView(

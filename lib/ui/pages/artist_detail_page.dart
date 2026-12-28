@@ -19,6 +19,7 @@ import '../widgets/state_selector.dart';
 import '../adaptive_layout.dart';
 import 'artist_albums_page.dart';
 import 'playlist_detail_page.dart';
+import '../navigation/content_route.dart';
 
 class ArtistDetailPage extends StatefulWidget {
   const ArtistDetailPage({
@@ -27,12 +28,16 @@ class ArtistDetailPage extends StatefulWidget {
     required this.auth,
     required this.artist,
     required this.player,
+    this.embedded = false,
   });
 
   final MusicApi api;
   final AuthController auth;
   final ArtistRef artist;
   final PlayerController player;
+
+  /// 作为内层路由打开时为 true：外壳已提供播放条，页内不再自带一条。
+  final bool embedded;
 
   @override
   State<ArtistDetailPage> createState() => _ArtistDetailPageState();
@@ -208,7 +213,8 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
 
   void _openAlbum(ArtistAlbum album) {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: album.name,
         builder: (_) => PlaylistDetailPage(
           api: widget.api,
           auth: widget.auth,
@@ -217,6 +223,7 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
             album,
             artistName: widget.artist.name,
           ),
+          embedded: true,
         ),
       ),
     );
@@ -226,7 +233,8 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
     final artistId = _resolvedArtistId;
     if (artistId == null || artistId.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: '${_detail?.name ?? widget.artist.name} 的专辑',
         builder: (_) => ArtistAlbumsPage(
           api: widget.api,
           auth: widget.auth,
@@ -249,6 +257,8 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
         backgroundColor: Colors.transparent,
         extendBodyBehindAppBar: true,
         appBar: AppBar(
+          // 内层路由的返回键归外壳顶栏；根层（全屏播放页里点歌手）才用自己的返回箭头。
+          automaticallyImplyLeading: !widget.embedded,
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           foregroundColor: Colors.white,
@@ -362,12 +372,13 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
                   ],
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: bottomInset + 16,
-                child: MiniPlayer(player: widget.player, auth: widget.auth),
-              ),
+              if (!widget.embedded)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: bottomInset + 16,
+                  child: MiniPlayer(player: widget.player, auth: widget.auth),
+                ),
             ],
           ),
         ),

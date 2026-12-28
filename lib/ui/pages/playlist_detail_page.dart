@@ -33,6 +33,7 @@ import '../widgets/scroll_to_list_row.dart';
 import '../widgets/scroll_to_top_button.dart';
 import '../widgets/state_selector.dart';
 import 'artist_detail_page.dart';
+import '../navigation/content_route.dart';
 
 /// 缓存中完整歌单歌曲列表的 key 后缀。
 const _fullSongsCacheSuffix = '_full';
@@ -46,6 +47,7 @@ class PlaylistDetailPage extends StatefulWidget {
     required this.playlist,
     this.initialSongs,
     this.readOnly = false,
+    this.embedded = false,
   });
 
   final MusicApi api;
@@ -54,6 +56,9 @@ class PlaylistDetailPage extends StatefulWidget {
   final PlaylistSummary playlist;
   final List<Song>? initialSongs;
   final bool readOnly;
+
+  /// 作为内层路由打开时为 true：外壳已提供播放条，页内不再自带一条。
+  final bool embedded;
 
   @override
   State<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
@@ -1037,12 +1042,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     );
     if (artist.name.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: artist.name,
         builder: (_) => ArtistDetailPage(
           api: widget.api,
           auth: widget.auth,
           artist: artist,
           player: widget.player,
+          embedded: true,
         ),
       ),
     );
@@ -1244,12 +1251,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       final info = await api.playlistInfo(playlistId);
       if (!context.mounted) return;
       Navigator.of(context).push(
-        MaterialPageRoute(
+        contentRoute(
+          title: info.title,
           builder: (_) => PlaylistDetailPage(
             api: api,
             auth: auth,
             player: player,
             playlist: info,
+            embedded: true,
           ),
         ),
       );
@@ -1260,12 +1269,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   void _openSimilarPlaylist(PlaylistSummary playlist) {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: playlist.title,
         builder: (_) => PlaylistDetailPage(
           api: widget.api,
           auth: widget.auth,
           player: widget.player,
           playlist: playlist,
+          embedded: true,
         ),
       ),
     );
@@ -1366,6 +1377,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       slivers: [
                         SliverAppBar(
                           pinned: true,
+                          // 内层路由的返回键归外壳顶栏（docs §2.5 方案 A）。
+                          automaticallyImplyLeading: !widget.embedded,
                           stretch: !_isSearching,
                           expandedHeight: _isSearching ? 0 : expandedHeight,
                           surfaceTintColor: Colors.transparent,
@@ -1647,33 +1660,40 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: bottomInset + AppLayout.miniPlayerGap,
-                  child: _selectionMode
-                      ? _SelectionBar(
-                          selectedCount: _selectedCount,
-                          allSelected: _isAllSelected,
-                          downloading: _batchDownloading,
-                          onToggleAll: _toggleSelectAll,
-                          onInvert: _toggleInvertSelection,
-                          onDownload: _selectedCount == 0
-                              ? null
-                              : _downloadSelected,
-                        )
-                      : MiniPlayer(player: widget.player, auth: widget.auth),
-                ),
+                if (_selectionMode)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: bottomInset + AppLayout.miniPlayerGap,
+                    child: _SelectionBar(
+                      selectedCount: _selectedCount,
+                      allSelected: _isAllSelected,
+                      downloading: _batchDownloading,
+                      onToggleAll: _toggleSelectAll,
+                      onInvert: _toggleInvertSelection,
+                      onDownload: _selectedCount == 0
+                          ? null
+                          : _downloadSelected,
+                    ),
+                  )
+                else if (!widget.embedded)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: bottomInset + AppLayout.miniPlayerGap,
+                    child: MiniPlayer(player: widget.player, auth: widget.auth),
+                  ),
                 if (!_selectionMode &&
                     !_isInitialLoading &&
                     _errorMessage == null)
                   Positioned(
                     left: 20,
-                    bottom:
-                        bottomInset +
-                        AppLayout.miniPlayerHeight +
-                        AppLayout.miniPlayerGap +
-                        8,
+                    bottom: widget.embedded
+                        ? bottomInset + 8
+                        : bottomInset +
+                              AppLayout.miniPlayerHeight +
+                              AppLayout.miniPlayerGap +
+                              8,
                     child: ListenableSelector<bool>(
                       listenable: widget.player.playbackTrackNotifier,
                       selector: () => widget.player.currentSong != null,

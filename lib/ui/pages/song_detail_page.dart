@@ -5,11 +5,13 @@ import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../design_tokens.dart';
 import '../widgets/app_section.dart';
+import '../navigation/content_route.dart';
 
 /// 打开歌曲详细信息页（与「查看评论」同层级，从歌曲操作弹层进入）。
 void openSongDetailPage(BuildContext context, Song song, {MusicApi? api}) {
   Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    contentRoute<void>(
+      title: '${song.title} · 歌曲信息',
       builder: (_) => SongDetailPage(song: song, api: api),
     ),
   );

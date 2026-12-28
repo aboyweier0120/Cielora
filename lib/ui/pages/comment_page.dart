@@ -9,6 +9,7 @@ import '../design_tokens.dart';
 import '../widgets/app_section.dart';
 import '../widgets/retryable_network_image.dart';
 import '../widgets/toast.dart';
+import '../navigation/content_route.dart';
 
 /// 打开评论页的统一入口（播放页封面区、歌词页、更多菜单都走这里）。
 ///
@@ -18,9 +19,12 @@ void openCommentPage(BuildContext context, Song song) {
     Toast.error('目前只支持查看酷狗 / 网易云评论');
     return;
   }
-  Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => CommentPage(song: song)));
+  Navigator.of(context).push(
+    contentRoute<void>(
+      title: '${song.title} · 评论',
+      builder: (_) => CommentPage(song: song),
+    ),
+  );
 }
 
 /// 当前歌曲是否支持查看评论（酷狗 / 网易云）。

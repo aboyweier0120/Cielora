@@ -133,7 +133,13 @@ class _VipInfoPageState extends State<VipInfoPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('会员中心')),
+      // 顶栏已给「← 会员权益」，页内不再重复标题与返回箭头（docs §2.5 A2）。
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        toolbarHeight: 8,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+      ),
       body: AdaptiveContentPadding(
         child: _isLoading
             ? const Center(child: CircularProgressIndicator(strokeWidth: 2.4))

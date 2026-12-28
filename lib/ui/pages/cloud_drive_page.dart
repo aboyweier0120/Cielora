@@ -15,6 +15,7 @@ import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import 'artist_detail_page.dart';
 import '../adaptive_layout.dart';
+import '../navigation/content_route.dart';
 
 /// 用户云盘音乐页面。
 class CloudDrivePage extends StatefulWidget {
@@ -23,11 +24,15 @@ class CloudDrivePage extends StatefulWidget {
     required this.api,
     required this.auth,
     required this.player,
+    this.embedded = false,
   });
 
   final MusicApi api;
   final AuthController auth;
   final PlayerController player;
+
+  /// 作为内层路由打开时为 true：外壳已提供播放条，页内不再自带一条。
+  final bool embedded;
 
   @override
   State<CloudDrivePage> createState() => _CloudDrivePageState();
@@ -152,12 +157,14 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
     );
     if (artist.name.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: artist.name,
         builder: (_) => ArtistDetailPage(
           api: widget.api,
           auth: widget.auth,
           artist: artist,
           player: widget.player,
+          embedded: true,
         ),
       ),
     );
@@ -182,13 +189,9 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                     expandedHeight: 174,
                     surfaceTintColor: Colors.transparent,
                     backgroundColor: Colors.transparent,
-                    title: const Text(
-                      '云盘',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                    // 顶栏已给「← 我的云盘」，折叠态不再重复标题与返回箭头。
+                    automaticallyImplyLeading: false,
+                    title: const SizedBox.shrink(),
                     flexibleSpace: FlexibleSpaceBar(
                       stretchModes: const [StretchMode.zoomBackground],
                       background: _CloudHeader(info: _info),
@@ -271,12 +274,13 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                   ],
                 ],
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: bottomInset + AppLayout.miniPlayerGap,
-                child: MiniPlayer(player: widget.player, auth: widget.auth),
-              ),
+              if (!widget.embedded)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: bottomInset + AppLayout.miniPlayerGap,
+                  child: MiniPlayer(player: widget.player, auth: widget.auth),
+                ),
             ],
           ),
         ),

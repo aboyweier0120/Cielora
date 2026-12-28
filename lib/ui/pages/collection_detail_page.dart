@@ -20,6 +20,7 @@ class CollectionDetailPage extends StatefulWidget {
     required this.collection,
     this.title,
     this.embedded = false,
+    this.titleInTopBar = false,
   });
 
   final PlayerController player;
@@ -30,6 +31,9 @@ class CollectionDetailPage extends StatefulWidget {
   final String? title;
 
   final bool embedded;
+
+  /// 作为内层路由打开时为 true：标题由外壳顶栏显示，页内不再重复（docs §2.5 A2）。
+  final bool titleInTopBar;
 
   @override
   State<CollectionDetailPage> createState() => _CollectionDetailPageState();
@@ -120,6 +124,9 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
         SliverToBoxAdapter(
           child: GlassPageHeader(
             title: widget.title ?? collection.title,
+            // 内层路由的标题归外壳顶栏（「← 名称」），页内只留副标题 + 操作。
+            showTitle: !widget.titleInTopBar,
+            showBack: widget.embedded || widget.titleInTopBar ? false : null,
             subtitle: [
               collection.kind.label,
               if (collection.subtitle != null &&
@@ -127,7 +134,6 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                 collection.subtitle!,
               if (!_loading && _songs.isNotEmpty) '${_songs.length} 首',
             ].join(' · '),
-            showBack: widget.embedded ? false : null,
             actions: [
               IconButton(
                 tooltip: '刷新',

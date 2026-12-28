@@ -6,6 +6,7 @@ import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../pages/artist_detail_page.dart';
 import 'toast.dart';
+import '../navigation/content_route.dart';
 
 /// 打开歌手详情页：
 /// - 仅支持酷狗音源，网易云/本地歌曲直接提示拦截；
@@ -29,7 +30,8 @@ Future<void> openArtistDetail({
   if (specificArtist != null) {
     if (!context.mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      contentRoute(
+        title: specificArtist.name,
         builder: (_) => ArtistDetailPage(
           api: api,
           auth: auth,
@@ -106,7 +108,8 @@ Future<void> openArtistDetail({
 
   if (selected == null || !context.mounted) return;
   Navigator.of(context).push(
-    MaterialPageRoute(
+    contentRoute(
+      title: selected!.name,
       builder: (_) => ArtistDetailPage(
         api: api,
         auth: auth,

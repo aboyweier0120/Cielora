@@ -899,8 +899,9 @@ class _AppShellState extends State<AppShell>
 /// 跟踪内容区内层路由栈，把「当前二级页标题」写给顶栏。
 ///
 /// 栈深 1 = 还在导航栏那一页（首页/发现/我的），告诉顶栏恢复问候行；
-/// 栈深 ≥2 = 进了二级页，取第 2 层的 [RouteSettings.name] 当标题。
-/// 二级页 push 时用 `RouteSettings(name: '最近热歌')` 就能让顶栏显示「← 最近热歌」。
+/// 栈深 ≥2 = 进了二级页，取**栈顶**的 [RouteSettings.name] 当标题（二级页还能再进三级，
+/// 比如 榜单 → 歌单 → 歌手，顶栏要跟着最深那一层走）。
+/// 二级页 push 时用 `contentRoute(title: '最近热歌', builder: ...)` 就能让顶栏显示「← 最近热歌」。
 class _InnerRouteTitleObserver extends NavigatorObserver {
   _InnerRouteTitleObserver(this._title);
 
@@ -908,8 +909,18 @@ class _InnerRouteTitleObserver extends NavigatorObserver {
   final List<Route<dynamic>> _stack = <Route<dynamic>>[];
 
   void _sync() {
+    // 只数「整页」路由：底部弹层 / 对话框 / 菜单（PopupRoute 系）会临时压在内层栈上，
+    // 它们不该把顶栏标题挤成「返回」。所以取最深的 PageRoute 当标题来源。
+    Route<dynamic>? top;
+    var pageDepth = 0;
+    for (final route in _stack) {
+      if (route is PageRoute) {
+        top = route;
+        pageDepth++;
+      }
+    }
     // 没起名字的二级页也必须有返回入口，标题兜底成「返回」。
-    final next = _stack.length > 1 ? (_stack[1].settings.name ?? '返回') : null;
+    final next = pageDepth > 1 ? (top?.settings.name ?? '返回') : null;
     if (_title.value != next) _title.value = next;
   }
 
