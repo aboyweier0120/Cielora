@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -63,9 +64,16 @@ class _SourcesPageState extends State<SourcesPage> {
   final Map<String, String> _lxProbe = <String, String>{};
   final Set<String> _lxProbing = <String>{};
 
+  /// MusicFree 插件检测结果：pluginId → 一句「搜索 + 取链」结论。
+  final Map<String, String> _mfProbe = <String, String>{};
+  final Set<String> _mfProbing = <String>{};
+
   bool _busy = false;
   bool _checking = false;
   bool _loading = true;
+
+  /// 找歌源很多（订阅一次导入几十个）时默认折叠，免得取链源和顺序表被挤到最下面。
+  bool _showAllPlugins = false;
   String? _message;
   bool _messageFailed = false;
 
@@ -714,25 +722,25 @@ class _SourcesPageState extends State<SourcesPage> {
     Toast.show('已取消首选');
   }
 
-  Future<void> _openRoutingSheet() async {
+  Future<void> _resetRouting() async {
     final routing = _routing;
-    if (routing == null) {
-      Toast.show('音源配置还在加载，稍后再试一下');
-      return;
+    if (routing == null) return;
+    final keys = routing.values.keys.toList(growable: false);
+    if (keys.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      for (final key in keys) {
+        await routing.setPreferred(key, null);
+      }
+      _syncRouting();
+      if (!mounted) return;
+      setState(() {});
+      Toast.show('已恢复默认：各平台按导入顺序取链');
+    } catch (error) {
+      Toast.show('恢复默认失败：$error', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    final enabled = _plugins.where((p) => p.enabled).toList(growable: false);
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => _RoutingDialog(
-        routing: routing,
-        plugins: enabled,
-        labelOf: (plugin) => plugin.manifest.name,
-        onChanged: () async {
-          _syncRouting();
-          if (mounted) setState(() {});
-        },
-      ),
-    );
   }
 
   // ------------------------------------------------------------ 检查更新
@@ -818,10 +826,19 @@ class _SourcesPageState extends State<SourcesPage> {
       context: context,
       builder: (dialogContext) => _AddSourceDialog(
         busy: _busy,
-        onImportUrl: (url, type) => _importFromUrl(url, forcedType: type),
-        onPickFile: (type) => _pickFile(forcedType: type),
-        onDropFile: (bytes, name, type) =>
-            _importBytes(bytes, name, forcedType: type),
+        onImportUrl: (url, type) => type == SourceType.lxScript
+            ? _importLxFromUrl(url)
+            : _importFromUrl(url, forcedType: type),
+        onPickFile: (type) async {
+          if (type == SourceType.lxScript) {
+            await _pickLxFile();
+            return true;
+          }
+          return _pickFile(forcedType: type);
+        },
+        onDropFile: (bytes, name, type) => type == SourceType.lxScript
+            ? _importLxText(utf8.decode(bytes, allowMalformed: true))
+            : _importBytes(bytes, name, forcedType: type),
       ),
     );
   }
@@ -850,15 +867,13 @@ class _SourcesPageState extends State<SourcesPage> {
   @override
   Widget build(BuildContext context) {
     final children = <Widget>[
-      _toolbar(context),
-      const SizedBox(height: 14),
-      if (_autoUpdate != null) _autoUpdateBar(context),
-      if (_autoUpdate != null) const SizedBox(height: 20),
-      _routingSection(context),
-      const SizedBox(height: 22),
-      _lxSection(context),
-      const SizedBox(height: 22),
+      _statusBar(context),
+      const SizedBox(height: 20),
       _installedSection(context),
+      const SizedBox(height: 26),
+      _lxSection(context),
+      const SizedBox(height: 26),
+      _orderSection(context),
       if (_message != null) ...<Widget>[
         const SizedBox(height: 14),
         _messageRow(context),
@@ -891,34 +906,61 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  Widget _toolbar(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        const Expanded(child: SizedBox.shrink()),
-        FilledButton.icon(
-          onPressed: _busy ? null : _openAddDialog,
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('添加音源'),
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+  /// 状态条：一行汇总两类源的数量，右边是唯一的两个全局动作。
+  Widget _statusBar(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final lxEnabled = _lxRecords.where((r) => r.enabled).length;
+    final mfEnabled = _plugins.where((p) => p.enabled).length;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.only(left: 16, right: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: .35),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.hub_rounded,
+            size: 17,
+            color: colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '找歌源 ${_plugins.length} 个（启用 $mfEnabled）'
+              ' · 取链源 ${_lxRecords.length} 个（启用 $lxEnabled）',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 10),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : _refresh,
-          icon: const Icon(Icons.refresh_rounded, size: 17),
-          label: const Text('重新加载'),
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: _busy ? null : _refresh,
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('重新加载'),
+          ),
+          const SizedBox(width: 4),
+          FilledButton.icon(
+            onPressed: _busy ? null : _openAddDialog,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('添加音源'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(9),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1013,76 +1055,149 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  Widget _routingSection(BuildContext context) {
+  /// 取链顺序：同一平台先试谁。只读表 + 恢复默认（后续再加拖动排序）。
+  Widget _orderSection(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final routing = _routing;
-    final assigned = routing == null ? 0 : routing.values.values.toSet().length;
-    final summary = routing == null || routing.isEmpty
-        ? '默认（自动）'
-        : '已指定 $assigned 个音源';
+    final enabled = _plugins.where((p) => p.enabled).toList(growable: false);
+    final lxEnabled = _lxRecords.any((r) => r.enabled);
+
+    final rows = <({PlatformKey platform, String first})>[];
+    for (final platform in PlatformKey.priorityOrder) {
+      final covering = <InstalledPlugin>[
+        for (final plugin in enabled)
+          if (_platformsOf(plugin).contains(platform)) plugin,
+      ];
+      if (covering.isEmpty) continue;
+      final preferredId = routing?.preferredFor(platform.key);
+      String? preferredName;
+      if (preferredId != null) {
+        for (final plugin in covering) {
+          if (plugin.id == preferredId) {
+            preferredName = plugin.manifest.name;
+            break;
+          }
+        }
+      }
+      rows.add((
+        platform: platform,
+        first: preferredName ?? '自动 · ${covering.first.manifest.name}',
+      ));
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const _SectionTitle('播放路由'),
-        const SizedBox(height: 4),
+        Row(
+          children: <Widget>[
+            const Expanded(child: _SectionTitle('取链顺序')),
+            TextButton(
+              onPressed: routing == null || routing.isEmpty || _busy
+                  ? null
+                  : _resetRouting,
+              child: const Text('恢复默认'),
+            ),
+          ],
+        ),
         Text(
-          '为各平台固定指定优先音源，失败后继续回退到其他可用线路',
+          '同一平台的歌，按这个顺序找播放地址，失败自动往下一格；'
+          '表格只反映你设过的首选，没设过的平台按导入顺序走。',
           style: TextStyle(
             fontSize: 12.5,
+            height: 1.6,
             color: colorScheme.onSurfaceVariant,
-            height: 1.5,
           ),
         ),
         const SizedBox(height: 10),
-        _HoverTile(
-          onTap: _openRoutingSheet,
-          child: Row(
-            children: <Widget>[
-              _IconBox(
-                icon: Icons.alt_route_rounded,
-                color: colorScheme.primary,
+        if (rows.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: .4),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '线路首选音源',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '指定 MusicFree 或洛雪脚本的具体音源配置',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                summary,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
+            ),
+            child: Text(
+              '导入并启用找歌源之后，这里会按平台列出取链顺序。',
+              style: TextStyle(
+                fontSize: 12.5,
                 color: colorScheme.onSurfaceVariant,
               ),
-            ],
+            ),
+          )
+        else
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: .4),
+              ),
+            ),
+            child: Column(
+              children: <Widget>[
+                _orderRow(
+                  context,
+                  first: '平台',
+                  second: '第 1 顺位',
+                  third: '洛雪兜底',
+                  header: true,
+                ),
+                for (final row in rows)
+                  _orderRow(
+                    context,
+                    first: row.platform.label,
+                    second: row.first,
+                    third: lxEnabled ? '可用' : '未启用',
+                  ),
+              ],
+            ),
           ),
-        ),
       ],
+    );
+  }
+
+  Widget _orderRow(
+    BuildContext context, {
+    required String first,
+    required String second,
+    required String third,
+    bool header = false,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final style = TextStyle(
+      fontSize: header ? 12 : 12.5,
+      fontWeight: header ? FontWeight.w600 : FontWeight.w400,
+      color: header ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
+    );
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        border: header
+            ? Border(
+                bottom: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: .45),
+                ),
+              )
+            : null,
+      ),
+      child: Row(
+        children: <Widget>[
+          SizedBox(width: 88, child: Text(first, style: style)),
+          Expanded(
+            child: Text(
+              second,
+              style: style,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          SizedBox(width: 88, child: Text(third, style: style)),
+        ],
+      ),
     );
   }
 
@@ -1115,9 +1230,7 @@ class _SourcesPageState extends State<SourcesPage> {
       setState(() => _lxProbe[record.id] = '可用：${parts.join('、')}');
     } catch (error) {
       if (!mounted) return;
-      setState(
-        () => _lxProbe[record.id] = SourceRuntime.describeError(error),
-      );
+      setState(() => _lxProbe[record.id] = SourceRuntime.describeError(error));
     } finally {
       await probed?.dispose();
       if (mounted) setState(() => _lxProbing.remove(record.id));
@@ -1130,7 +1243,9 @@ class _SourcesPageState extends State<SourcesPage> {
     try {
       await SourceRuntime.setLxScriptEnabled(record.id, value);
       await _reloadLx();
-      Toast.show(value ? '已启用「${_lxNameOf(record)}」' : '已停用「${_lxNameOf(record)}」');
+      Toast.show(
+        value ? '已启用「${_lxNameOf(record)}」' : '已停用「${_lxNameOf(record)}」',
+      );
     } catch (error) {
       Toast.show('操作失败：$error', type: ToastType.error);
     } finally {
@@ -1172,21 +1287,13 @@ class _SourcesPageState extends State<SourcesPage> {
 
   /// 只读脚本头注释拿名字，不必启动运行时。
   static String _lxNameOf(LxScriptRecord record) {
-    final lx = LxSource(
-      id: record.id,
-      script: record.script,
-      storagePath: '',
-    );
+    final lx = LxSource(id: record.id, script: record.script, storagePath: '');
     lx.readHeader();
     return lx.name;
   }
 
   static String _lxMetaOf(LxScriptRecord record) {
-    final lx = LxSource(
-      id: record.id,
-      script: record.script,
-      storagePath: '',
-    );
+    final lx = LxSource(id: record.id, script: record.script, storagePath: '');
     lx.readHeader();
     final bits = <String>[
       if (lx.version.isNotEmpty) 'v${lx.version}',
@@ -1231,87 +1338,24 @@ class _SourcesPageState extends State<SourcesPage> {
     }
   }
 
-  Future<void> _openLxImport() async {
-    final controller = TextEditingController();
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('导入洛雪取链源'),
-          content: SizedBox(
-            width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '洛雪脚本只负责「给播放地址」，不提供搜索和榜单。'
-                  '粘贴脚本地址，或选本地的 .js 文件；脚本开头要有 '
-                  '@name / @version / @author 这几行注释。',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.6,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: controller,
-                  minLines: 1,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: '脚本地址，或直接粘贴脚本内容',
-                    hintText: 'https://.../lx-source.js',
-                    isDense: true,
-                  ),
-                  onChanged: (value) => setDialogState(() {}),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await FilePicker.pickFiles(
-                      type: FileType.custom,
-                      allowedExtensions: const <String>['js', 'txt'],
-                    );
-                    if (picked.isEmpty) return;
-                    final path = picked.first.path;
-                    if (path == null) return;
-                    final text = await File(path).readAsString();
-                    controller.text = text;
-                    setDialogState(() {});
-                  },
-                  icon: const Icon(Icons.file_open_rounded, size: 16),
-                  label: const Text('选本地脚本'),
-                ),
-              ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('导入'),
-            ),
-          ],
-        ),
-      ),
-    );
-    final pasted = controller.text.trim();
-    controller.dispose();
-    if (submitted != true) return;
-    if (pasted.isEmpty) {
-      Toast.show('先粘贴脚本地址或选一个脚本文件', type: ToastType.error);
-      return;
+  /// 选一个本地的洛雪脚本文件并导入。
+  Future<void> _pickLxFile() async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const <String>['js', 'txt'],
+      );
+      if (picked.isEmpty) return;
+      final path = picked.first.path;
+      if (path == null) {
+        Toast.show('读不到这个文件', type: ToastType.error);
+        return;
+      }
+      final text = await File(path).readAsString();
+      await _importLxText(text, sourceUrl: path);
+    } catch (error) {
+      Toast.show('读取脚本失败：$error', type: ToastType.error);
     }
-    if ((pasted.startsWith('http://') || pasted.startsWith('https://')) &&
-        !pasted.contains('\n')) {
-      await _importLxFromUrl(pasted);
-      return;
-    }
-    await _importLxText(pasted);
   }
 
   Future<void> _importLxFromUrl(String url) async {
@@ -1339,11 +1383,14 @@ class _SourcesPageState extends State<SourcesPage> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Expanded(child: _SectionTitle('取链源（洛雪 LX）')),
-            TextButton.icon(
-              onPressed: _busy ? null : _openLxImport,
-              icon: const Icon(Icons.add_link_rounded, size: 16),
-              label: const Text('导入脚本'),
+            const _SectionTitle('取链源（洛雪 LX）'),
+            const SizedBox(width: 8),
+            Text(
+              '${_lxRecords.length} 个 · 启用 ${_lxRecords.where((r) => r.enabled).length}',
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -1370,7 +1417,7 @@ class _SourcesPageState extends State<SourcesPage> {
             ),
             child: Text(
               '还没有取链源。很多 MusicFree 插件能搜到歌却拿不到地址（平台接口要签名或被限流），'
-              '这时补一个洛雪脚本就能播了。',
+              '这时补一个洛雪脚本就能播了 —— 点上方「添加音源」，选「洛雪取链脚本」。',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.6,
@@ -1427,9 +1474,7 @@ class _SourcesPageState extends State<SourcesPage> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _lxMetaOf(record).isEmpty
-                          ? '洛雪自定义源'
-                          : _lxMetaOf(record),
+                      _lxMetaOf(record).isEmpty ? '洛雪自定义源' : _lxMetaOf(record),
                       style: TextStyle(
                         fontSize: 12,
                         color: colorScheme.onSurfaceVariant,
@@ -1481,13 +1526,24 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  Widget _installedSection(BuildContext context) {    final colorScheme = Theme.of(context).colorScheme;
+  Widget _installedSection(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabledCount = _plugins.where((p) => p.enabled).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Expanded(child: _SectionTitle('已安装音源')),
+            const _SectionTitle('找歌源（MusicFree 插件）'),
+            const SizedBox(width: 8),
+            Text(
+              '${_plugins.length} 个 · 启用 $enabledCount',
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const Spacer(),
             TextButton.icon(
               onPressed: _checking ? null : _checkUpdates,
               icon: const Icon(Icons.sync_rounded, size: 16),
@@ -1496,14 +1552,25 @@ class _SourcesPageState extends State<SourcesPage> {
           ],
         ),
         Text(
-          'MusicFree 与洛雪脚本统一管理，点卡片查看线路详情和检测状态',
+          '负责搜索、榜单、歌单；它拿不到播放地址时，由下面的取链源补上。',
           style: TextStyle(fontSize: 12.5, color: colorScheme.onSurfaceVariant),
         ),
+        if (_autoUpdate != null) ...<Widget>[
+          const SizedBox(height: 10),
+          _autoUpdateBar(context),
+        ],
         const SizedBox(height: 12),
         if (_plugins.isEmpty)
           _emptyCard(context)
         else
-          for (var i = 0; i < _plugins.length; i++) ...<Widget>[
+          for (
+            var i = 0;
+            i <
+                (_showAllPlugins
+                    ? _plugins.length
+                    : math.min(6, _plugins.length));
+            i++
+          ) ...<Widget>[
             _SourceCard(
               plugin: _plugins[i],
               busy: _busy,
@@ -1512,7 +1579,10 @@ class _SourcesPageState extends State<SourcesPage> {
               hasUpdate: _updates.containsKey(_plugins[i].id),
               canUp: i > 0,
               canDown: i < _plugins.length - 1,
+              probing: _mfProbing.contains(_plugins[i].id),
+              probe: _mfProbe[_plugins[i].id],
               onOpen: () => _openDetail(_plugins[i]),
+              onProbe: () => _probePlugin(_plugins[i]),
               onToggle: (value) => _toggle(_plugins[i], value),
               onUp: () => _move(_plugins[i], -1),
               onDown: () => _move(_plugins[i], 1),
@@ -1522,8 +1592,75 @@ class _SourcesPageState extends State<SourcesPage> {
             ),
             if (i != _plugins.length - 1) const SizedBox(height: 12),
           ],
+        if (_plugins.length > 6)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () =>
+                  setState(() => _showAllPlugins = !_showAllPlugins),
+              child: Text(
+                _showAllPlugins ? '收起，只看前 6 个' : '展开全部 ${_plugins.length} 个',
+              ),
+            ),
+          ),
       ],
     );
+  }
+
+  /// 检测一个 MusicFree 插件：搜一首 → 取一次链，告诉用户它到底能不能听。
+  Future<void> _probePlugin(InstalledPlugin plugin) async {
+    if (_mfProbing.contains(plugin.id)) return;
+    setState(() => _mfProbing.add(plugin.id));
+    try {
+      final songs = await SourceRuntime.searchInSource(
+        plugin.id,
+        '周杰伦',
+        limit: 3,
+      );
+      if (songs.isEmpty) {
+        if (!mounted) return;
+        setState(() => _mfProbe[plugin.id] = '搜索没有结果，这个插件可能已失效或只支持特定内容');
+        return;
+      }
+      final track =
+          SourceRuntime.trackFor(songs.first) ??
+          SourceRuntime.trackFromSongId(songs.first);
+      if (track == null) {
+        if (!mounted) return;
+        setState(
+          () => _mfProbe[plugin.id] = '搜到 ${songs.length} 首，但曲目信息不完整，取不了地址',
+        );
+        return;
+      }
+      try {
+        final resolved = await SourceRuntime.ensure().then(
+          (manager) => manager.resolve(
+            track,
+            quality: Quality.q128,
+            allowCrossSource: true,
+          ),
+        );
+        if (!mounted) return;
+        setState(() {
+          _mfProbe[plugin.id] =
+              '搜索 ✓ ${songs.length} 首 · 取链 ✓ ${resolved.quality.key}';
+        });
+      } on SourceFailure catch (failure) {
+        if (!mounted) return;
+        setState(
+          () => _mfProbe[plugin.id] =
+              '搜索 ✓ ${songs.length} 首 · 取链 ✗ ${failure.message}',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () =>
+            _mfProbe[plugin.id] = '检测失败：${SourceRuntime.describeError(error)}',
+      );
+    } finally {
+      if (mounted) setState(() => _mfProbing.remove(plugin.id));
+    }
   }
 
   Widget _emptyCard(BuildContext context) {
@@ -1725,7 +1862,10 @@ class _SourceCard extends StatefulWidget {
     required this.hasUpdate,
     required this.canUp,
     required this.canDown,
+    required this.probing,
+    required this.probe,
     required this.onOpen,
+    required this.onProbe,
     required this.onToggle,
     required this.onUp,
     required this.onDown,
@@ -1741,7 +1881,10 @@ class _SourceCard extends StatefulWidget {
   final bool hasUpdate;
   final bool canUp;
   final bool canDown;
+  final bool probing;
+  final String? probe;
   final VoidCallback onOpen;
+  final VoidCallback onProbe;
   final ValueChanged<bool> onToggle;
   final VoidCallback onUp;
   final VoidCallback onDown;
@@ -1906,10 +2049,29 @@ class _SourceCardState extends State<_SourceCard> {
                                 ],
                               ),
                             ],
+                            if (widget.probe != null) ...<Widget>[
+                              const SizedBox(height: 8),
+                              Text(
+                                widget.probe!,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.5,
+                                  color: widget.probe!.contains('✗')
+                                      ? colorScheme.error
+                                      : colorScheme.primary,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: widget.busy || widget.probing
+                            ? null
+                            : widget.onProbe,
+                        child: Text(widget.probing ? '检测中…' : '检测'),
+                      ),
                       Switch(
                         value: plugin.enabled,
                         onChanged: widget.busy
@@ -2154,20 +2316,16 @@ class _AddSourceDialog extends StatefulWidget {
 }
 
 class _AddSourceDialogState extends State<_AddSourceDialog> {
-  static const _typeAuto = SourceType.musicFree;
-  static const _typeLx = SourceType.lxScript;
-
   int _typeIndex = 0;
   int _modeIndex = 0;
   final TextEditingController _url = TextEditingController();
   String? _pickedName;
   bool _dragging = false;
 
-  SourceType? get _forcedType => switch (_typeIndex) {
-    1 => _typeAuto,
-    2 => _typeLx,
-    _ => null,
-  };
+  bool get _isLx => _typeIndex == 1;
+
+  SourceType get _forcedType =>
+      _isLx ? SourceType.lxScript : SourceType.musicFree;
 
   @override
   void dispose() {
@@ -2192,7 +2350,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
                 children: <Widget>[
                   const Expanded(
                     child: Text(
-                      '导入音源配置',
+                      '添加音源',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -2206,7 +2364,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
                 ],
               ),
               Text(
-                '支持 MusicFree 插件与洛雪脚本，默认自动识别类型',
+                '两类源分工不同：找歌源负责搜索、榜单、歌单；取链源只在找不到播放地址时补一个地址。',
                 style: TextStyle(
                   fontSize: 12.5,
                   color: colorScheme.onSurfaceVariant,
@@ -2218,9 +2376,8 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
               _Segmented<int>(
                 value: _typeIndex,
                 items: const <(int, String)>[
-                  (0, '自动识别'),
-                  (1, 'MusicFree'),
-                  (2, '洛雪脚本'),
+                  (0, 'MusicFree 找歌源'),
+                  (1, '洛雪取链脚本'),
                 ],
                 onChanged: (value) => setState(() => _typeIndex = value),
               ),
@@ -2252,7 +2409,9 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '支持单脚本 .js 地址、插件清单 .json 地址，也可以直接粘贴脚本源码',
+                  _isLx
+                      ? '洛雪脚本只出播放地址，不参与搜索与榜单；支持 .js 地址，也可以直接粘贴脚本源码'
+                      : '支持单脚本 .js 地址、插件清单 .json 地址，也可以直接粘贴脚本源码',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: colorScheme.onSurfaceVariant,
@@ -2397,214 +2556,6 @@ class _FieldLabel extends StatelessWidget {
         color: Theme.of(context).colorScheme.onSurface,
       ),
     );
-  }
-}
-
-/// 「线路首选音源」弹窗：逐个平台指定优先插件。
-class _RoutingDialog extends StatelessWidget {
-  const _RoutingDialog({
-    required this.routing,
-    required this.plugins,
-    required this.labelOf,
-    required this.onChanged,
-  });
-
-  final SourceRouting routing;
-  final List<InstalledPlugin> plugins;
-  final String Function(InstalledPlugin) labelOf;
-  final Future<void> Function() onChanged;
-
-  static const List<PlatformKey> _platforms = <PlatformKey>[
-    PlatformKey.wy,
-    PlatformKey.kw,
-    PlatformKey.tx,
-    PlatformKey.kg,
-    PlatformKey.mg,
-    PlatformKey.sd,
-  ];
-
-  String _nameOf(String? id) {
-    if (id == null) return '默认（自动）';
-    for (final plugin in plugins) {
-      if (plugin.id == id) return labelOf(plugin);
-    }
-    return '默认（自动）';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const Expanded(
-                    child: Text(
-                      '线路首选音源',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                  ),
-                ],
-              ),
-              Text(
-                '为每个平台指定优先使用的音源，未指定的按插件顺序自动选择',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 14),
-              for (final platform in _platforms)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _RoutingRow(
-                    platform: platform,
-                    current: routing.preferredFor(platform.key),
-                    currentLabel: _nameOf(routing.preferredFor(platform.key)),
-                    plugins: plugins,
-                    labelOf: labelOf,
-                    onPick: (id) async {
-                      await routing.setPreferred(platform.key, id);
-                      await onChanged();
-                    },
-                  ),
-                ),
-              const SizedBox(height: 6),
-              Text(
-                '每个平台可分别指定，修改会立即保存',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RoutingRow extends StatefulWidget {
-  const _RoutingRow({
-    required this.platform,
-    required this.current,
-    required this.currentLabel,
-    required this.plugins,
-    required this.labelOf,
-    required this.onPick,
-  });
-
-  final PlatformKey platform;
-  final String? current;
-  final String currentLabel;
-  final List<InstalledPlugin> plugins;
-  final String Function(InstalledPlugin) labelOf;
-  final Future<void> Function(String? id) onPick;
-
-  @override
-  State<_RoutingRow> createState() => _RoutingRowState();
-}
-
-class _RoutingRowState extends State<_RoutingRow> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          onTap: _pick,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
-              color: _hover
-                  ? colorScheme.primary.withValues(alpha: .06)
-                  : colorScheme.surfaceContainerLow.withValues(alpha: .45),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: _hover
-                    ? colorScheme.primary.withValues(alpha: .40)
-                    : colorScheme.outlineVariant.withValues(alpha: .35),
-              ),
-            ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    widget.platform.label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                Text(
-                  widget.currentLabel,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _pick() async {
-    final picked = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: Text('${widget.platform.label} · 首选音源'),
-        children: <Widget>[
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop(''),
-            child: const Text('默认（自动）'),
-          ),
-          for (final plugin in widget.plugins)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(plugin.id),
-              child: Text(widget.labelOf(plugin)),
-            ),
-        ],
-      ),
-    );
-    if (picked == null) return;
-    await widget.onPick(picked.isEmpty ? null : picked);
-    if (mounted) setState(() {});
   }
 }
 
