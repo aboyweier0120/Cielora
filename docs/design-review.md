@@ -91,3 +91,4 @@
 - 黑白双主题都要过一遍，不能只验浅色。
 - 字体只用已审计过许可的那套（见 PRD §3.7）。
 - 任何布局改动先出尺寸规格表，再动代码。
+- **弹层按宽度分派**：≥760 用居中模态对话框（`showChoiceDialog` / `showAdaptiveChoice`，480–540 宽、圆角 14、右上 ×、右下取消），<760 用底部弹出（`showModalBottomSheet`，drag handle、圆角 18）。同一个选项不要再写两套样式；设置页里凡是「点一行 → 选一个值」的交互一律走 `lib/ui/widgets/choice_dialog.dart`，不用裸 `AlertDialog`、不用裸 `showModalBottomSheet`。

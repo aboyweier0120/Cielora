@@ -28,6 +28,7 @@ import '../widgets/settings_tiles.dart';
 import '../widgets/window_controls.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
+import '../widgets/choice_dialog.dart';
 import '../widgets/toast.dart';
 import 'about_page.dart';
 import 'appearance_settings_page.dart';
@@ -525,52 +526,23 @@ class _SettingsPageState extends State<SettingsPage> {
         : player.autoPlayOnStartupEnabled
         ? 2
         : 0;
-    final options = [
-      (0, '不自动播放', '打开应用后停留在首页，由你手动选择播放'),
-      (1, '恢复上次播放列表', '自动加载并播放上一次播放的列表'),
-      (2, '播放推荐歌单', '自动加载并播放推荐歌单'),
-    ];
-    final selected = await showModalBottomSheet<int>(
+    final selected = await showChoiceDialog<int>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '启动时',
-                  style: Theme.of(
-                    sheetContext,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                for (final item in options) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      item.$1 == current
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: item.$1 == current
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(item.$2),
-                    subtitle: Text(item.$3),
-                    onTap: () => Navigator.of(sheetContext).pop(item.$1),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+      title: '启动时',
+      options: const [
+        ChoiceOption(
+          value: 0,
+          label: '不自动播放',
+          subtitle: '打开应用后停留在首页，由你手动选择播放',
+        ),
+        ChoiceOption(
+          value: 1,
+          label: '恢复上次播放列表',
+          subtitle: '自动加载并播放上一次播放的列表',
+        ),
+        ChoiceOption(value: 2, label: '播放推荐歌单', subtitle: '自动加载并播放推荐歌单'),
+      ],
+      current: current,
     );
     if (selected == null) return;
     if (selected == 0) {
@@ -596,57 +568,22 @@ class _SettingsPageState extends State<SettingsPage> {
         )
         .toList();
     final current = _closeBehavior ?? CloseBehavior.ask;
-    final selected = await showModalBottomSheet<CloseBehavior>(
+    final selected = await showChoiceDialog<CloseBehavior>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '关闭窗口时',
-                  style: Theme.of(
-                    sheetContext,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                for (final item in options)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      item == current
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: item == current
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(CloseBehaviorStore.labelOf(item)),
-                    subtitle: Text(CloseBehaviorStore.hintOf(item)),
-                    onTap: () => Navigator.of(sheetContext).pop(item),
-                  ),
-              ],
-            ),
+      title: '关闭窗口时',
+      options: [
+        for (final item in options)
+          ChoiceOption(
+            value: item,
+            label: CloseBehaviorStore.labelOf(item),
+            subtitle: CloseBehaviorStore.hintOf(item),
           ),
-        );
-      },
+      ],
+      current: current,
     );
     if (selected == null) return;
     setState(() => _closeBehavior = selected);
     await CloseBehaviorStore.save(selected);
-  }
-
-  String _audioInterruptionSummary(PlayerController player) {
-    final parts = <String>[];
-    if (!player.audioInterruptionEnabled) parts.add('已阻止打断');
-    if (player.autoResumeAfterInterruption) parts.add('自动恢复');
-    return parts.isEmpty ? '未开启' : parts.join(' · ');
   }
 
   Future<void> _selectDefaultAudioQuality(BuildContext context) async {
@@ -673,65 +610,51 @@ class _SettingsPageState extends State<SettingsPage> {
     PlayerController player,
   ) async {
     var value = player.lyricOffsetMs;
-    await showModalBottomSheet<void>(
+    await showAdaptiveChoice<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
+      title: '歌词延迟',
+      description: '歌词比声音慢时向左调（提前），比声音快时向右调（延后）。',
+      builder: (panelContext, close) {
         return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          builder: (context, setPanelState) {
+            final textTheme = Theme.of(context).textTheme;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Text(
+                    _lyricOffsetLabel(value),
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                Slider(
+                  value: value.toDouble().clamp(-2000, 2000),
+                  min: -2000,
+                  max: 2000,
+                  divisions: 40,
+                  label: '${value}ms',
+                  onChanged: (v) => setPanelState(() => value = v.round()),
+                ),
+                Row(
                   children: [
-                    Text(
-                      '歌词延迟',
-                      style: Theme.of(sheetContext).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w900),
+                    TextButton(
+                      onPressed: () => setPanelState(() => value = 0),
+                      child: const Text('重置'),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '歌词比声音慢时向左调（提前），比声音快时向右调（延后）。',
-                      style: Theme.of(sheetContext).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Text(
-                        _lyricOffsetLabel(value),
-                        style: Theme.of(sheetContext).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    Slider(
-                      value: value.toDouble().clamp(-2000, 2000),
-                      min: -2000,
-                      max: 2000,
-                      divisions: 40,
-                      label: '${value}ms',
-                      onChanged: (v) => setSheetState(() => value = v.round()),
-                    ),
-                    Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => setSheetState(() => value = 0),
-                          child: const Text('重置'),
-                        ),
-                        const Spacer(),
-                        FilledButton(
-                          onPressed: () {
-                            player.setLyricOffsetMs(value);
-                            Navigator.of(sheetContext).pop();
-                          },
-                          child: const Text('保存'),
-                        ),
-                      ],
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: () {
+                        player.setLyricOffsetMs(value);
+                        close();
+                      },
+                      child: const Text('保存'),
                     ),
                   ],
                 ),
-              ),
+              ],
             );
           },
         );
@@ -809,53 +732,26 @@ class _DownloadsSettingsBlockState extends State<_DownloadsSettingsBlock> {
 
   /// 文件名顺序二选一，用同层弹层完成，不跳页面。
   Future<void> _selectFileNameOrder() async {
-    await showModalBottomSheet<void>(
+    final selected = await showChoiceDialog<bool>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        final selected = downloads.downloadTitleFirst;
-        Widget option(bool titleFirst, String title, String sample) {
-          final checked = titleFirst == selected;
-          return ListTile(
-            leading: Icon(
-              checked
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-            ),
-            title: Text(title),
-            subtitle: Text(sample),
-            onTap: () async {
-              await downloads.setDownloadTitleFirst(titleFirst);
-              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-              if (mounted) setState(() {});
-            },
-          );
-        }
-
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '下载文件名格式',
-                    style: Theme.of(sheetContext).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w900),
-                  ),
-                ),
-              ),
-              option(false, '歌手 - 歌曲名', '周杰伦-晴天[高品]-KG_HASH.mp3'),
-              option(true, '歌曲名 - 歌手', '晴天-周杰伦[高品]-KG_HASH.mp3'),
-              const SizedBox(height: 12),
-            ],
-          ),
-        );
-      },
+      title: '下载文件名格式',
+      options: const [
+        ChoiceOption(
+          value: false,
+          label: '歌手 - 歌曲名',
+          subtitle: '周杰伦-晴天[高品]-KG_HASH.mp3',
+        ),
+        ChoiceOption(
+          value: true,
+          label: '歌曲名 - 歌手',
+          subtitle: '晴天-周杰伦[高品]-KG_HASH.mp3',
+        ),
+      ],
+      current: downloads.downloadTitleFirst,
     );
+    if (selected == null) return;
+    await downloads.setDownloadTitleFirst(selected);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -989,46 +885,20 @@ class _CacheSettingsBlockState extends State<_CacheSettingsBlock> {
     if (downloads == null) return;
 
     final currentLimit = downloads.playCacheLimit;
-    final options = [
-      (label: '100 MB', value: 100 * 1024 * 1024),
-      (label: '300 MB', value: 300 * 1024 * 1024),
-      (label: '500 MB', value: 500 * 1024 * 1024),
-      (label: '1 GB', value: 1024 * 1024 * 1024),
-      (label: '2 GB', value: 2 * 1024 * 1024 * 1024),
-      (label: '5 GB', value: 5 * 1024 * 1024 * 1024),
-      (label: '无限制', value: -1),
-    ];
-
-    final selected = await showDialog<int>(
+    final selected = await showChoiceDialog<int>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('设置播放缓存上限'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: options.map((opt) {
-                return RadioListTile<int>(
-                  title: Text(opt.label),
-                  value: opt.value,
-                  // ignore: deprecated_member_use
-                  groupValue: currentLimit,
-                  // ignore: deprecated_member_use
-                  onChanged: (val) {
-                    Navigator.of(dialogContext).pop(val);
-                  },
-                );
-              }).toList(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('取消'),
-            ),
-          ],
-        );
-      },
+      title: '设置播放缓存上限',
+      description: '缓存越满越省流量；到上限后会自动清掉最早的部分。',
+      options: const [
+        ChoiceOption(value: 100 * 1024 * 1024, label: '100 MB'),
+        ChoiceOption(value: 300 * 1024 * 1024, label: '300 MB'),
+        ChoiceOption(value: 500 * 1024 * 1024, label: '500 MB'),
+        ChoiceOption(value: 1024 * 1024 * 1024, label: '1 GB'),
+        ChoiceOption(value: 2 * 1024 * 1024 * 1024, label: '2 GB'),
+        ChoiceOption(value: 5 * 1024 * 1024 * 1024, label: '5 GB'),
+        ChoiceOption(value: -1, label: '无限制'),
+      ],
+      current: currentLimit,
     );
 
     if (selected != null && mounted) {

@@ -11,6 +11,7 @@ import '../../services/music_api.dart';
 import '../design_tokens.dart';
 import '../widgets/app_section.dart';
 import '../widgets/brand_mark.dart';
+import '../widgets/choice_dialog.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/toast.dart';
@@ -43,6 +44,10 @@ class AboutPage extends StatefulWidget {
   static final Uri releasesApi = Uri.parse(
     'https://api.github.com/repos/$repoOwner/$repoName/releases/latest',
   );
+
+  /// 打赏卡开关：二维码还没落地前保持 false，避免两块空占位像坏图。
+  /// 非 const，避免静态分析把 `if (false)` 分支报成 dead code。
+  static bool showDonateCard = false;
 
   final MusicApi api;
   final PlayerController? player;
@@ -232,9 +237,11 @@ class _AboutPageState extends State<AboutPage> {
                 ],
               ),
               const SizedBox(height: 14),
-              _DonateCard(),
+              // 打赏入口先不展示：收款码还没有落地，两块空占位看起来像坏图。
+              // 等二维码放进来把常量开关打 true 即可，卡片代码保留。
+              if (AboutPage.showDonateCard) _DonateCard(),
               const SizedBox(height: 14),
-              _FontLicenseCard(onOpen: _showFontLicense),
+              _LicenseCard(onOpen: _showLicense),
               if (_versions.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 const AppSectionHeader(title: '更新日志'),
@@ -264,24 +271,42 @@ class _AboutPageState extends State<AboutPage> {
     );
   }
 
-  void _showFontLicense() {
-    showDialog<void>(
+  Future<void> _showLicense() async {
+    await showAdaptiveChoice<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('界面字体'),
-        content: const SingleChildScrollView(
-          child: Text(
-            '拉丁字母与数字使用 Inter（SIL Open Font License 1.1，允许免费商用与随软件分发）。\n\n'
-            '中文使用系统字体回退（Windows 为微软雅黑），不随软件打包，避免许可与体积问题。\n\n'
-            '完整许可见 THIRD_PARTY_NOTICES.md 与 docs/typography.md。',
-          ),
+      title: '开源许可与第三方组件',
+      maxWidth: 540,
+      cancelLabel: '关闭',
+      builder: (dialogContext, close) => const Padding(
+        padding: EdgeInsets.only(top: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('应用本体', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 4),
+            Text(
+              'Cielora 以 AGPL-3.0 开源：可自由使用、修改、分发；'
+              '修改后以网络服务形式提供时，需同样开放源码。',
+            ),
+            SizedBox(height: 14),
+            Text('第三方组件', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 4),
+            Text('Flutter / Dart（BSD-3-Clause）、just_audio（MIT）、'
+                'media_kit（MIT）、dio（MIT）、archive（MIT）、'
+                'QuickJS（MIT）、shared_preferences 等插件（BSD-3-Clause）。'),
+            SizedBox(height: 14),
+            Text('字体', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 4),
+            Text('拉丁字母与数字使用 Inter（SIL Open Font License 1.1，'
+                '允许免费商用与随软件分发）。中文使用系统字体回退'
+                '（Windows 为微软雅黑），不随软件打包，避免许可与体积问题。'),
+            SizedBox(height: 14),
+            Text('完整清单', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 4),
+            Text('逐条许可见仓库根目录 THIRD_PARTY_NOTICES.md 与 docs/typography.md。'),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
       ),
     );
   }
@@ -690,8 +715,8 @@ class _DonateSlot extends StatelessWidget {
   }
 }
 
-class _FontLicenseCard extends StatelessWidget {
-  const _FontLicenseCard({required this.onOpen});
+class _LicenseCard extends StatelessWidget {
+  const _LicenseCard({required this.onOpen});
 
   final VoidCallback onOpen;
 
@@ -705,11 +730,15 @@ class _FontLicenseCard extends StatelessWidget {
       onTap: onOpen,
       child: Row(
         children: [
-          Icon(Icons.text_fields_rounded, size: 18, color: scheme.onSurface),
+          Icon(
+            Icons.verified_user_outlined,
+            size: 18,
+            color: scheme.onSurface,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              '界面字体：Inter + 系统中文字体回退（均可免费商用）',
+              '开源许可与第三方组件：AGPL-3.0 · 依赖 · 字体',
               style: textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -771,24 +800,39 @@ class _VersionCard extends StatelessWidget {
         ),
         children: [
           for (final line in version.items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6, right: 8),
-                    child: Icon(Icons.circle, size: 4),
-                  ),
-                  Expanded(
-                    child: Text(
-                      line,
-                      style: textTheme.bodySmall?.copyWith(height: 1.6),
+            if (line.startsWith(ChangelogVersion.sectionPrefix))
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    line.substring(ChangelogVersion.sectionPrefix.length),
+                    style: textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
                     ),
                   ),
-                ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6, right: 8),
+                      child: Icon(Icons.circle, size: 4),
+                    ),
+                    Expanded(
+                      child: Text(
+                        line,
+                        style: textTheme.bodySmall?.copyWith(height: 1.6),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
         ],
       ),
     );
@@ -806,6 +850,9 @@ class ChangelogVersion {
   final String version;
   final List<String> items;
   final String date;
+
+  /// items 里分节标题的哨兵前缀，避免和真正的列表项混淆。
+  static const sectionPrefix = '\u0000';
 
   /// 解析 `## v0.1.0 (2026-12-26)` 这种结构，列表项以 `- ` 开头。
   static List<ChangelogVersion> parse(String content) {
@@ -845,6 +892,11 @@ class ChangelogVersion {
       }
       if (line.startsWith('# ')) continue;
       if (currentVersion == null) continue;
+      if (line.startsWith('### ')) {
+        // 分节小标题：用哨兵前缀传给渲染层，不当作一条 bullet。
+        items.add('$sectionPrefix${line.substring(4).trim()}');
+        continue;
+      }
       final text = line.replaceFirst(RegExp(r'^[-*]\s+'), '');
       if (text.startsWith('##')) continue;
       items.add(text.replaceAll('`', ''));

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../adaptive_layout.dart';
 import '../widgets/liquid_glass_ui.dart';
+import '../widgets/choice_dialog.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/status_bar_overlay.dart';
 
@@ -33,105 +34,44 @@ class AppearanceSettingsPage extends StatelessWidget {
   }
 
   Future<void> _selectCarModeScale(BuildContext context) async {
-    final scaleLabels = <double, String>{
+    final labels = <double, String>{
       0.85: '0.85x（紧凑 / 较低 DPI）',
       1.0: '1.0x（标准）',
       1.15: '1.15x（适度放大 / 默认推荐）',
       1.3: '1.3x（大号 / 宽屏）',
       1.5: '1.5x（特大 / 远视距）',
     };
-
-    final selected = await showModalBottomSheet<double>(
+    final selected = await showChoiceDialog<double>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '车机界面缩放',
-                  style: Theme.of(
-                    sheetContext,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                for (final scale in ThemeController.carModeScaleOptions) ...[
-                  ListTile(
-                    title: Text(scaleLabels[scale] ?? '${scale}x'),
-                    trailing: theme.carModeScale == scale
-                        ? Icon(
-                            Icons.check_rounded,
-                            color: Theme.of(sheetContext).colorScheme.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(scale),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+      title: '车机界面缩放',
+      options: [
+        for (final scale in ThemeController.carModeScaleOptions)
+          ChoiceOption(value: scale, label: labels[scale] ?? '${scale}x'),
+      ],
+      current: theme.carModeScale,
     );
-
     if (selected != null) {
       await theme.setCarModeScale(selected);
     }
   }
 
   Future<void> _selectFontScale(BuildContext context) async {
-    final selected = await showModalBottomSheet<double>(
+    final selected = await showChoiceDialog<double>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '字体大小',
-                  style: Theme.of(
-                    sheetContext,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                for (final scale in ThemeController.fontScaleOptions) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      scale == theme.fontScale
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: scale == theme.fontScale
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(_fontScaleLabel(scale)),
-                    subtitle: Text(
-                      scale == 1.0
-                          ? '默认大小'
-                          : scale == 1.1
-                          ? '整体放大 10%'
-                          : '整体放大 20%',
-                    ),
-                    onTap: () => Navigator.of(sheetContext).pop(scale),
-                  ),
-                ],
-              ],
-            ),
+      title: '字体大小',
+      options: [
+        for (final scale in ThemeController.fontScaleOptions)
+          ChoiceOption(
+            value: scale,
+            label: _fontScaleLabel(scale),
+            subtitle: scale == 1.0
+                ? '默认大小'
+                : scale == 1.1
+                ? '整体放大 10%'
+                : '整体放大 20%',
           ),
-        );
-      },
+      ],
+      current: theme.fontScale,
     );
     if (selected != null) {
       await theme.setFontScale(selected);
@@ -139,52 +79,27 @@ class AppearanceSettingsPage extends StatelessWidget {
   }
 
   Future<void> _selectThemeMode(BuildContext context) async {
-    final colorScheme = Theme.of(context).colorScheme;
-    final options = [
-      (ThemeMode.system, '跟随系统', '自动匹配系统深浅色设置'),
-      (ThemeMode.light, '白天（白）', '纯白底 + 黑色主色的白玻璃'),
-      (ThemeMode.dark, '夜间（黑）', '纯黑底 + 白色主色的黑玻璃'),
-    ];
-    final selected = await showModalBottomSheet<ThemeMode>(
+    final selected = await showChoiceDialog<ThemeMode>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: colorScheme.surface,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '外观模式',
-                  style: Theme.of(
-                    sheetContext,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                for (final item in options) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      item.$1 == theme.themeMode
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: item.$1 == theme.themeMode
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(item.$2),
-                    subtitle: Text(item.$3),
-                    onTap: () => Navigator.of(sheetContext).pop(item.$1),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+      title: '外观模式',
+      options: const [
+        ChoiceOption(
+          value: ThemeMode.system,
+          label: '跟随系统',
+          subtitle: '自动匹配系统深浅色设置',
+        ),
+        ChoiceOption(
+          value: ThemeMode.light,
+          label: '白天（白）',
+          subtitle: '纯白底 + 黑色主色的白玻璃',
+        ),
+        ChoiceOption(
+          value: ThemeMode.dark,
+          label: '夜间（黑）',
+          subtitle: '纯黑底 + 白色主色的黑玻璃',
+        ),
+      ],
+      current: theme.themeMode,
     );
     if (selected != null) {
       await theme.setThemeMode(selected);
