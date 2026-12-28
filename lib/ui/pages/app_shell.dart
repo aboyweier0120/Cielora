@@ -73,7 +73,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell>
     with SingleTickerProviderStateMixin {
-  // 0=首页, 1=每日推荐, 2=排行榜, 3=播放列表(最近播放/已下载/本地音乐)
+  // 0=首页, 1=发现（每日推荐+排行榜）, 2=我的（播放列表：最近播放/已下载/本地音乐）
   var _index = 0;
   final _navigatorKey = GlobalKey<NavigatorState>();
 
@@ -144,20 +144,14 @@ class _AppShellState extends State<AppShell>
       localMusic: widget.localMusic,
       onSwitchToMyTab: _switchToMyTab,
     );
-    // 排行榜改为「插件榜单」：内容全部来自用户导入的 MusicFree 插件，
-    // 内置接口版的 RankPage 先留着，等 MusicFree 通道稳定后再整页替换。
-    final rankPage = SourceCatalogPage(
-      player: widget.player,
-      auth: widget.auth,
-      embedded: true,
-      title: '排行榜',
-    );
-    final dailyPage = SourceCatalogPage(
+    // 排行榜 / 每日推荐合并进「发现」：一个页面两个 tab，
+    // 左栏因此从四项收成三项（首页 / 发现 / 我的），后续再长收藏、歌单也有地方放。
+    final discoverPage = SourceCatalogPage(
       player: widget.player,
       auth: widget.auth,
       embedded: true,
       initialTab: 1,
-      title: '每日推荐',
+      title: '发现',
     );
     final historyPage = PlaybackHistoryPage(
       api: widget.api,
@@ -186,12 +180,10 @@ class _AppShellState extends State<AppShell>
       theme: widget.theme,
       localMusic: widget.localMusic,
     );
-    // 顺序必须与左栏 tabs 完全一致：
-    // 0 首页 / 1 每日推荐 / 2 排行榜 / 3 播放列表（最近播放+已下载+本地音乐）
+    // 顺序必须与左栏 tabs 完全一致：0 首页 / 1 发现（每日推荐+排行榜）/ 2 我的（播放列表）
     final pages = <Widget>[
       homePage,
-      dailyPage,
-      rankPage,
+      discoverPage,
       PlaylistsHubPage(
         history: historyPage,
         downloads: downloadsPage,
@@ -199,8 +191,8 @@ class _AppShellState extends State<AppShell>
       ),
     ];
     _portraitPages = pages;
-    // 车机保留原来的精简顺序：首页 / 我的 / 排行榜
-    _carPages = [homePage, libraryPage, rankPage];
+    // 车机同样三项：首页 / 发现 / 资料库
+    _carPages = [homePage, discoverPage, libraryPage];
   }
 
   void _setOverlayState({bool? visible, bool? occluded}) {
@@ -612,8 +604,8 @@ class _AppShellState extends State<AppShell>
   int _getPortraitIndex() => _index.clamp(0, _portraitPages.length - 1);
 
   void _setPortraitIndex(int index) {
-    // 左栏顺序与 _portraitPages 一一对应（首页/每日推荐/排行榜/播放列表），
-    // 直接按索引取页，不再做旧版 4 项的下标重映射。
+    // 左栏顺序与 _portraitPages 一一对应（首页/发现/我的），
+    // 直接按索引取页，不再做下标重映射。
     setState(() => _index = index.clamp(0, _portraitPages.length - 1));
   }
 
@@ -994,7 +986,7 @@ class _AppShellState extends State<AppShell>
   }
 
   Widget _buildCarTopNavBar(BuildContext context, ColorScheme colorScheme) {
-    final tabs = ['我的', '推荐', '排行榜'];
+    final tabs = ['首页', '发现', '我的'];
     final topInset = MediaQuery.paddingOf(context).top;
     return Container(
       // 顶部加上状态栏高度，避免导航栏内容被状态栏遮挡
@@ -1544,20 +1536,11 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
     final collapsed = _collapsed;
     final tabs = <_RailTab>[
       const _RailTab('首页', Icons.home_outlined, Icons.home_rounded),
+      const _RailTab('发现', Icons.explore_outlined, Icons.explore_rounded),
       const _RailTab(
-        '每日推荐',
-        Icons.auto_awesome_outlined,
-        Icons.auto_awesome_rounded,
-      ),
-      const _RailTab(
-        '排行榜',
-        Icons.leaderboard_outlined,
-        Icons.leaderboard_rounded,
-      ),
-      const _RailTab(
-        '播放列表',
-        Icons.queue_music_outlined,
-        Icons.queue_music_rounded,
+        '我的',
+        Icons.library_music_outlined,
+        Icons.library_music_rounded,
       ),
     ];
 
@@ -1999,11 +1982,11 @@ class _KaBottomDock extends StatelessWidget {
                           onTap: () => onTap(0),
                         ),
                         _KaDockDestination(
-                          icon: Icons.leaderboard_rounded,
-                          activeIcon: Icons.leaderboard_rounded,
-                          label: '排行榜',
-                          isSelected: currentIndex == 2,
-                          onTap: () => onTap(2),
+                          icon: Icons.explore_outlined,
+                          activeIcon: Icons.explore_rounded,
+                          label: '发现',
+                          isSelected: currentIndex == 1,
+                          onTap: () => onTap(1),
                         ),
                         Expanded(
                           child: _CenterPlayerDisc(
@@ -2012,11 +1995,11 @@ class _KaBottomDock extends StatelessWidget {
                           ),
                         ),
                         _KaDockDestination(
-                          icon: Icons.queue_music_outlined,
-                          activeIcon: Icons.queue_music_rounded,
-                          label: '播放列表',
-                          isSelected: currentIndex == 3,
-                          onTap: () => onTap(3),
+                          icon: Icons.library_music_outlined,
+                          activeIcon: Icons.library_music_rounded,
+                          label: '我的',
+                          isSelected: currentIndex == 2,
+                          onTap: () => onTap(2),
                         ),
                       ],
                     ),
