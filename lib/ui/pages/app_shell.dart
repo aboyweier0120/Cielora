@@ -857,6 +857,7 @@ class _AppShellState extends State<AppShell>
               query: _searchQuery,
               refreshTick: _searchRefresh,
               onSearchKeyword: _submitSearch,
+              onRequestSearchFocus: () => _searchFocusNode.requestFocus(),
             ),
           ),
         ],

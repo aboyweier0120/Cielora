@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -10,9 +8,11 @@ import '../../models/music_models.dart';
 import '../../sources/music_source.dart';
 import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
+import '../../services/app_events.dart';
 import '../../services/search_history_service.dart';
 import '../layout/skeleton.dart';
 import '../pages/collection_detail_page.dart';
+import '../settings_section.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_section.dart';
 import '../widgets/glass_page.dart';
@@ -57,6 +57,7 @@ class SearchResultsView extends StatefulWidget {
     this.auth,
     this.refreshTick,
     this.onSearchKeyword,
+    this.onRequestSearchFocus,
   });
 
   final PlayerController player;
@@ -72,6 +73,9 @@ class SearchResultsView extends StatefulWidget {
 
   /// 未搜索态点历史词时，交回外壳去填输入框并提交。
   final ValueChanged<String>? onSearchKeyword;
+
+  /// 空态里的「换个关键词」：把焦点交回顶栏搜索框，不让用户自己去找。
+  final VoidCallback? onRequestSearchFocus;
 
   @override
   State<SearchResultsView> createState() => _SearchResultsViewState();
@@ -335,23 +339,80 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     });
   }
 
-  /// 默认选中「命中最多的源」；全 0 就选第一个，把失败原因摆出来。
+  /// 默认选中「按音源顺序第一个有结果的源」。
+  ///
+  /// 不按命中数选：命中数随关键词变，选中块每搜一次就跳到别处，chip 条
+  /// 看起来像在乱动（docs v2 第 1 条）。没有绿源时退到第一个没失败的源。
   String? _bestId() {
-    String? best;
-    var bestCount = 0;
     for (final source in _sources) {
       final query = _queries[source.id];
       if (query == null || query.failed) continue;
-      if (query.count > bestCount) {
-        bestCount = query.count;
-        best = source.id;
-      }
+      if (query.count > 0) return source.id;
     }
-    if (best != null) return best;
+    for (final source in _sources) {
+      final query = _queries[source.id];
+      if (query != null && !query.failed) return source.id;
+    }
     for (final source in _sources) {
       if (_queries.containsKey(source.id)) return source.id;
     }
     return null;
+  }
+
+  /// 「看别的源」：下一个有结果的源，不是下一个空源。
+  _SourceQuery? _nextWithHits() {
+    for (final source in _sources) {
+      if (source.id == _selectedId) continue;
+      final query = _queries[source.id];
+      if (query == null || query.failed || query.count == 0) continue;
+      return query;
+    }
+    return null;
+  }
+
+  /// 单源重试：只重打这一个源，不重启整批（docs v2 第 4 条）。
+  Future<void> _retrySource(_SourceQuery query) async {
+    final keyword = widget.query.trim();
+    if (keyword.isEmpty) return;
+    final seq = _serial;
+    setState(() {
+      query.loading = true;
+      query.error = null;
+    });
+    try {
+      if (_type == SearchResultType.song) {
+        final songs = await SourceRuntime.searchInSource(
+          query.source.id,
+          keyword,
+          page: query.page,
+        ).timeout(_sourceTimeout);
+        if (!mounted || seq != _serial) return;
+        setState(() {
+          query.songs = songs;
+          query.hasMore = songs.length >= 30;
+          query.loading = false;
+        });
+      } else {
+        final items = await SourceRuntime.searchCollectionsInSource(
+          query.source.id,
+          _type.scope,
+          keyword,
+          page: query.page,
+        ).timeout(_sourceTimeout);
+        if (!mounted || seq != _serial) return;
+        setState(() {
+          query.collections = items;
+          query.hasMore = items.length >= 30;
+          query.loading = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted || seq != _serial) return;
+      setState(() {
+        query.error = SourceRuntime.describeError(error);
+        query.loading = false;
+      });
+    }
   }
 
   Future<void> _searchRemaining() async {
@@ -445,11 +506,13 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final breakpoint = SkeletonScope.breakpointOf(context);
     final padding = breakpoint.contentPadding;
     final anyLoading = _queries.values.any((query) => query.loading);
+    final failureCount = _failures.length;
     final summary = anyLoading
         ? '正在找…'
         : (_searchedIds.isEmpty
               ? '还没搜'
-              : '${_searchedIds.length} 个源 · $_hitTotal 命中');
+              : '${_searchedIds.length} 个源 · $_hitTotal 命中'
+                    '${failureCount > 0 ? ' · $failureCount 个失败' : ''}');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -623,7 +686,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             ),
             const SizedBox(width: 4),
             Text(
-              '其余 ${rest.length} 个源',
+              '其余 ${rest.length} 个源 · 未搜',
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
           ],
@@ -709,41 +772,141 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       return _historyPanel(breakpoint);
     }
 
+    // 一个源都还没回包时先给骨架，别把「加载中」画成「没找到」。
+    final anyLoading = _queries.values.any((q) => q.loading);
+    // 搜过的源全部 0 命中（含全部失败）：给一张汇总空态，把搜过谁、谁失败、
+    // 下一步都摆出来，而不是把某一个源的空态放大成整页结论。
+    if (!anyLoading &&
+        _queries.isNotEmpty &&
+        _queries.values.every((q) => q.count == 0)) {
+      return _noHitsState();
+    }
+
     final query = _current;
     if (query == null) return _skeleton(breakpoint);
+    if (query.loading) return _skeleton(breakpoint);
 
     final empty = _type == SearchResultType.song
         ? query.songs.isEmpty
         : query.collections.isEmpty;
     if (empty) {
+      final next = _nextWithHits();
       if (query.failed) {
         return AppEmptyState(
           icon: Icons.wifi_off_rounded,
           title: '「${query.source.name}」没返回结果',
           subtitle: query.error,
-          action: FilledButton.tonal(
-            onPressed: () => _runSearch(force: true),
-            child: const Text('再试一次'),
+          action: _emptyActions(
+            primaryLabel: '再试一次',
+            onPrimary: () => _retrySource(query),
+            next: next,
           ),
         );
       }
-      final names = _queries.values
-          .where((q) => !q.failed)
-          .map((q) => q.source.name)
-          .take(4)
-          .join('、');
       return AppEmptyState(
         icon: Icons.search_off_rounded,
-        title:
-            '「${query.source.name}」没有找到「${widget.query.trim()}」相关${_type.label}',
-        subtitle: names.isEmpty
-            ? '换个音源或者换个关键词试试。'
-            : '已经搜过 $names；换个源、换成英文名或换个关键词试试。',
+        title: '「${query.source.name}」没找到「${widget.query.trim()}」',
+        subtitle: next == null
+            ? '这个源里就没有，换个关键词、换成英文名，或者去音源页看看它是否还能用。'
+            : '这个源里没有，但「${next.source.name}」有 ${next.count} 条。',
+        action: next == null
+            ? null
+            : _emptyActions(primaryLabel: '看 ${next.source.name}', onPrimary: () {
+                setState(() {
+                  _selectedId = next.source.id;
+                  _userPicked = true;
+                });
+              }),
       );
     }
 
     if (_type == SearchResultType.song) return _songList(breakpoint, query);
     return _collectionGrid(breakpoint, query);
+  }
+
+  /// 空态下面这排按钮：主操作 + 「换个关键词」把焦点交回顶栏。
+  Widget _emptyActions({
+    required String primaryLabel,
+    required VoidCallback onPrimary,
+    _SourceQuery? next,
+  }) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: WrapAlignment.center,
+      children: [
+        FilledButton.tonal(onPressed: onPrimary, child: Text(primaryLabel)),
+        if (next != null)
+          TextButton(
+            onPressed: () {
+              setState(() {
+                _selectedId = next.source.id;
+                _userPicked = true;
+              });
+            },
+            child: Text('看 ${next.source.name}'),
+          ),
+        if (widget.onRequestSearchFocus != null)
+          TextButton(
+            onPressed: widget.onRequestSearchFocus,
+            child: const Text('换个关键词'),
+          ),
+      ],
+    );
+  }
+
+  /// 搜过的源全都没结果：一句标题说清搜了谁，失败原因摆一行，再给两条出路。
+  ///
+  /// 这是「全部失败」态，和单个源的空态不是一件事（docs v2 §4）。
+  Widget _noHitsState() {
+    final keyword = widget.query.trim();
+    final names = <String>[
+      for (final source in _sources)
+        if (_queries.containsKey(source.id)) source.name,
+    ];
+    final head = names.take(3).join('、');
+    final scope = names.length > 3 ? '$head 等 ${names.length} 个源' : head;
+    final failures = _failures;
+    final reasons = failures
+        .take(3)
+        .map((query) {
+          final reason = (query.error ?? '').replaceAll('\n', ' ');
+          final short = reason.length > 24
+              ? '${reason.substring(0, 24)}…'
+              : reason;
+          return '${query.source.name} $short';
+        })
+        .join(' · ');
+    final tail = failures.length > 3 ? ' 等 ${failures.length} 个' : '';
+    final rest = _unsearched.length;
+    final subtitle = failures.isEmpty
+        ? (rest > 0
+              ? '$scope 里都没有。点 chip 条末尾的「其余 $rest 个源」再捞一遍，或换个关键词。'
+              : '$scope 里都没有。换个关键词、换成英文名，或去音源页看看这些源是否还能用。')
+        : '$scope 里都没有。失败原因：$reasons$tail';
+    return AppEmptyState(
+      icon: Icons.search_off_rounded,
+      title: '$scope 都没有找到「$keyword」',
+      subtitle: subtitle,
+      action: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          if (widget.onRequestSearchFocus != null)
+            FilledButton.tonal(
+              onPressed: widget.onRequestSearchFocus,
+              child: const Text('换个关键词'),
+            ),
+          TextButton(
+            onPressed: () => AppEvents.requestOpenSettings(
+              section: SettingsSection.source,
+            ),
+            child: const Text('去音源页'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 未搜索态的搜索历史：胶囊流 + 右侧清空。
