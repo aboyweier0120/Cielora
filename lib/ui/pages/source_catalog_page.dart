@@ -484,10 +484,16 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       subtitle: sourceCount == 0
           ? '内容全部来自你导入的音源插件'
           : '内容来自你导入的 $sourceCount 个音源 · 不内置任何榜单',
+      // 在展示区里打开时，标题已经在外壳顶栏（「← 标题」）上：
+      // 页内不再重复一遍大标题，只留合规说明那一行（docs §2.5 方案 A2）。
+      showTitle: !widget.embedded,
       showBack: widget.embedded ? false : null,
       actions: [
         IconButton(
           tooltip: '刷新',
+          iconSize: 19,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
           onPressed: _loading ? null : () => _loadCatalog(force: true),
           icon: const Icon(Icons.refresh_rounded),
         ),

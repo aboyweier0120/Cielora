@@ -109,6 +109,7 @@ class GlassPageHeader extends StatelessWidget {
     this.countUnit = '首',
     this.actions = const <Widget>[],
     this.showBack,
+    this.showTitle = true,
     this.topPadding = 18,
   });
 
@@ -120,6 +121,14 @@ class GlassPageHeader extends StatelessWidget {
 
   /// null = 自动判断（能 pop 就显示返回键）。
   final bool? showBack;
+
+  /// 页内是否再写一遍标题。
+  ///
+  /// 二级页只在内容展示区里显示、标题已经搬到外壳顶栏（「← 标题」）时置
+  /// false：页内只剩一行副标题和右侧操作，避免同一个标题出现两遍、
+  /// 也把那 50 来 px 还给列表（见 docs/information-architecture.md §2.5）。
+  final bool showTitle;
+
   final double topPadding;
 
   @override
@@ -127,6 +136,32 @@ class GlassPageHeader extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final canPop = showBack ?? Navigator.of(context).canPop();
+
+    // 标题已由外壳顶栏承担：只留副标题那一行，高度还给内容。
+    // 左缩进取 14，和下面的 tab 行 / 筛选行对齐。
+    if (!showTitle) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: subtitle == null
+                  ? const SizedBox.shrink()
+                  : Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+            ),
+            ...actions,
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: EdgeInsets.fromLTRB(18, topPadding, 14, 6),
