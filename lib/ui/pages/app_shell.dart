@@ -34,7 +34,7 @@ import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
 import 'downloaded_songs_page.dart';
-import 'home_page.dart';
+import 'home_page_v2.dart';
 import 'library_page.dart';
 import 'local_songs_page.dart';
 import 'playback_history_page.dart';
@@ -134,7 +134,7 @@ class _AppShellState extends State<AppShell>
   }
 
   void _rebuildCachedPages() {
-    final homePage = HomePage(
+    final homePage = HomePageV2(
       api: widget.api,
       auth: widget.auth,
       player: widget.player,
@@ -142,7 +142,6 @@ class _AppShellState extends State<AppShell>
       theme: widget.theme,
       downloads: widget.downloads,
       localMusic: widget.localMusic,
-      onSwitchToMyTab: _switchToMyTab,
     );
     // 排行榜 / 每日推荐合并进「发现」：一个页面两个 tab，
     // 左栏因此从四项收成三项（首页 / 发现 / 我的），后续再长收藏、歌单也有地方放。
