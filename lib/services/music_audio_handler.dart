@@ -407,10 +407,14 @@ class MusicAudioHandler extends BaseAudioHandler
 
   /// 网络音源切换的兜底超时。
   ///
-  /// `setUrl` 默认 `preload: true`，需要等播放器进入 ready；慢速网络下首次
-  /// 缓冲超过 10s 很常见。卡死只发生在原生加载阶段，不能用本地文件的短超时
-  /// 误杀仍在正常缓冲的网络流，因此单独给 30s。
-  static const Duration defaultNetworkSourceLoadTimeout = Duration(seconds: 30);
+  /// 原本给 30s，理由是慢速网络首次缓冲久。实测代价太大：原生播放器真的卡在
+  /// WinRT `Opening` 时，一轮「超时 → 重建 → 重试」就要 30s + 5s + 30s，连续
+  /// 几次切歌叠起来 90 秒就把主线程拖到系统判定 AppHang（见 2026-12-28 日志，
+  /// 15:20:04 / 15:20:34 / 15:21:04 三连超时后 15:22:30 挂起）。
+  ///
+  /// 10s 足够覆盖正常首缓冲；超过 10s 还没 ready 的流，用户实际体验也是
+  /// 「点了半天不出声」，宁可失败得快一点让它换源，也不要拖着整机。
+  static const Duration defaultNetworkSourceLoadTimeout = Duration(seconds: 10);
 
   /// 单次音源切换实际使用的超时，测试可注入更短的值。
   final Duration sourceLoadTimeout;

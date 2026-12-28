@@ -1461,12 +1461,14 @@ class PlayerController extends ChangeNotifier {
 
   /// 单轮音源切换的硬上限。
   ///
-  /// [MusicAudioHandler.loadSong] 自己已有超时（网络音源 30s、本地 10s，
+  /// [MusicAudioHandler.loadSong] 自己已有超时（网络音源 10s、本地 10s，
   /// 超时后重置并重试一次），这里是第二道闸：串行链上还有暂停/静音/起播
   /// 确认等其它 await，任何一处意外挂起都会让整条链停摆。上限必须明显大于
-  /// 「加载超时 + 重置 + 重试」的最坏耗时，否则会抢在下层超时之前误判。
+  /// 「加载超时 + 重置 + 重试」的最坏耗时（10s + 5s + 10s），否则会抢在下层
+  /// 超时之前误判；同时不能太大 —— 90s 的旧值让一次卡死足以把主线程拖到系统
+  /// 判定 AppHang（2026-12-28 日志）。
   /// 这个 bug 的表现就是「一直加载、重启才好」，因此不能只靠下层自律。
-  static const Duration defaultSourceChangeCeiling = Duration(seconds: 90);
+  static const Duration defaultSourceChangeCeiling = Duration(seconds: 35);
 
   /// 实际生效的上限，测试可注入更短的值。
   late final Duration _sourceChangeCeiling =
@@ -1510,6 +1512,15 @@ class PlayerController extends ChangeNotifier {
 
   bool _isResettingPlatform = false;
 
+  /// 上一次重建原生播放器的时间。
+  ///
+  /// 重建后仍然超时，说明卡死不是「播放器状态脏了」而是音源/网络本身的问题，
+  /// 冷却期内不再重复重建，让失败快速浮到界面上。
+  DateTime? _lastPlatformResetAt;
+
+  /// 重建冷却窗口：窗口内再次超时就直接放弃该曲。
+  static const Duration defaultPlatformResetCooldown = Duration(seconds: 20);
+
   /// 重建卡死的原生播放器。
   ///
   /// 只在音源切换超时后调用：此时原生播放器多半停在 WinRT 的 `Opening` 状态，
@@ -1545,6 +1556,10 @@ class PlayerController extends ChangeNotifier {
   /// 加载音源；遇到原生播放器卡死时重建播放器并重试一次。
   ///
   /// 用户看到的应当是「重新加载了一下就好了」，而不是「必须重启软件」。
+  ///
+  /// 重建只给一次机会：短时间内的第二次卡死说明重建也救不回来（同一首或同一
+  /// 音源反复卡在 `Opening`），此时直接放弃这一首并报错，让用户换源/换歌 ——
+  /// 继续重置只会一章一章地白等 timeout，累积到系统判定 AppHang。
   Future<void> _loadSongIntoHandler({
     required Song song,
     required String url,
@@ -1560,12 +1575,27 @@ class PlayerController extends ChangeNotifier {
         queueIndex: queueIndex,
       );
     } on SourceSwapTimeoutException {
+      final now = DateTime.now();
+      final lastReset = _lastPlatformResetAt;
+      final rebuiltRecently =
+          lastReset != null &&
+          now.difference(lastReset) < defaultPlatformResetCooldown;
+      if (rebuiltRecently) {
+        // 刚重建过还是超时：不再重建，直接放弃这一首（用户会看到失败提示）。
+        debugPrint(
+          '[Cielora][playback] source swap timed out again within '
+          '${defaultPlatformResetCooldown.inSeconds}s after a rebuild, '
+          'giving up on ${song.hash.isEmpty ? song.id : song.hash}',
+        );
+        rethrow;
+      }
       debugPrint(
         '[Cielora][playback] source swap timed out for ${song.hash.isEmpty ? song.id : song.hash}, '
         'rebuilding native player and retrying',
       );
       // 即使已有更新请求排队，也必须先重置卡死的原生播放器再让出串行链，
       // 避免后续切歌继承卡死状态再白等一整个超时周期；重置完成后再跳过旧曲重试。
+      _lastPlatformResetAt = now;
       if (!await _audioHandler.resetAudioPlatform()) rethrow;
       if (requestSerial != null && requestSerial != _playRequestSerial) {
         return;
