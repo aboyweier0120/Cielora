@@ -13,13 +13,11 @@ import '../design_tokens.dart';
 import '../settings_section.dart';
 import '../widgets/status_bar_overlay.dart';
 
-import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/download_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../controllers/theme_controller.dart';
 import '../../controllers/local_music_controller.dart';
-import '../../services/app_update_service.dart';
 import '../../services/cache_service.dart';
 import '../../services/close_behavior.dart';
 import '../../services/music_api.dart';
@@ -33,11 +31,11 @@ import '../widgets/audio_quality_sheet.dart';
 import '../widgets/toast.dart';
 import 'about_page.dart';
 import 'appearance_settings_page.dart';
-import 'log_viewer_page.dart';
 import 'personalization_settings_page.dart';
 import 'sources_page.dart';
 import 'audio_interruption_settings_page.dart';
 import 'desktop_lyrics_settings_page.dart';
+import 'diagnostics_block.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -90,19 +88,14 @@ class _SettingsPageState extends State<SettingsPage> {
     (id: SettingsSection.lyric, label: '歌词', icon: Icons.lyrics_outlined),
     (id: SettingsSection.appearance, label: '外观', icon: Icons.palette_outlined),
     (id: SettingsSection.local, label: '下载', icon: Icons.download_outlined),
-    (id: SettingsSection.storage, label: '存储与诊断', icon: Icons.storage_outlined),
+    (id: SettingsSection.storage, label: '存储', icon: Icons.storage_outlined),
+    (
+      id: SettingsSection.diagnostics,
+      label: '诊断',
+      icon: Icons.troubleshoot_rounded,
+    ),
     (id: SettingsSection.about, label: '关于', icon: Icons.info_outline_rounded),
   ];
-
-  static const Map<SettingsSection, String> _sectionHints = {
-    SettingsSection.source: '应用不内置任何音源。导入你自己的插件后，搜索、榜单与歌单才会出现在各页面。',
-    SettingsSection.play: '音质、启动行为与音频中断处理，都只影响这台设备。',
-    SettingsSection.lyric: '桌面歌词外观、显示时机与歌词延迟。',
-    SettingsSection.appearance: '黑白双主题、配色与字体，整屏视觉都在这里决定。',
-    SettingsSection.local: '下载文件放在哪、叫什么名字，以及要不要单独存一份歌词。',
-    SettingsSection.storage: '缓存占用、运行日志与问题排查入口。',
-    SettingsSection.about: '版本信息、更新日志与开源许可。',
-  };
 
   SettingsSection _section = SettingsSection.source;
 
@@ -147,11 +140,7 @@ class _SettingsPageState extends State<SettingsPage> {
               constraints: const BoxConstraints(maxWidth: 900),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(0, 6, 0, 40),
-                children: [
-                  _buildSectionHeader(context),
-                  const SizedBox(height: 14),
-                  ..._sectionChildren(context),
-                ],
+                children: [..._sectionChildren(context)],
               ),
             ),
           ),
@@ -212,36 +201,6 @@ class _SettingsPageState extends State<SettingsPage> {
     navigator.push(PlayerRoute(player, auth));
   }
 
-  /// 右栏顶部的分区标题与一句说明，避免内容区"凭空开始"。
-  Widget _buildSectionHeader(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
-    final current = _sections.firstWhere((item) => item.id == _section);
-    if (!wide) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          current.label,
-          style: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.w800,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          _sectionHints[current.id] ?? '',
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.4,
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }
-
   /// 设置页自己的左侧一级菜单：一行一个菜单名，不挂副标题。
   Widget _buildSectionRail(BuildContext context) {
     return ListView(
@@ -278,6 +237,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _localSectionChildren(context);
       case SettingsSection.storage:
         return _storageSectionChildren(context);
+      case SettingsSection.diagnostics:
+        return _diagnosticsSectionChildren(context);
       case SettingsSection.about:
         return _aboutSectionChildren(context);
     }
@@ -515,55 +476,38 @@ class _SettingsPageState extends State<SettingsPage> {
     return [_DownloadsSettingsBlock(downloads: dl)];
   }
 
-  // ---------------------------------------------------------------- 存储与诊断
+  // ---------------------------------------------------------------- 存储
 
   List<Widget> _storageSectionChildren(BuildContext context) {
-    return [
-      if (!kIsWeb) ...[
-        // 缓存占用与清理直接铺在右栏，不再弹「缓存管理」。
-        _CacheSettingsBlock(cache: cache, downloads: downloads),
-        const SizedBox(height: 22),
-      ],
-      SettingsCard(
-        children: [
-          SettingsTile(
-            icon: Icons.receipt_long_rounded,
-            title: '运行日志与诊断',
-            subtitle: kIsWeb ? '查看和复制当前运行日志' : '实时日志就在下面，可搜索、复制与导出',
-            onTap: null,
-          ),
-        ],
-      ),
-      const SizedBox(height: 16),
-      // 日志视窗内嵌（固定高度，自己滚动），不再跳页。
-      const LogViewerPage(embedded: true),
-    ];
+    if (kIsWeb) {
+      return [
+        SettingsCard(
+          children: [
+            const SettingsTile(
+              icon: Icons.cloud_off_rounded,
+              title: 'Web 预览版没有本地缓存',
+              subtitle: '缓存、日志与诊断都在桌面端可用',
+              onTap: null,
+            ),
+          ],
+        ),
+      ];
+    }
+    // 缓存占用与清理直接铺在右栏，不再弹「缓存管理」。
+    return [_CacheSettingsBlock(cache: cache, downloads: downloads)];
+  }
+
+  // ---------------------------------------------------------------- 诊断
+
+  List<Widget> _diagnosticsSectionChildren(BuildContext context) {
+    return const [DiagnosticsBlock()];
   }
 
   // ---------------------------------------------------------------- 关于
 
   List<Widget> _aboutSectionChildren(BuildContext context) {
+    // 顶部那张「关于 Cielora / 开源许可」双行卡与下面的品牌卡内容重复，删掉。
     return [
-      SettingsCard(
-        children: [
-          SettingsTile(
-            icon: Icons.info_outline_rounded,
-            title: '关于 ${AppConfig.appName}',
-            subtitle: AppUpdateService.isSupportedPlatform
-                ? '版本 ${AppConfig.appVersion}、更新日志与检查更新都在下面'
-                : '版本 ${AppConfig.appVersion} 与更新日志都在下面',
-            onTap: null,
-          ),
-          const SettingsDivider(),
-          const SettingsTile(
-            icon: Icons.gavel_rounded,
-            title: '开源许可',
-            subtitle: 'AGPL-3.0 · 只提供播放器与插件接口，不提供任何音乐内容',
-          ),
-        ],
-      ),
-      const SizedBox(height: 16),
-      // 关于页整块内嵌，更新检查、仓库地址、打赏都在同一栏里。
       SizedBox(height: 660, child: AboutPage(api: api, embedded: true)),
     ];
   }
@@ -970,7 +914,7 @@ class _DownloadsSettingsBlockState extends State<_DownloadsSettingsBlock> {
   }
 }
 
-/// 「存储与诊断」里的缓存块：占用、清理与上限，全部内嵌。
+/// 「存储」里的缓存块：占用、清理与上限，全部内嵌。
 class _CacheSettingsBlock extends StatefulWidget {
   const _CacheSettingsBlock({this.cache, this.downloads});
 

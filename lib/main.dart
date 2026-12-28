@@ -23,6 +23,7 @@ import 'services/app_events.dart';
 import 'services/close_behavior.dart';
 import 'services/deep_link_service.dart';
 import 'services/device_info_service.dart';
+import 'services/diagnostics_service.dart';
 import 'services/log_service.dart';
 import 'services/window_bridge.dart';
 import 'sources/source_runtime.dart';
@@ -102,6 +103,15 @@ Future<void> main() async {  WidgetsFlutterBinding.ensureInitialized();
 
   await Future.wait<void>([logInit, themeInit, searchUiInit]);
   final audioHandler = await audioHandlerFuture;
+
+  // 诊断哨兵：启动时判定上次是否异常退出，并每 30 秒写一次心跳，
+  // 真卡死时至少能算出「跑到多久断的」。
+  unawaited(DiagnosticsService.instance.beginSession());
+  if (!kIsWeb) {
+    Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(DiagnosticsService.instance.heartbeat());
+    });
+  }
 
   _installMainThreadWatchdog();
   runApp(
@@ -216,7 +226,11 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
         case 'show':
           unawaited(WindowBridge.showWindow());
         case 'quit':
-          unawaited(WindowBridge.quitApp());
+          unawaited(
+            DiagnosticsService.instance
+                .endSession()
+                .then((_) => WindowBridge.quitApp()),
+          );
       }
     };
   }
@@ -227,6 +241,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
     final behavior = _closeBehavior ?? await CloseBehaviorStore.load();
     switch (behavior) {
       case CloseBehavior.quit:
+        await DiagnosticsService.instance.endSession();
         await WindowBridge.quitApp();
         return;
       case CloseBehavior.tray:
@@ -251,6 +266,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
       await CloseBehaviorStore.save(remembered);
     }
     if (result.action == CloseAction.quit) {
+      await DiagnosticsService.instance.endSession();
       await WindowBridge.quitApp();
     } else {
       await WindowBridge.hideToTray();
