@@ -41,8 +41,28 @@ import 'ui/widgets/macos_window_drag_area.dart';
 import 'ui/widgets/close_confirm_dialog.dart';
 import 'ui/widgets/toast.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+/// 主线程卡顿看门狗：每 500ms 打一次点，真卡住时把缺口写进日志。
+///
+/// Windows 判「未响应」看的是消息循环 5 秒不转；用户只看到白窗，事后完全
+/// 无从下手。有了这条日志就能对上「卡了多久、卡在哪一步之后」（按时间戳
+/// 和其余日志对齐），不必猜。
+void _installMainThreadWatchdog() {
+  var last = DateTime.now();
+  Timer.periodic(const Duration(milliseconds: 500), (timer) {
+    final now = DateTime.now();
+    final gap = now.difference(last).inMilliseconds;
+    last = now;
+    if (gap >= 1200) {
+      LogService.instance.record(
+        '主线程阻塞 ${gap}ms',
+        level: LogLevel.warning,
+        tag: 'ui',
+      );
+    }
+  });
+}
+
+Future<void> main() async {  WidgetsFlutterBinding.ensureInitialized();
   // 只在 Linux 注册 libmpv，Windows 沿用 just_audio_windows。
   if (!kIsWeb && Platform.isLinux) {
     JustAudioMediaKit.ensureInitialized(windows: false);
@@ -83,6 +103,7 @@ Future<void> main() async {
   await Future.wait<void>([logInit, themeInit, searchUiInit]);
   final audioHandler = await audioHandlerFuture;
 
+  _installMainThreadWatchdog();
   runApp(
     KaMusicApp(
       client: client,

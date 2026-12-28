@@ -15,6 +15,9 @@ import 'source_settings.dart';
 import 'source_store.dart';
 import 'track_ref.dart';
 
+/// 一次取链命中：地址 + 是哪条链路给的（用于失败计数与日志）。
+typedef ResolvedHit = ({ResolvedUrl url, String sourceId});
+
 /// 一次聚合搜索的结果。
 class AggregatedSearch {
   const AggregatedSearch({
@@ -139,22 +142,40 @@ class SourceManager {
 
   void applyRouting(SourceRouting? routing) => _routing = routing;
 
-  /// 某个平台可用的源，按「用户指定的首选 → 插件顺序」排好。
+  /// 某个平台可用的源，按「用户指定的首选 → 最近少失败的 → 插件顺序」排好。
+  ///
+  /// 会话内连续取链失败的源会被排到队尾：用户点歌时先撞上一个已知取不到
+  /// 地址的源，只会白白多等几秒。
   List<MusicSource> orderedSourcesFor(PlatformKey platform) {
     final ready = _musicSources
         .where(
           (source) => source.isReady && source.platforms.contains(platform),
         )
-        .toList(growable: false);
+        .toList();
+    if (_recentFailures.isNotEmpty) {
+      // 稳定排序：失败次数少的在前，次数相同保持插件顺序。
+      final indexed = <(int, MusicSource)>[
+        for (var i = 0; i < ready.length; i++)
+          (_recentFailures[ready[i].id] ?? 0, ready[i]),
+      ];
+      indexed.sort((a, b) {
+        final byFailures = a.$1.compareTo(b.$1);
+        if (byFailures != 0) return byFailures;
+        return ready.indexOf(a.$2).compareTo(ready.indexOf(b.$2));
+      });
+      ready
+        ..clear()
+        ..addAll(indexed.map((item) => item.$2));
+    }
     final preferredId = _routing?.preferredFor(platform.key);
-    if (preferredId == null) return ready;
+    if (preferredId == null) return List<MusicSource>.unmodifiable(ready);
     final index = ready.indexWhere((source) => source.id == preferredId);
-    if (index <= 0) return ready;
-    return <MusicSource>[
+    if (index <= 0) return List<MusicSource>.unmodifiable(ready);
+    return List<MusicSource>.unmodifiable(<MusicSource>[
       ready[index],
       for (final source in ready)
         if (source.id != preferredId) source,
-    ];
+    ]);
   }
 
   /// 各平台当前可用的音质。
@@ -424,72 +445,268 @@ class SourceManager {
 
   // ---------------------------------------------------------------- 取链
 
+  /// 单次点歌允许的最长取链时间。
+  ///
+  /// 用户实测「绿点源点播等 30 秒还在转圈」的根因：老链路把「同源 3 档 ×15s
+  /// → 洛雪 2 脚本 ×3 档 ×15s → 逐源换源 → 跨平台」全串行，最坏是分钟级。
+  /// 这里给整条链路一个总预算，超时立刻带着「试过哪些源」失败，别让用户干等。
+  static const Duration resolveBudget = Duration(seconds: 10);
+
+  /// 主链路（同源 + 同平台洛雪）跑到这会儿还没结果，就并行发起换源/跨平台对冲。
+  static const Duration _hedgeDelay = Duration(milliseconds: 2200);
+
+  /// 取链单步上限：原来的 15 秒太长，一个死源就能吃掉整份预算。
+  static const Duration _resolveStepTimeout = Duration(seconds: 5);
+
+  /// 换源搜索的单步上限。
+  static const Duration _searchStepTimeout = Duration(seconds: 4);
+
+  /// 跨平台探针最多同时打几个（每个探针 = 一次插件搜索，落在独立 isolate 里）。
+  static const int _maxCrossProbes = 6;
+
+  /// 会话内连续取链失败次数：连败的源排到队尾，别让每次点歌都先撞同一堵墙。
+  final Map<String, int> _recentFailures = <String, int>{};
+
+  /// 上一条取链链路（用于串行化：快速连点时只让最新那条真正干活）。
+  Future<void>? _resolveGate;
+
+  /// 每个源最近连续失败了几次（设置页 / 诊断用，不落盘）。
+  Map<String, int> get recentFailures =>
+      Map<String, int>.unmodifiable(_recentFailures);
+
+  void _noteFailure(String? sourceId) {
+    if (sourceId == null || sourceId.isEmpty) return;
+    _recentFailures[sourceId] = (_recentFailures[sourceId] ?? 0) + 1;
+  }
+
+  void _noteSuccess(String sourceId) => _recentFailures.remove(sourceId);
+
+  /// 剩余预算内的单步超时；预算已经不够就返回 null（不再发起新尝试）。
+  Duration? _stepTimeout(DateTime deadline, Duration cap) {
+    final left = deadline.difference(DateTime.now());
+    if (left <= const Duration(milliseconds: 300)) return null;
+    return left < cap ? left : cap;
+  }
+
+  String _sourceLabel(String? sourceId) {
+    if (sourceId == null || sourceId.isEmpty) return '';
+    final plugin = _sources[sourceId];
+    if (plugin != null) return plugin.name;
+    for (final lx in _lxSources) {
+      if (lx.id == sourceId) return lx.name;
+    }
+    return sourceId;
+  }
+
+  /// 把失败摊成一句话：最多三个源，同名只留一条。
+  String _failureDigest(List<SourceFailure> failures) {
+    if (failures.isEmpty) return '';
+    final parts = <String>[];
+    for (final failure in failures) {
+      final label = _sourceLabel(failure.sourceId);
+      final text = label.isEmpty
+          ? failure.message
+          : '$label ${failure.message}';
+      if (parts.contains(text)) continue;
+      parts.add(text);
+      if (parts.length >= 3) break;
+    }
+    return parts.join(' / ');
+  }
+
   /// 解析播放地址。
   ///
-  /// 策略：同源逐级降音质 → 换源（用歌名+歌手在其他源重新搜一次）→ 抛错。
+  /// 策略：同源与同平台洛雪**并行**逐级降质 → 2.2 秒还没结果就并行发起
+  /// 「换源」与「跨平台」对冲 → 谁先拿到地址用谁；总时长不超过 [budget]。
+  ///
+  /// [cancelled] 由调用方传入（通常是「这一次播放请求已经被下一次点歌取代」）。
+  /// 快速连点切歌时老请求必须尽快收手，否则每个被放弃的请求都会继续打满
+  /// 十几个插件 isolate，CPU 被吃光，界面直接「未响应」。
   Future<ResolvedUrl> resolve(
     TrackRef track, {
     Quality quality = Quality.q320,
     bool allowCrossSource = true,
+    Duration budget = resolveBudget,
+    bool Function()? cancelled,
   }) async {
     final cached = _readCache(track, quality);
     if (cached != null) return cached;
-
-    final failures = <SourceFailure>[];
-
-    final direct = await _resolveFromSource(track, quality, failures);
-    if (direct != null) {
-      _writeCache(track, direct);
-      return direct;
+    if (cancelled?.call() == true) {
+      throw const SourceFailure(SourceFailureKind.unknown, '已取消本次播放');
     }
 
-    // 同平台 LX 取链源：MusicFree 插件取不到地址，多半是平台接口要签名或被限流，
-    // 而 LX 脚本就是专干这件事的。它只认同平台的曲目 id，所以不跨平台使用。
-    final lxSame = await _resolveFromLx(track, quality, failures);
-    if (lxSame != null) {
-      _writeCache(track, lxSame);
-      return lxSame;
+    // 串行化：快速连点时上一条请求已被 cancel 标记，250ms 内就会收手，
+    // 这里等它一下再开工，避免十几个插件 isolate 被同时点名（界面未响应）。
+    final previous = _resolveGate;
+    final release = Completer<void>();
+    _resolveGate = release.future;
+    if (previous != null) {
+      await previous.timeout(
+        const Duration(milliseconds: 600),
+        onTimeout: () {},
+      );
     }
-
-    if (allowCrossSource) {
-      final bridged = await _resolveFromOtherSources(track, quality, failures);
-      if (bridged != null) {
-        _writeCache(track, bridged);
-        return bridged;
+    try {
+      if (cancelled?.call() == true) {
+        throw const SourceFailure(SourceFailureKind.unknown, '已取消本次播放');
       }
-      // 各插件覆盖的平台不一样（汽水源只覆盖汽水、念心只覆盖酷我），
-      // 只换源不换平台的话，网易云曲目一旦源端挂了就彻底播不了，
-      // 所以最后再跨平台按「歌名 + 歌手」找同一首歌。
-      final crossPlatform = await _resolveFromOtherPlatforms(
+      return await _resolveChain(
+        track,
+        quality: quality,
+        allowCrossSource: allowCrossSource,
+        budget: budget,
+        cancelled: cancelled,
+      );
+    } finally {
+      release.complete();
+    }
+  }
+
+  Future<ResolvedUrl> _resolveChain(
+    TrackRef track, {
+    required Quality quality,
+    required bool allowCrossSource,
+    required Duration budget,
+    bool Function()? cancelled,
+  }) async {
+    final startedAt = DateTime.now();
+    final failures = <SourceFailure>[];
+    final deadline = startedAt.add(budget);
+    final outcome = Completer<ResolvedHit?>();
+
+    void fail(SourceFailure failure) {
+      _noteFailure(failure.sourceId);
+      if (failures.length < 16) failures.add(failure);
+    }
+
+    void settle(ResolvedHit hit) {
+      if (outcome.isCompleted) return;
+      if (cancelled?.call() == true) return;
+      _writeCache(track, hit.url);
+      _noteSuccess(hit.sourceId);
+      outcome.complete(hit);
+      onLog?.call(
+        'debug',
+        '取链成功 ${track.title} · ${hit.sourceId} · '
+            '${hit.url.quality.label} · '
+            '${DateTime.now().difference(startedAt).inMilliseconds}ms',
+      );
+    }
+
+    final primary = () async {
+      final attempts = <Future<ResolvedHit?>>[
+        _resolveFromSource(track, quality, fail, deadline, cancelled),
+        _resolveFromLx(track, quality, fail, deadline, cancelled),
+      ];
+      for (final future in attempts) {
+        future.then<void>((hit) {
+          if (hit != null) settle(hit);
+        }, onError: (Object _) {});
+      }
+      await Future.wait<void>(
+        attempts.map((f) => f.then<void>((_) {}, onError: (Object _) {})),
+      );
+    }();
+
+    final hedge = () async {
+      if (!allowCrossSource) return;
+      await Future<void>.delayed(_hedgeDelay);
+      if (outcome.isCompleted || cancelled?.call() == true) return;
+      final bridged = await _resolveFromOtherSources(
         track,
         quality,
-        failures,
+        fail,
+        deadline,
+        cancelled,
       );
-      if (crossPlatform != null) {
-        _writeCache(track, crossPlatform);
-        return crossPlatform;
+      if (bridged != null) {
+        settle(bridged);
+        return;
       }
+      if (outcome.isCompleted || cancelled?.call() == true) return;
+      final cross = await _resolveFromOtherPlatforms(
+        track,
+        quality,
+        fail,
+        deadline,
+        cancelled,
+      );
+      if (cross != null) settle(cross);
+    }();
+
+    var pending = 2;
+    void done() {
+      if (--pending <= 0 && !outcome.isCompleted) outcome.complete(null);
     }
 
+    // 被取消时别等满预算：老请求每多活 250ms 就多占一份 CPU。
+    if (cancelled != null) {
+      void watchCancel() {
+        Timer(const Duration(milliseconds: 250), () {
+          if (outcome.isCompleted) return;
+          if (cancelled()) {
+            outcome.complete(null);
+            return;
+          }
+          watchCancel();
+        });
+      }
+
+      watchCancel();
+    }
+
+    // 两条路都自己吞异常（异常已经记进 failures），这里只等「谁先成」。
+    unawaited(primary.then<void>((_) {}, onError: (Object _) {}).whenComplete(done));
+    unawaited(hedge.then<void>((_) {}, onError: (Object _) {}).whenComplete(done));
+
+    ResolvedHit? hit;
+    try {
+      hit = await outcome.future.timeout(budget);
+    } on TimeoutException {
+      final detail = _failureDigest(failures);
+      onLog?.call(
+        'warning',
+        '取链超时 ${track.title} · ${budget.inSeconds}s · '
+            '尝试 ${failures.length} 次 · $detail',
+      );
+      throw SourceFailure(
+        SourceFailureKind.timeout,
+        '取链超过 ${budget.inSeconds} 秒未成功'
+        '${detail.isEmpty ? '' : '：$detail'}',
+        sourceId: track.sourceId,
+      );
+    }
+
+    if (hit != null) return hit.url;
+
+    if (cancelled?.call() == true) {
+      throw const SourceFailure(SourceFailureKind.unknown, '已取消本次播放');
+    }
+
+    final detail = _failureDigest(failures);
     final last = failures.isEmpty ? null : failures.last;
-    final detail = failures.isEmpty
-        ? ''
-        : '（${failures.map((f) => f.message).toSet().take(3).join(' / ')}）';
+    onLog?.call(
+      'warning',
+      '取链失败 ${track.title} · 尝试 ${failures.length} 次 · $detail',
+    );
     throw SourceFailure(
       last?.kind ?? SourceFailureKind.noCopyright,
-      '${last == null ? '没有音源能解析这首歌' : '所有音源都解析失败'}$detail',
+      '${failures.isEmpty ? '没有音源能解析这首歌' : '所有音源都解析失败'}'
+      '${detail.isEmpty ? '' : '：$detail'}',
       sourceId: track.sourceId,
     );
   }
 
-  Future<ResolvedUrl?> _resolveFromSource(
+  Future<ResolvedHit?> _resolveFromSource(
     TrackRef track,
     Quality quality,
-    List<SourceFailure> failures,
+    void Function(SourceFailure) fail,
+    DateTime deadline,
+    bool Function()? cancelled,
   ) async {
     final source = _sources[track.sourceId];
     if (source == null || !source.isReady) {
-      failures.add(
+      fail(
         SourceFailure(
           SourceFailureKind.notReady,
           '提供该结果的音源已停用',
@@ -501,12 +718,16 @@ class SourceManager {
 
     for (final candidate in quality.downgradeChain()) {
       if (!source.qualities.contains(candidate)) continue;
+      if (cancelled?.call() == true) return null;
+      final step = _stepTimeout(deadline, _resolveStepTimeout);
+      if (step == null) return null;
       try {
-        return await source
+        final url = await source
             .resolve(track.platform, track, candidate)
-            .timeout(_sourceTimeout);
+            .timeout(step);
+        return (url: url, sourceId: source.id);
       } catch (error) {
-        failures.add(_asFailure(error, sourceId: source.id));
+        fail(_asFailure(error, sourceId: source.id));
       }
     }
     return null;
@@ -516,10 +737,12 @@ class SourceManager {
   ///
   /// 多个 LX 脚本都声明了同一平台时按导入顺序依次试，谁先出地址用谁；
   /// 音质同样逐级降，但降级上限不超过该脚本声明的范围。
-  Future<ResolvedUrl?> _resolveFromLx(
+  Future<ResolvedHit?> _resolveFromLx(
     TrackRef track,
     Quality quality,
-    List<SourceFailure> failures,
+    void Function(SourceFailure) fail,
+    DateTime deadline,
+    bool Function()? cancelled,
   ) async {
     if (_lxSources.isEmpty) return null;
     for (final lx in _lxSources) {
@@ -531,12 +754,16 @@ class SourceManager {
             !declared.qualities.contains(candidate)) {
           continue;
         }
+        if (cancelled?.call() == true) return null;
+        final step = _stepTimeout(deadline, _resolveStepTimeout);
+        if (step == null) return null;
         try {
-          return await lx
+          final url = await lx
               .resolve(track.platform, track, candidate)
-              .timeout(_sourceTimeout);
+              .timeout(step);
+          return (url: url, sourceId: lx.id);
         } catch (error) {
-          failures.add(_asFailure(error, sourceId: lx.id));
+          fail(_asFailure(error, sourceId: lx.id));
         }
       }
     }
@@ -544,21 +771,27 @@ class SourceManager {
   }
 
   /// 换源：用「歌名 + 歌手」在其它源重新搜，命中同指纹记录再取链。
-  Future<ResolvedUrl?> _resolveFromOtherSources(
+  Future<ResolvedHit?> _resolveFromOtherSources(
     TrackRef track,
     Quality quality,
-    List<SourceFailure> failures,
+    void Function(SourceFailure) fail,
+    DateTime deadline,
+    bool Function()? cancelled,
   ) async {
     final query = '${track.title} ${track.artist}'.trim();
+    if (query.isEmpty) return null;
 
     for (final source in orderedSourcesFor(track.platform)) {
       if (source.id == track.sourceId) continue;
       if (!source.isReady) continue;
+      if (cancelled?.call() == true) return null;
+      final searchStep = _stepTimeout(deadline, _searchStepTimeout);
+      if (searchStep == null) return null;
 
       try {
         final result = await source
             .search(track.platform, query, page: 1, limit: 10)
-            .timeout(_sourceTimeout);
+            .timeout(searchStep);
         final match = result.tracks.where(
           (t) => t.fingerprint == track.fingerprint,
         );
@@ -567,16 +800,20 @@ class SourceManager {
         final bridged = match.first;
         for (final candidate in quality.downgradeChain()) {
           if (!source.qualities.contains(candidate)) continue;
+          if (cancelled?.call() == true) return null;
+          final step = _stepTimeout(deadline, _resolveStepTimeout);
+          if (step == null) return null;
           try {
-            return await source
+            final url = await source
                 .resolve(bridged.platform, bridged, candidate)
-                .timeout(_sourceTimeout);
+                .timeout(step);
+            return (url: url, sourceId: source.id);
           } catch (error) {
-            failures.add(_asFailure(error, sourceId: source.id));
+            fail(_asFailure(error, sourceId: source.id));
           }
         }
       } catch (error) {
-        failures.add(_asFailure(error, sourceId: source.id));
+        fail(_asFailure(error, sourceId: source.id));
       }
     }
     return null;
@@ -584,31 +821,45 @@ class SourceManager {
 
   /// 跨平台兜底：同平台的源都不行时，拿「歌名 + 歌手」去别的平台的源找同一首歌。
   ///
-  /// 多个源并发搜索，谁先按指纹命中就用谁，最多等 [crossPlatformTimeout]。
-  Future<ResolvedUrl?> _resolveFromOtherPlatforms(
+  /// 多个源并发搜索，谁先按指纹命中就用谁，最多等 [_searchStepTimeout]。
+  Future<ResolvedHit?> _resolveFromOtherPlatforms(
     TrackRef track,
     Quality quality,
-    List<SourceFailure> failures,
+    void Function(SourceFailure) fail,
+    DateTime deadline,
+    bool Function()? cancelled,
   ) async {
     final query = '${track.title} ${track.artist}'.trim();
     if (query.isEmpty) return null;
 
+    final searchCap = _stepTimeout(deadline, _searchStepTimeout);
+    if (searchCap == null) return null;
+
+    // 参与跨平台探针的源按「最近少失败」排，且数量封顶：一次点歌同时打
+    // 十几个插件 isolate 会把 CPU 吃满（快速切歌时表现成界面未响应）。
+    final ordered = _musicSources.toList()
+      ..sort(
+        (a, b) =>
+            (_recentFailures[a.id] ?? 0).compareTo(_recentFailures[b.id] ?? 0),
+      );
+
     final probes = <Future<({MusicSource source, TrackRef bridge})>>[];
-    for (final source in _musicSources) {
+    for (final source in ordered) {
+      if (probes.length >= _maxCrossProbes) break;
       if (!source.isReady) continue;
       if (source.id == track.sourceId) continue;
+      if (cancelled?.call() == true) return null;
       for (final platform in source.platforms) {
         if (platform == track.platform) continue;
+        if (probes.length >= _maxCrossProbes) break;
         probes.add(() async {
           final result = await source
               .search(platform, query, page: 1, limit: 10)
-              .timeout(crossPlatformTimeout);
+              .timeout(searchCap);
           final match = result.tracks.where(
             (t) => t.fingerprint == track.fingerprint,
           );
-          if (match.isEmpty) {
-            throw StateError('没有同曲目');
-          }
+          if (match.isEmpty) throw StateError('没有同曲目');
           return (source: source, bridge: match.first);
         }());
       }
@@ -633,20 +884,20 @@ class SourceManager {
       );
     }
 
-    final hit = await first.future.timeout(
-      crossPlatformTimeout,
-      onTimeout: () => null,
-    );
+    final hit = await first.future.timeout(searchCap, onTimeout: () => null);
     if (hit == null) return null;
 
     for (final candidate in quality.downgradeChain()) {
       if (!hit.source.qualities.contains(candidate)) continue;
+      final step = _stepTimeout(deadline, _resolveStepTimeout);
+      if (step == null) return null;
       try {
-        return await hit.source
+        final url = await hit.source
             .resolve(hit.bridge.platform, hit.bridge, candidate)
-            .timeout(_sourceTimeout);
+            .timeout(step);
+        return (url: url, sourceId: hit.source.id);
       } catch (error) {
-        failures.add(_asFailure(error, sourceId: hit.source.id));
+        fail(_asFailure(error, sourceId: hit.source.id));
       }
     }
     return null;

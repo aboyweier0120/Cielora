@@ -1203,6 +1203,7 @@ class MusicApi {
     Song song, {
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
+    bool Function()? cancelled,
   }) async {
     // 音源插件来的曲目：交给插件解析，不经过旧服务端接口。
     final pluginTrack = SourceRuntime.trackFor(song);
@@ -1212,6 +1213,7 @@ class MusicApi {
         final resolved = await manager.resolve(
           pluginTrack,
           quality: SourceRuntime.qualityFor(quality),
+          cancelled: cancelled,
         );
         return PlayUrl(url: resolved.url, hash: pluginTrack.songId);
       } on SourceFailure catch (error) {

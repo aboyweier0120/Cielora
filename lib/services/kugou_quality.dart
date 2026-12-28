@@ -34,6 +34,7 @@ extension KugouQuality on MusicApi {
           source,
           quality: quality,
           hashOnly: hashOnly,
+          cancelled: cancelled,
         );
         if (result.url.isEmpty) {
           // 已有明确的标准地址才可省略 128K 请求。无码率的 MP3 不能当作无损。

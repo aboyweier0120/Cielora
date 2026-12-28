@@ -434,7 +434,173 @@ const String kJsPrelude = r'''
     };
   }
 
-  // ---------- fetch / Headers ----------
+  // ---------- URLSearchParams / URL ----------
+  // 不少插件（如「快音」）用 URLSearchParams 拼参、用 new URL(...) 拆地址，
+  // 缺这两个全局会直接抛 ReferenceError，整只插件连 search 都跑不起来。
+  if (typeof globalThis.URLSearchParams === 'undefined') {
+    function URLSearchParams(init) {
+      this._list = [];
+      if (init === undefined || init === null) return;
+      if (typeof init === 'string') {
+        var text = init.charAt(0) === '?' ? init.slice(1) : init;
+        if (!text) return;
+        var chunks = text.split('&');
+        for (var i = 0; i < chunks.length; i++) {
+          if (!chunks[i]) continue;
+          var eq = chunks[i].indexOf('=');
+          var rawKey = eq < 0 ? chunks[i] : chunks[i].slice(0, eq);
+          var rawValue = eq < 0 ? '' : chunks[i].slice(eq + 1);
+          this._list.push([__formDecode(rawKey), __formDecode(rawValue)]);
+        }
+        return;
+      }
+      if (Object.prototype.toString.call(init) === '[object Array]') {
+        for (var j = 0; j < init.length; j++) {
+          if (init[j] && init[j].length === 2) {
+            this._list.push([String(init[j][0]), String(init[j][1])]);
+          }
+        }
+        return;
+      }
+      if (typeof init === 'object') {
+        for (var key in init) {
+          if (!Object.prototype.hasOwnProperty.call(init, key)) continue;
+          var value = init[key];
+          if (Object.prototype.toString.call(value) === '[object Array]') {
+            for (var k = 0; k < value.length; k++) {
+              this._list.push([String(key), String(value[k])]);
+            }
+          } else {
+            this._list.push([String(key), String(value)]);
+          }
+        }
+      }
+    }
+    URLSearchParams.prototype.append = function (name, value) {
+      this._list.push([String(name), String(value)]);
+    };
+    URLSearchParams.prototype['delete'] = function (name) {
+      var key = String(name);
+      this._list = this._list.filter(function (pair) { return pair[0] !== key; });
+    };
+    URLSearchParams.prototype.get = function (name) {
+      var key = String(name);
+      for (var i = 0; i < this._list.length; i++) {
+        if (this._list[i][0] === key) return this._list[i][1];
+      }
+      return null;
+    };
+    URLSearchParams.prototype.getAll = function (name) {
+      var key = String(name);
+      var out = [];
+      for (var i = 0; i < this._list.length; i++) {
+        if (this._list[i][0] === key) out.push(this._list[i][1]);
+      }
+      return out;
+    };
+    URLSearchParams.prototype.has = function (name) {
+      return this.get(name) !== null;
+    };
+    URLSearchParams.prototype.set = function (name, value) {
+      var key = String(name);
+      var replaced = false;
+      var next = [];
+      for (var i = 0; i < this._list.length; i++) {
+        if (this._list[i][0] === key) {
+          if (!replaced) {
+            next.push([key, String(value)]);
+            replaced = true;
+          }
+          continue;
+        }
+        next.push(this._list[i]);
+      }
+      if (!replaced) next.push([key, String(value)]);
+      this._list = next;
+    };
+    URLSearchParams.prototype.sort = function () {
+      this._list.sort(function (a, b) {
+        return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+      });
+    };
+    URLSearchParams.prototype.forEach = function (cb, thisArg) {
+      for (var i = 0; i < this._list.length; i++) {
+        cb.call(thisArg, this._list[i][1], this._list[i][0], this);
+      }
+    };
+    URLSearchParams.prototype.entries = function () {
+      return this._list.slice();
+    };
+    URLSearchParams.prototype.keys = function () {
+      return this._list.map(function (pair) { return pair[0]; });
+    };
+    URLSearchParams.prototype.values = function () {
+      return this._list.map(function (pair) { return pair[1]; });
+    };
+    URLSearchParams.prototype.toString = function () {
+      var parts = [];
+      for (var i = 0; i < this._list.length; i++) {
+        parts.push(
+          encodeURIComponent(this._list[i][0]) + '=' + encodeURIComponent(this._list[i][1])
+        );
+      }
+      return parts.join('&');
+    };
+    Object.defineProperty(URLSearchParams.prototype, 'size', {
+      get: function () { return this._list.length; }
+    });
+    globalThis.URLSearchParams = URLSearchParams;
+  }
+
+  if (typeof globalThis.URL === 'undefined') {
+    function URL(input, base) {
+      var text = String(input === undefined ? '' : input);
+      if (base && text.indexOf('://') < 0) {
+        var baseText = String(base);
+        var schemeEnd = baseText.indexOf('://');
+        if (schemeEnd > 0 && text.charAt(0) !== '/') {
+          var cut = baseText.lastIndexOf('/');
+          text = (cut > schemeEnd + 2 ? baseText.slice(0, cut + 1) : baseText + '/') + text;
+        } else if (schemeEnd > 0) {
+          text = baseText.slice(0, baseText.indexOf('/', schemeEnd + 3)) + text;
+        }
+      }
+      var match = /^([a-zA-Z][a-zA-Z0-9+.-]*:)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(text);
+      match = match || [];
+      this.href = text;
+      this.protocol = match[1] || '';
+      this.host = match[2] || '';
+      var host = this.host;
+      var at = host.lastIndexOf('@');
+      var hostname = at >= 0 ? host.slice(at + 1) : host;
+      this.port = '';
+      var colon = hostname.lastIndexOf(':');
+      if (colon >= 0 && hostname.indexOf(']') < colon) {
+        this.port = hostname.slice(colon + 1);
+        hostname = hostname.slice(0, colon);
+      }
+      this.hostname = hostname;
+      this.pathname = match[3] || '';
+      this.search = match[4] === undefined ? '' : '?' + match[4];
+      this.hash = match[5] === undefined ? '' : '#' + match[5];
+      this.origin = this.protocol + (this.host ? '//' + this.host : '');
+      var self = this;
+      this.searchParams = new globalThis.URLSearchParams(match[4] || '');
+      this.toString = function () { return self.href; };
+      this.toJSON = function () { return self.href; };
+    }
+    globalThis.URL = URL;
+  } else if (typeof globalThis.URLSearchParams === 'undefined') {
+    // 宿主自带的 URL 一定带 searchParams，这里只是防御性兜底。
+    globalThis.URLSearchParams = function () {
+      this.get = function () { return null; };
+      this.getAll = function () { return []; };
+      this.has = function () { return false; };
+      this.toString = function () { return ''; };
+    };
+  }
+
+
   // 有些插件用浏览器原生的 fetch 而不是 axios。宿主侧的网络能力走同一条
   // cielora.request 桥，这里只把 fetch 的形状对上：OK 就返回带 text/json 的对象。
   if (typeof globalThis.Headers === 'undefined') {
