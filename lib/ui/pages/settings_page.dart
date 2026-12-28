@@ -159,6 +159,13 @@ class _SettingsPageState extends State<SettingsPage> {
       },
     );
 
+    // 设置是完全让位主框架的独立页：宽屏下左栏导航和顶栏都不在了，
+    // 必须给一个明确的返回，否则用户只剩关窗一条路。
+    final canPop = Navigator.of(context).canPop();
+    final backAction = _compactOpen && !wide
+        ? () => setState(() => _compactOpen = false)
+        : (canPop ? () => Navigator.of(context).maybePop() : null);
+
     return StatusBarOverlay(
       brightness: colorScheme.brightness,
       child: LiquidGlassBackground(
@@ -168,9 +175,7 @@ class _SettingsPageState extends State<SettingsPage> {
             preferredSize: const Size.fromHeight(LayoutSkeleton.topBarHeight),
             child: _SettingsHeader(
               title: wide || !showDetail ? '设置' : current.label,
-              onBack: wide || !_compactOpen
-                  ? null
-                  : () => setState(() => _compactOpen = false),
+              onBack: backAction,
             ),
           ),
           body: wide
@@ -1323,7 +1328,7 @@ class _SettingsHeader extends StatelessWidget {
           children: [
             if (onBack != null)
               IconButton(
-                tooltip: '返回设置',
+                tooltip: '返回',
                 icon: const Icon(Icons.arrow_back_rounded),
                 onPressed: onBack,
               )
