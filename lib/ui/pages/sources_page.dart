@@ -23,6 +23,7 @@ import '../../sources/source_runtime.dart';
 import '../../sources/source_settings.dart';
 import '../../sources/source_store.dart';
 import '../widgets/toast.dart';
+import 'source_group_dialog.dart';
 
 /// 音源配置页。
 ///
@@ -84,7 +85,6 @@ class _SourcesPageState extends State<SourcesPage> {
   /// 聚合分组：一次导入多个源时只占一张卡，卡内二级展开。
   List<SourceGroup> _groups = <SourceGroup>[];
   SourceGroupStore? _groupStore;
-  final Set<String> _expandedGroups = <String>{};
 
   /// 「逐个看」模式：只看非音乐源，方便一条条决定关还是留。
   bool _nonMusicOnly = false;
@@ -1907,7 +1907,8 @@ class _SourcesPageState extends State<SourcesPage> {
       flavor: flavor,
       isManualFlavor: manual,
       onSetFlavor: (value) => _setFlavor(plugin, value),
-      onOpen: () => _openDetail(plugin),
+      onOpen: () => _manageSingle(plugin),
+      onDetail: () => _openDetail(plugin),
       onProbe: () => _probePlugin(plugin),
       onToggle: (value) => _toggle(plugin, value),
       onUp: () => _move(plugin, -1),
@@ -2003,25 +2004,61 @@ class _SourcesPageState extends State<SourcesPage> {
   }
 
   Widget _groupCard(SourceGroup group, List<InstalledPlugin> members) {
-    final expanded = _expandedGroups.contains(group.id);
     return _GroupCard(
       group: group,
       members: members,
-      expanded: expanded,
       busy: _busy,
       probes: _probes,
       probing: _mfProbing,
       flavors: <String, SourceFlavorInfo>{
         for (final plugin in members) plugin.id: _flavorOf(plugin),
       },
-      onToggleExpand: () => setState(() {
-        if (!_expandedGroups.add(group.id)) _expandedGroups.remove(group.id);
-      }),
+      onManage: () => _manageGroup(group, members),
       onToggle: (plugin, value) => _toggle(plugin, value),
       onProbe: _probePlugin,
-      onRemove: _remove,
-      onSetFlavor: _setFlavor,
+      onDisableNonMusic: _disableAll,
     );
+  }
+
+  /// 二级视图：一组源浮在模态对话框里，不占版面、不推走下面的分组。
+  Future<void> _manageGroup(
+    SourceGroup group,
+    List<InstalledPlugin> members,
+  ) async {
+    await showSourceGroupDialog(
+      context,
+      title: group.name,
+      members: members,
+      flavors: <String, SourceFlavorInfo>{
+        for (final plugin in members) plugin.id: _flavorOf(plugin),
+      },
+      probes: _probes,
+      probing: _mfProbing,
+      busy: _busy,
+      onToggle: _toggle,
+      onProbe: _probePlugin,
+      onDisableNonMusic: _disableAll,
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// 单源卡也走同一个对话框：只有一个源时不出筛选行，只留一行 + 完成。
+  Future<void> _manageSingle(InstalledPlugin plugin) async {
+    await showSourceGroupDialog(
+      context,
+      title: plugin.manifest.name,
+      subtitle:
+          '${plugin.manifest.isLxScript ? '洛雪' : 'MusicFree'} · v${plugin.manifest.version} · ${plugin.id}',
+      members: <InstalledPlugin>[plugin],
+      flavors: <String, SourceFlavorInfo>{plugin.id: _flavorOf(plugin)},
+      probes: _probes,
+      probing: _mfProbing,
+      busy: _busy,
+      onToggle: _toggle,
+      onProbe: _probePlugin,
+      onDisableNonMusic: _disableAll,
+    );
+    if (mounted) setState(() {});
   }
 
   /// 检测一个 MusicFree 插件：搜一首 → 取一次链，告诉用户它到底能不能听。
@@ -2328,6 +2365,7 @@ class _SourceCard extends StatefulWidget {
     required this.isManualFlavor,
     required this.onSetFlavor,
     required this.onOpen,
+    required this.onDetail,
     required this.onProbe,
     required this.onToggle,
     required this.onUp,
@@ -2351,6 +2389,7 @@ class _SourceCard extends StatefulWidget {
   final bool isManualFlavor;
   final ValueChanged<SourceFlavor?> onSetFlavor;
   final VoidCallback onOpen;
+  final VoidCallback onDetail;
   final VoidCallback onProbe;
   final ValueChanged<bool> onToggle;
   final VoidCallback onUp;
@@ -2588,6 +2627,7 @@ class _SourceCardState extends State<_SourceCard> {
                         onDown: widget.onDown,
                         onPrefer: widget.onPrefer,
                         onClearPrefer: widget.onClearPrefer,
+                        onDetail: widget.onDetail,
                         onRemove: widget.onRemove,
                       ),
                     ],
@@ -2652,35 +2692,34 @@ class _LightDot extends StatelessWidget {
   }
 }
 
-/// 聚合卡：一次导入的一批源只占一张卡，卡内二级展开逐个源。
+/// 聚合卡：一次导入的一批源只占一张卡，最多三行高。
+///
+/// 二级逐源清单不再内联展开（那会把下面的分组全推走、要滚很久），
+/// 改成点「管理 N 个源」浮成模态对话框，卡片本身高度固定。
 class _GroupCard extends StatelessWidget {
   const _GroupCard({
     required this.group,
     required this.members,
-    required this.expanded,
     required this.busy,
     required this.probes,
     required this.probing,
     required this.flavors,
-    required this.onToggleExpand,
+    required this.onManage,
     required this.onToggle,
     required this.onProbe,
-    required this.onRemove,
-    required this.onSetFlavor,
+    required this.onDisableNonMusic,
   });
 
   final SourceGroup group;
   final List<InstalledPlugin> members;
-  final bool expanded;
   final bool busy;
   final Map<String, SourceProbe> probes;
   final Set<String> probing;
   final Map<String, SourceFlavorInfo> flavors;
-  final VoidCallback onToggleExpand;
+  final VoidCallback onManage;
   final void Function(InstalledPlugin plugin, bool value) onToggle;
   final ValueChanged<InstalledPlugin> onProbe;
-  final ValueChanged<InstalledPlugin> onRemove;
-  final void Function(InstalledPlugin plugin, SourceFlavor? flavor) onSetFlavor;
+  final void Function(List<InstalledPlugin> nonMusic) onDisableNonMusic;
 
   @override
   Widget build(BuildContext context) {
@@ -2694,9 +2733,11 @@ class _GroupCard extends StatelessWidget {
     final red = members
         .where((p) => probes[p.id]?.light == SourceLight.red)
         .length;
+    final untested = members.length - green - red;
     final enabled = members.where((p) => p.enabled).length;
 
     return Container(
+      height: 84,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
         borderRadius: BorderRadius.circular(12),
@@ -2704,197 +2745,123 @@ class _GroupCard extends StatelessWidget {
           color: colorScheme.outlineVariant.withValues(alpha: .40),
         ),
       ),
-      child: Column(
-        children: <Widget>[
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-            onTap: onToggleExpand,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: colorScheme.onSurface.withValues(alpha: .06),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.layers_rounded,
-                      size: 20,
-                      color: colorScheme.onSurface.withValues(alpha: .75),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        onTap: onManage,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colorScheme.onSurface.withValues(alpha: .06),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.layers_rounded,
+                  size: 20,
+                  color: colorScheme.onSurface.withValues(alpha: .75),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
                       children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Flexible(
-                              child: Text(
-                                group.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            const _Pill(text: '聚合', color: Color(0xFF4A6B8A)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${members.length} 个源 · 音乐 $music · 非音乐 ${members.length - music}'
-                          ' · 启用 $enabled'
-                          ' · 可用 $green${red > 0 ? ' · 失败 $red' : ''}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        if (group.url != null &&
-                            group.url!.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: 3),
-                          Text(
-                            group.url!,
+                        Flexible(
+                          child: Text(
+                            group.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11,
-                              color: colorScheme.onSurfaceVariant.withValues(
-                                alpha: .75,
-                              ),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurface,
                             ),
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 8),
+                        const _Pill(text: '聚合', color: Color(0xFF4A6B8A)),
                       ],
                     ),
-                  ),
-                  TextButton(
-                    onPressed: onToggleExpand,
-                    child: Text(expanded ? '收起' : '展开'),
-                  ),
-                  Icon(
-                    expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(
+                      '${members.length} 个源 · 音乐 $music · 非音乐 ${members.length - music}'
+                      ' · 启用 $enabled',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    _lightStats(context, green: green, untested: untested, red: red),
+                  ],
+                ),
               ),
-            ),
+              TextButton(
+                onPressed: onManage,
+                child: Text('管理 ${members.length} 个源'),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ],
           ),
-          if (expanded) ...<Widget>[
-            Divider(
-              height: 1,
-              color: colorScheme.outlineVariant.withValues(alpha: .35),
-            ),
-            for (var i = 0; i < members.length; i++)
-              _memberRow(context, members[i], first: i == 0),
-          ],
-        ],
+        ),
       ),
     );
   }
 
-  Widget _memberRow(
-    BuildContext context,
-    InstalledPlugin plugin, {
-    required bool first,
+  /// 卡面健康统计：灯口径与逐源行一致，只做计数不占第二张卡。
+  Widget _lightStats(
+    BuildContext context, {
+    required int green,
+    required int untested,
+    required int red,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
-    final flavor =
-        flavors[plugin.id] ??
-        (flavor: SourceFlavor.music, reason: '', manual: false);
-    final nonMusic = flavor.flavor == SourceFlavor.nonMusic;
-    return Container(
-      padding: EdgeInsets.fromLTRB(first ? 18 : 18, 4, 8, 4),
-      decoration: BoxDecoration(
-        color: plugin.enabled
-            ? Colors.transparent
-            : colorScheme.onSurface.withValues(alpha: .015),
-      ),
-      child: Row(
-        children: <Widget>[
-          _LightDot(probe: probes[plugin.id]),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              plugin.manifest.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: plugin.enabled
-                    ? colorScheme.onSurface
-                    : colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          if (nonMusic) ...<Widget>[
-            const SizedBox(width: 6),
-            const _Pill(text: '非音乐', color: Color(0xFF9A6B00)),
-          ],
-          if (!plugin.enabled) ...<Widget>[
-            const SizedBox(width: 6),
-            Text(
-              '已关闭',
-              style: TextStyle(
-                fontSize: 11,
-                color: colorScheme.onSurfaceVariant.withValues(alpha: .8),
-              ),
-            ),
-          ],
-          const Spacer(),
-          TextButton(
-            onPressed: busy || probing.contains(plugin.id)
-                ? null
-                : () => onProbe(plugin),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 32),
-            ),
-            child: Text(probing.contains(plugin.id) ? '检测中…' : '检测'),
-          ),
-          Transform.scale(
-            scale: .8,
-            child: Switch(
-              value: plugin.enabled,
-              onChanged: busy ? null : (value) => onToggle(plugin, value),
-            ),
-          ),
-          _CardMenu(
-            canUp: false,
-            canDown: false,
-            isPreferred: false,
-            isNonMusic: nonMusic,
-            isManualFlavor: flavor.manual,
-            onSetFlavor: (value) => onSetFlavor(plugin, value),
-            onUp: () {},
-            onDown: () {},
-            onPrefer: () {},
-            onClearPrefer: () {},
-            onRemove: () => onRemove(plugin),
-          ),
+    Widget dot(Color color) => Container(
+      width: 5,
+      height: 5,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+    );
+    Widget piece(Color color, String text) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        dot(color),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
+        ),
+      ],
+    );
+    final grey = colorScheme.onSurfaceVariant.withValues(alpha: .45);
+    return Row(
+      children: <Widget>[
+        piece(const Color(0xFF22A06B), '$green 有结果'),
+        const SizedBox(width: 10),
+        piece(grey, '$untested 没测'),
+        if (red > 0) ...[
+          const SizedBox(width: 10),
+          piece(colorScheme.error, '$red 失败'),
         ],
-      ),
+      ],
     );
   }
 }
-
 class _CardMenu extends StatelessWidget {
   const _CardMenu({
     required this.canUp,
@@ -2908,6 +2875,7 @@ class _CardMenu extends StatelessWidget {
     this.isNonMusic = false,
     this.isManualFlavor = false,
     this.onSetFlavor,
+    this.onDetail,
   });
 
   final bool canUp;
@@ -2921,6 +2889,7 @@ class _CardMenu extends StatelessWidget {
   final bool isNonMusic;
   final bool isManualFlavor;
   final ValueChanged<SourceFlavor?>? onSetFlavor;
+  final VoidCallback? onDetail;
 
   @override
   Widget build(BuildContext context) {
@@ -2929,6 +2898,8 @@ class _CardMenu extends StatelessWidget {
       icon: const Icon(Icons.more_vert_rounded, size: 18),
       onSelected: (value) {
         switch (value) {
+          case 'detail':
+            onDetail?.call();
           case 'up':
             onUp();
           case 'down':
@@ -2948,6 +2919,9 @@ class _CardMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
+        if (onDetail != null)
+          const PopupMenuItem<String>(value: 'detail', child: Text('音源详情')),
+        if (onDetail != null) const PopupMenuDivider(),
         PopupMenuItem<String>(
           value: 'up',
           enabled: canUp,
