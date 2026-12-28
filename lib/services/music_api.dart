@@ -7,6 +7,7 @@ import '../config/app_config.dart';
 import '../core/api_client.dart';
 import '../models/app_version.dart';
 import '../models/music_models.dart';
+import '../sources/music_source.dart';
 import '../sources/source_runtime.dart';
 import 'qq_playlist_service.dart';
 
@@ -1194,11 +1195,22 @@ class MusicApi {
     final pluginTrack = SourceRuntime.trackFor(song);
     if (pluginTrack != null) {
       final manager = await SourceRuntime.ensure();
-      final resolved = await manager.resolve(
-        pluginTrack,
-        quality: SourceRuntime.qualityFor(quality),
-      );
-      return PlayUrl(url: resolved.url, hash: pluginTrack.songId);
+      try {
+        final resolved = await manager.resolve(
+          pluginTrack,
+          quality: SourceRuntime.qualityFor(quality),
+        );
+        return PlayUrl(url: resolved.url, hash: pluginTrack.songId);
+      } on SourceFailure catch (error) {
+        // 没有洛雪取链源时，把「下一步该做什么」直接写进报错里，
+        // 免得用户以为是播放器坏了。
+        if (manager.hasLxFallback) rethrow;
+        throw SourceFailure(
+          error.kind,
+          '${error.message}；可在「设置 → 音源 → 取链源（洛雪 LX）」导入一个洛雪脚本补上取链',
+          sourceId: error.sourceId,
+        );
+      }
     }
     final resource = song.resourceHash(quality);
     Future<PlayUrl> resolve(String hash) async {

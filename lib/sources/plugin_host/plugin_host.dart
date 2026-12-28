@@ -52,6 +52,7 @@ class PluginWorkerHandle {
     required this.pluginId,
     required this.source,
     required this.storagePath,
+    this.mode = 'musicfree',
     this.mockResponses = const <String, Object?>{},
     this.maxConcurrent = 3,
     this.onLog,
@@ -59,6 +60,12 @@ class PluginWorkerHandle {
 
   final String pluginId;
   final String source;
+
+  /// `musicfree`（CommonJS 模块）或 `lx`（洛雪自定义源脚本）。
+  final String mode;
+
+  /// LX 脚本执行 `send(inited, ...)` 报上来的能力清单（JSON 原文）。
+  String? lxInfo;
 
   /// 插件私有存储文件（JSON）的绝对路径，按 plugin id 隔离。
   final String storagePath;
@@ -121,12 +128,15 @@ class PluginWorkerHandle {
           't': 'init',
           'source': source,
           'storagePath': storagePath,
+          'mode': mode,
           'mock': mockResponses,
         });
         return;
       }
       if (type == 'ready') {
         _state = PluginRuntimeState.ready;
+        final info = raw['info'];
+        if (info is String && info.trim().isNotEmpty) lxInfo = info;
         if (!ready.isCompleted) ready.complete();
         return;
       }
@@ -228,6 +238,41 @@ class PluginWorkerHandle {
       // 插件自己抛的业务异常不参与熔断，只有运行时崩溃/退出才计数
       if (e.crash) _registerFailure(e.message);
       rethrow;
+    }
+  }
+
+  /// 调用 LX 自定义源的 `request` 处理器（实际只用于 `action = musicUrl`）。
+  Future<Object?> callLx(
+    String platformKey,
+    String action,
+    Map<String, Object?> musicInfo, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    await _acquire();
+    try {
+      await ensureStarted();
+      final id = ++_seq;
+      final completer = Completer<Object?>();
+      _inflight[id] = completer;
+      final token = 'x${id}_${DateTime.now().microsecondsSinceEpoch}';
+      _toWorker!.send(<String, Object?>{
+        't': 'lxc',
+        'id': id,
+        'token': token,
+        'source': platformKey,
+        'action': action,
+        'info': musicInfo,
+      });
+      try {
+        return await completer.future.timeout(timeout);
+      } on TimeoutException {
+        _inflight.remove(id);
+        _registerFailure('LX 取址超时（${timeout.inSeconds}s）');
+        _kill();
+        throw PluginHostException(pluginId, 'LX 取址超时（${timeout.inSeconds}s）', timedOut: true);
+      }
+    } finally {
+      _release();
     }
   }
 

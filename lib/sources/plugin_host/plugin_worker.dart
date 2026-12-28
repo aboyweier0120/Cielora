@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:quickjs_engine/quickjs_engine.dart';
 
 import 'js_crypto.dart';
+import 'js_lx_shim.dart';
 import 'js_prelude.dart';
 
 /// 调试开关：设置 SONORA_DEBUG_HTTP=1 后会把每次插件请求的 URL 与响应摘要打到日志里。
@@ -55,6 +56,9 @@ class _PluginWorker {
           break;
         case 'call':
           await _call(raw);
+          break;
+        case 'lxc':
+          _lxCall(raw);
           break;
         case 'eval':
           _evalCommand(raw);
@@ -101,10 +105,20 @@ class _PluginWorker {
       rt.onMessage('__cielora_done', (dynamic args) {
         _handleDone(args);
       });
+      // LX 脚本 `send(inited, ...)` 会上报能力清单：先接住，初始化时直接用，
+      // 不靠轮询（脚本可能在 setTimeout 里才上报）。
+      rt.onMessage('__cielora_lx_inited', (dynamic args) {
+        if (args is String && args.trim().isNotEmpty) _lxInited = args;
+      });
 
       _eval(kJsPrelude, '<cielora-prelude>');
       _installSyncHelpers(rt);
       _startTimerPump();
+
+      if (msg['mode'] == 'lx') {
+        await _initLx(source);
+        return;
+      }
 
       // 用函数包住插件源码，得到 CommonJS 的 module / exports / require 环境。
       final wrapped = StringBuffer()
@@ -144,6 +158,42 @@ class _PluginWorker {
     } catch (e, st) {
       _sendInitError('$e\n$st');
     }
+  }
+
+  /// LX 模式：铺好 `globalThis.lx` 垫片，原样执行脚本，等它 `send(inited, ...)`。
+  ///
+  /// 有的脚本会在 `setTimeout` 里才上报能力，所以这里给最多 3 秒（60 拍）
+  /// 的宽限；超时没上报就按初始化失败处理，界面能明确告诉用户是这个脚本的问题。
+  Future<void> _initLx(String source) async {
+    final shim = _eval(kJsLxShim, '<cielora-lx-shim>');
+    if (shim != null && shim.isError) {
+      _sendInitError('LX 宿主垫片注入失败: ${shim.stringResult}');
+      return;
+    }
+    final result = _eval(source, '<cielora-lx-script>');
+    if (result != null && result.isError) {
+      _sendInitError('LX 脚本执行失败: ${result.stringResult}');
+      return;
+    }
+    String info = _lxInited ?? '';
+    for (var i = 0; i < 60; i++) {
+      if (info.isNotEmpty) break;
+      final probe = _eval('String(globalThis.__lxInitedJson || "")', '<lx-probe>');
+      final text = probe?.stringResult ?? '';
+      if (text.isNotEmpty && text != 'null' && text != 'undefined') {
+        info = text;
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      _eval('globalThis.__cieloraRunTimers();', '<cielora-timers>');
+      _rt?.dispatch();
+      info = _lxInited ?? '';
+    }
+    if (info.isEmpty) {
+      _sendInitError('LX 脚本没有上报音源能力（没有调用 send(inited, ...)）');
+      return;
+    }
+    _reply.send(<String, Object?>{'t': 'ready', 'info': info});
   }
 
   /// 把 Dart 的纯计算能力以同步函数注入 JS 全局。
@@ -237,8 +287,31 @@ class _PluginWorker {
     }
   }
 
+  void _lxCall(Map<Object?, Object?> msg) {
+    final id = msg['id'];
+    final rt = _rt;
+    if (rt == null) {
+      _reply.send(<String, Object?>{'t': 'result', 'id': id, 'ok': false, 'error': 'LX 运行时未初始化'});
+      return;
+    }
+    final token = msg['token'] as String? ?? '';
+    _currentCallId = id;
+    _currentToken = token;
+    final info = msg['info'];
+    final infoJson = jsonEncode(info is Map ? info : const <String, Object?>{});
+    final code = 'globalThis.__cieloraLxInvoke(${jsonEncode(token)}, '
+        '${jsonEncode(msg['source'] ?? '')}, ${jsonEncode(msg['action'] ?? '')}, $infoJson);';
+    final r = _eval(code, '<cielora-lx-call>');
+    if (r != null && r.isError) {
+      _reply.send(<String, Object?>{'t': 'result', 'id': id, 'ok': false, 'error': r.stringResult});
+    }
+  }
+
   Object? _currentCallId;
   String? _currentToken;
+
+  /// LX 脚本上报的能力清单（JSON 原文）。
+  String? _lxInited;
 
   /// 直接执行一段 JS 并回传字符串结果，用于读取插件自述信息（platform/version 等）。
   void _evalCommand(Map<Object?, Object?> msg) {

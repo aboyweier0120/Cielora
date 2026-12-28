@@ -5,6 +5,8 @@ import 'package:path_provider/path_provider.dart';
 import '../models/music_models.dart';
 import '../services/log_service.dart';
 import 'music_source.dart';
+import 'lx/lx_source.dart';
+import 'lx/lx_store.dart';
 import 'platform_keys.dart';
 import 'source_collection.dart';
 import 'source_manager.dart';
@@ -21,6 +23,7 @@ class SourceRuntime {
 
   static SourceManager? _manager;
   static Future<SourceManager>? _pending;
+  static LxSourceStore? _lxStore;
 
   /// 插件曲目与 [Song] 的映射：搜索结果创建 Song 时登记，播放取链时查回。
   static final Map<String, TrackRef> _tracks = <String, TrackRef>{};
@@ -36,6 +39,13 @@ class SourceRuntime {
 
   static Future<SourceManager> _open() async {
     final store = await SourceStore.open();
+    LxSourceStore? lxStore;
+    try {
+      lxStore = await LxSourceStore.open();
+    } catch (_) {
+      lxStore = null;
+    }
+    _lxStore = lxStore;
     String? root;
     try {
       final support = await getApplicationSupportDirectory();
@@ -48,6 +58,7 @@ class SourceRuntime {
     }
     final manager = SourceManager(
       store: store,
+      lxStore: lxStore,
       pluginStorageRoot: root,
       onLog: (level, message) {
         LogService.instance.record(
@@ -263,6 +274,72 @@ class SourceRuntime {
     final detail = await manager.collectionDetail(collection, page: page);
     if (detail == null) return const <Song>[];
     return songsFrom(detail.tracks);
+  }
+
+  // ------------------------------------------------------- 洛雪取链源（LX）
+
+  /// 已导入的 LX 脚本清单（顺序即兜底优先级）。
+  static Future<List<LxScriptRecord>> lxScripts() async {
+    await ensure();
+    final store = _lxStore ??= await LxSourceStore.open();
+    return store.load();
+  }
+
+  /// 导入一段 LX 脚本内容：导入后立刻生效。
+  static Future<LxScriptRecord> importLxScript(
+    String script, {
+    String? sourceUrl,
+  }) async {
+    await ensure();
+    final store = _lxStore ??= await LxSourceStore.open();
+    final record = await store.import(script, sourceUrl: sourceUrl);
+    await reload();
+    return record;
+  }
+
+  static Future<void> removeLxScript(String id) async {
+    await ensure();
+    final store = _lxStore ??= await LxSourceStore.open();
+    await store.remove(id);
+    await reload();
+  }
+
+  static Future<void> setLxScriptEnabled(String id, bool enabled) async {
+    await ensure();
+    final store = _lxStore ??= await LxSourceStore.open();
+    await store.setEnabled(id, enabled);
+    await reload();
+  }
+
+  /// 当前真正跑起来、能兜底取链的 LX 源。
+  static Future<List<LxSource>> activeLxSources() async {
+    final manager = await ensure();
+    return manager.lxSources;
+  }
+
+  /// 单独起一个实例探测脚本能力（设置页展示「支持哪些平台/音质」用）。
+  ///
+  /// 不复用运行中的实例：探测跑完就销毁，避免和播放链路抢同一个 isolate。
+  static Future<LxSource> probeLxScript(LxScriptRecord record) async {
+    await ensure();
+    String? root;
+    try {
+      final support = await getApplicationSupportDirectory();
+      root = '${support.path}${Platform.pathSeparator}plugins';
+    } catch (_) {
+      root = null;
+    }
+    final lx = LxSource(
+      id: record.id,
+      script: record.script,
+      sourceUrl: record.sourceUrl,
+      storagePath: LxSource.defaultStoragePath(
+        root ?? Directory.systemTemp.path,
+        record.id,
+      ),
+    );
+    await lx.init();
+    return lx;
   }
 
   /// 把音源侧异常翻译成一句能直接给用户看的话。

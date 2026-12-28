@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import 'music_source.dart';
+import 'lx/lx_source.dart';
+import 'lx/lx_store.dart';
 import 'musicfree/musicfree_source.dart';
 import 'platform_keys.dart';
 import 'plugin_manifest.dart';
@@ -49,10 +51,12 @@ class AggregatedSearch {
 class SourceManager {
   SourceManager({
     required SourceStore store,
+    LxSourceStore? lxStore,
     Dio? dio,
     String? pluginStorageRoot,
     this.onLog,
   }) : _store = store,
+       _lxStore = lxStore,
        _dio = dio ?? defaultDio(),
        _pluginStorageRoot = pluginStorageRoot;
 
@@ -80,6 +84,7 @@ class SourceManager {
   final void Function(String level, String message)? onLog;
 
   final SourceStore _store;
+  final LxSourceStore? _lxStore;
   final Dio _dio;
 
   /// 插件私有存储的根目录（每个插件一个 JSON 文件）。
@@ -89,6 +94,15 @@ class SourceManager {
   final String? _pluginStorageRoot;
 
   final Map<String, MusicSource> _sources = <String, MusicSource>{};
+
+  /// 洛雪取链源：只在 MusicFree 取不到地址时兜底，不参与搜索与榜单。
+  final List<LxSource> _lxSources = <LxSource>[];
+
+  List<LxSource> get lxSources => List<LxSource>.unmodifiable(_lxSources);
+
+  /// 取链兜底是否可用（设置页/播放页据此给不同的失败提示）。
+  bool get hasLxFallback => _lxSources.any((s) => s.isReady);
+
   List<InstalledPlugin> _installed = const <InstalledPlugin>[];
 
   /// 直链缓存：直链有时效，缓存要短。
@@ -160,6 +174,34 @@ class SourceManager {
         await source.dispose();
       }
     }
+
+    // LX 取链源：脚本体量小、启动快，串行初始化，失败的跳过不影响 MusicFree。
+    _lxSources.clear();
+    final lxStore = _lxStore;
+    if (lxStore != null) {
+      for (final record in lxStore.load()) {
+        if (!record.enabled) continue;
+        final lx = LxSource(
+          id: record.id,
+          script: record.script,
+          sourceUrl: record.sourceUrl,
+          storagePath: LxSource.defaultStoragePath(
+            _pluginStorageRoot ?? Directory.systemTemp.path,
+            record.id,
+          ),
+          onLog: onLog == null
+              ? null
+              : (level, message) => onLog!(level, '[LX] $message'),
+        );
+        try {
+          await lx.init().timeout(_sourceTimeout);
+          _lxSources.add(lx);
+        } catch (error) {
+          onLog?.call('warn', 'LX 源 ${record.id} 初始化失败：$error');
+          await lx.dispose();
+        }
+      }
+    }
   }
 
   MusicSource? _instantiate(PluginManifest manifest) {
@@ -188,6 +230,10 @@ class SourceManager {
       await source.dispose();
     }
     _sources.clear();
+    for (final lx in _lxSources) {
+      await lx.dispose();
+    }
+    _lxSources.clear();
     _urlCache.clear();
   }
 
@@ -375,6 +421,14 @@ class SourceManager {
       return direct;
     }
 
+    // 同平台 LX 取链源：MusicFree 插件取不到地址，多半是平台接口要签名或被限流，
+    // 而 LX 脚本就是专干这件事的。它只认同平台的曲目 id，所以不跨平台使用。
+    final lxSame = await _resolveFromLx(track, quality, failures);
+    if (lxSame != null) {
+      _writeCache(track, lxSame);
+      return lxSame;
+    }
+
     if (allowCrossSource) {
       final bridged = await _resolveFromOtherSources(track, quality, failures);
       if (bridged != null) {
@@ -431,6 +485,37 @@ class SourceManager {
             .timeout(_sourceTimeout);
       } catch (error) {
         failures.add(_asFailure(error, sourceId: source.id));
+      }
+    }
+    return null;
+  }
+
+  /// 用 LX 取链源解析同平台的曲目。
+  ///
+  /// 多个 LX 脚本都声明了同一平台时按导入顺序依次试，谁先出地址用谁；
+  /// 音质同样逐级降，但降级上限不超过该脚本声明的范围。
+  Future<ResolvedUrl?> _resolveFromLx(
+    TrackRef track,
+    Quality quality,
+    List<SourceFailure> failures,
+  ) async {
+    if (_lxSources.isEmpty) return null;
+    for (final lx in _lxSources) {
+      if (!lx.isReady) continue;
+      final declared = lx.declared[track.platform];
+      if (declared == null || !declared.canResolveUrl) continue;
+      for (final candidate in quality.downgradeChain()) {
+        if (declared.qualities.isNotEmpty &&
+            !declared.qualities.contains(candidate)) {
+          continue;
+        }
+        try {
+          return await lx
+              .resolve(track.platform, track, candidate)
+              .timeout(_sourceTimeout);
+        } catch (error) {
+          failures.add(_asFailure(error, sourceId: lx.id));
+        }
       }
     }
     return null;

@@ -9,6 +9,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../sources/music_source.dart';
+import '../../sources/lx/lx_source.dart';
+import '../../sources/lx/lx_store.dart';
 import '../../sources/platform_keys.dart';
 import '../../sources/plugin_manifest.dart';
 import '../../sources/source_manager.dart';
@@ -54,6 +56,13 @@ class _SourcesPageState extends State<SourcesPage> {
   Map<String, List<PlatformKey>> _livePlatforms =
       const <String, List<PlatformKey>>{};
 
+  /// 已导入的洛雪（LX）取链脚本。
+  List<LxScriptRecord> _lxRecords = const <LxScriptRecord>[];
+
+  /// LX 脚本探测结果：id → 一句能力说明或失败原因。
+  final Map<String, String> _lxProbe = <String, String>{};
+  final Set<String> _lxProbing = <String>{};
+
   bool _busy = false;
   bool _checking = false;
   bool _loading = true;
@@ -80,6 +89,12 @@ class _SourcesPageState extends State<SourcesPage> {
       if (widget.manager != null) await manager.reload();
       final routing = await SourceRouting.open();
       final autoUpdate = await SourceAutoUpdate.open();
+      List<LxScriptRecord> lxRecords = const <LxScriptRecord>[];
+      try {
+        lxRecords = await SourceRuntime.lxScripts();
+      } catch (_) {
+        // 读不到就当没导入过，音源页其余功能不受影响
+      }
       if (!mounted) return;
       setState(() {
         _store = store;
@@ -88,6 +103,7 @@ class _SourcesPageState extends State<SourcesPage> {
         _livePlatforms = _collectLivePlatforms(manager);
         _routing = routing;
         _autoUpdate = autoUpdate;
+        _lxRecords = lxRecords;
         _loading = false;
       });
     } catch (error) {
@@ -840,6 +856,8 @@ class _SourcesPageState extends State<SourcesPage> {
       if (_autoUpdate != null) const SizedBox(height: 20),
       _routingSection(context),
       const SizedBox(height: 22),
+      _lxSection(context),
+      const SizedBox(height: 22),
       _installedSection(context),
       if (_message != null) ...<Widget>[
         const SizedBox(height: 14),
@@ -1068,8 +1086,402 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  Widget _installedSection(BuildContext context) {
+  // ------------------------------------------------- 洛雪（LX）取链源
+
+  Future<void> _reloadLx() async {
+    try {
+      final records = await SourceRuntime.lxScripts();
+      if (!mounted) return;
+      setState(() => _lxRecords = records);
+    } catch (error) {
+      if (!mounted) return;
+      Toast.show('读取 LX 脚本失败：$error', type: ToastType.error);
+    }
+  }
+
+  /// 探测一个 LX 脚本声明了哪些平台和音质（跑一个临时实例）。
+  Future<void> _probeLx(LxScriptRecord record) async {
+    if (_lxProbing.contains(record.id)) return;
+    setState(() => _lxProbing.add(record.id));
+    LxSource? probed;
+    try {
+      probed = await SourceRuntime.probeLxScript(record);
+      final parts = <String>[
+        for (final item in probed.declared.values)
+          '${item.platform.label}'
+              '${item.qualities.isEmpty ? '' : '（${item.qualities.map((q) => q.key).join('/')}）'}',
+      ];
+      if (!mounted) return;
+      setState(() => _lxProbe[record.id] = '可用：${parts.join('、')}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _lxProbe[record.id] = SourceRuntime.describeError(error),
+      );
+    } finally {
+      await probed?.dispose();
+      if (mounted) setState(() => _lxProbing.remove(record.id));
+    }
+  }
+
+  Future<void> _toggleLx(LxScriptRecord record, bool value) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await SourceRuntime.setLxScriptEnabled(record.id, value);
+      await _reloadLx();
+      Toast.show(value ? '已启用「${_lxNameOf(record)}」' : '已停用「${_lxNameOf(record)}」');
+    } catch (error) {
+      Toast.show('操作失败：$error', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeLx(LxScriptRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除这个取链源？'),
+        content: Text('「${_lxNameOf(record)}」会从列表移除，之后取不到地址时不再用它兜底。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await SourceRuntime.removeLxScript(record.id);
+      _lxProbe.remove(record.id);
+      await _reloadLx();
+      Toast.show('已删除');
+    } catch (error) {
+      Toast.show('删除失败：$error', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 只读脚本头注释拿名字，不必启动运行时。
+  static String _lxNameOf(LxScriptRecord record) {
+    final lx = LxSource(
+      id: record.id,
+      script: record.script,
+      storagePath: '',
+    );
+    lx.readHeader();
+    return lx.name;
+  }
+
+  static String _lxMetaOf(LxScriptRecord record) {
+    final lx = LxSource(
+      id: record.id,
+      script: record.script,
+      storagePath: '',
+    );
+    lx.readHeader();
+    final bits = <String>[
+      if (lx.version.isNotEmpty) 'v${lx.version}',
+      if (lx.author.isNotEmpty) '作者 ${lx.author}',
+    ];
+    return bits.join(' · ');
+  }
+
+  Future<void> _importLxText(String text, {String? sourceUrl}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      Toast.show('脚本内容是空的', type: ToastType.error);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final record = await SourceRuntime.importLxScript(
+        trimmed,
+        sourceUrl: sourceUrl,
+      );
+      await _reloadLx();
+      if (!mounted) return;
+      final name = _lxNameOf(record);
+      setState(() {
+        _messageFailed = false;
+        _message = sourceUrl == null
+            ? '已导入 LX 取链源「$name」'
+            : '已从地址导入 LX 取链源「$name」';
+      });
+      Toast.show('已导入「$name」，点「检测」看它能取哪些平台');
+      await _probeLx(record);
+    } catch (error) {
+      if (!mounted) return;
+      final reason = SourceRuntime.describeError(error);
+      setState(() {
+        _messageFailed = true;
+        _message = '导入 LX 脚本失败：$reason';
+      });
+      Toast.show('导入失败：$reason', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openLxImport() async {
+    final controller = TextEditingController();
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('导入洛雪取链源'),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '洛雪脚本只负责「给播放地址」，不提供搜索和榜单。'
+                  '粘贴脚本地址，或选本地的 .js 文件；脚本开头要有 '
+                  '@name / @version / @author 这几行注释。',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.6,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: controller,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: '脚本地址，或直接粘贴脚本内容',
+                    hintText: 'https://.../lx-source.js',
+                    isDense: true,
+                  ),
+                  onChanged: (value) => setDialogState(() {}),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.pickFiles(
+                      type: FileType.custom,
+                      allowedExtensions: const <String>['js', 'txt'],
+                    );
+                    if (picked.isEmpty) return;
+                    final path = picked.first.path;
+                    if (path == null) return;
+                    final text = await File(path).readAsString();
+                    controller.text = text;
+                    setDialogState(() {});
+                  },
+                  icon: const Icon(Icons.file_open_rounded, size: 16),
+                  label: const Text('选本地脚本'),
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('导入'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final pasted = controller.text.trim();
+    controller.dispose();
+    if (submitted != true) return;
+    if (pasted.isEmpty) {
+      Toast.show('先粘贴脚本地址或选一个脚本文件', type: ToastType.error);
+      return;
+    }
+    if ((pasted.startsWith('http://') || pasted.startsWith('https://')) &&
+        !pasted.contains('\n')) {
+      await _importLxFromUrl(pasted);
+      return;
+    }
+    await _importLxText(pasted);
+  }
+
+  Future<void> _importLxFromUrl(String url) async {
+    setState(() => _busy = true);
+    try {
+      final text = await _downloadText(url);
+      setState(() => _busy = false);
+      await _importLxText(text, sourceUrl: url);
+    } catch (error) {
+      if (!mounted) return;
+      final reason = _friendlyNetError(error);
+      setState(() {
+        _busy = false;
+        _messageFailed = true;
+        _message = '下载 LX 脚本失败：$reason';
+      });
+      Toast.show('下载 LX 脚本失败：$reason', type: ToastType.error);
+    }
+  }
+
+  Widget _lxSection(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Expanded(child: _SectionTitle('取链源（洛雪 LX）')),
+            TextButton.icon(
+              onPressed: _busy ? null : _openLxImport,
+              icon: const Icon(Icons.add_link_rounded, size: 16),
+              label: const Text('导入脚本'),
+            ),
+          ],
+        ),
+        Text(
+          '洛雪脚本只补最后一步：MusicFree 插件找不到播放地址时，用它按平台曲目 id 出一个地址。'
+          '它不参与搜索、榜单与歌单。',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.6,
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_lxRecords.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: .4),
+              ),
+            ),
+            child: Text(
+              '还没有取链源。很多 MusicFree 插件能搜到歌却拿不到地址（平台接口要签名或被限流），'
+              '这时补一个洛雪脚本就能播了。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.6,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          for (var i = 0; i < _lxRecords.length; i++) ...<Widget>[
+            _lxCard(context, _lxRecords[i]),
+            if (i != _lxRecords.length - 1) const SizedBox(height: 10),
+          ],
+      ],
+    );
+  }
+
+  Widget _lxCard(BuildContext context, LxScriptRecord record) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final probing = _lxProbing.contains(record.id);
+    final probe = _lxProbe[record.id];
+    final failed = probe != null && !probe.startsWith('可用');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow.withValues(alpha: .6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: .45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              _IconBox(
+                icon: Icons.link_rounded,
+                color: record.enabled
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      _lxNameOf(record),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _lxMetaOf(record).isEmpty
+                          ? '洛雪自定义源'
+                          : _lxMetaOf(record),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: probing ? null : () => _probeLx(record),
+                child: Text(probing ? '检测中…' : '检测'),
+              ),
+              Switch(
+                value: record.enabled,
+                onChanged: _busy ? null : (value) => _toggleLx(record, value),
+              ),
+              IconButton(
+                tooltip: '删除',
+                onPressed: _busy ? null : () => _removeLx(record),
+                icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              ),
+            ],
+          ),
+          if (probe != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              probe,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: failed ? colorScheme.error : colorScheme.primary,
+              ),
+            ),
+          ],
+          if (record.sourceUrl != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              record.sourceUrl!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: .8),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _installedSection(BuildContext context) {    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
