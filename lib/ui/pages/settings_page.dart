@@ -885,33 +885,63 @@ class _CacheSettingsBlockState extends State<_CacheSettingsBlock> {
     if (downloads == null) return;
 
     final currentLimit = downloads.playCacheLimit;
+    // -2 是「自定义」的哨兵值，不是真实上限。
+    final isCustom =
+        currentLimit > 0 && currentLimit != _recommendedPlayCacheBytes;
     final selected = await showChoiceDialog<int>(
       context: context,
       title: '设置播放缓存上限',
-      description: '缓存越满越省流量；到上限后会自动清掉最早的部分。',
-      options: const [
-        ChoiceOption(value: 100 * 1024 * 1024, label: '100 MB'),
-        ChoiceOption(value: 300 * 1024 * 1024, label: '300 MB'),
-        ChoiceOption(value: 500 * 1024 * 1024, label: '500 MB'),
-        ChoiceOption(value: 1024 * 1024 * 1024, label: '1 GB'),
-        ChoiceOption(value: 2 * 1024 * 1024 * 1024, label: '2 GB'),
-        ChoiceOption(value: 5 * 1024 * 1024 * 1024, label: '5 GB'),
-        ChoiceOption(value: -1, label: '无限制'),
+      description: '缓存越满越省流量；到上限后会自动清掉最早的那部分。',
+      options: [
+        const ChoiceOption(
+          value: _recommendedPlayCacheBytes,
+          label: '推荐 · 2 GB',
+          subtitle: '约 60 首无损；一般够用，也不会占满硬盘',
+        ),
+        const ChoiceOption(
+          value: -1,
+          label: '不限制',
+          subtitle: '硬盘有空间就一直留着；适合经常断网听歌',
+        ),
+        ChoiceOption(
+          value: _customCacheSentinel,
+          label: '自定义…',
+          subtitle: isCustom
+              ? '当前设的是 ${_formatLimit(currentLimit)}'
+              : '自己填一个上限（MB）',
+        ),
       ],
-      current: currentLimit,
+      current: currentLimit < 0
+          ? -1
+          : currentLimit == _recommendedPlayCacheBytes
+          ? _recommendedPlayCacheBytes
+          : _customCacheSentinel,
     );
 
-    if (selected != null && mounted) {
-      setState(() => _clearing = true);
-      try {
-        await downloads.setPlayCacheLimit(selected);
-        await _load();
-        if (mounted) Toast.success('已修改缓存上限');
-      } catch (_) {
-        if (mounted) Toast.error('修改失败');
-      }
-      if (mounted) setState(() => _clearing = false);
+    if (selected == null || !mounted) return;
+
+    var next = selected;
+    if (selected == _customCacheSentinel) {
+      final mb = await showDialog<int>(
+        context: context,
+        barrierColor: const Color(0x57101214),
+        builder: (_) => _CustomCacheDialog(
+          initialMb: isCustom ? (currentLimit / (1024 * 1024)).round() : 2048,
+        ),
+      );
+      if (mb == null || !mounted) return;
+      next = mb * 1024 * 1024;
     }
+
+    setState(() => _clearing = true);
+    try {
+      await downloads.setPlayCacheLimit(next);
+      await _load();
+      if (mounted) Toast.success('已修改缓存上限');
+    } catch (_) {
+      if (mounted) Toast.error('修改失败');
+    }
+    if (mounted) setState(() => _clearing = false);
   }
 
   @override
@@ -977,13 +1007,142 @@ String _formatBytes(int? bytes) {
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
+/// 播放缓存上限的推荐值：2 GB（约 60 首无损）。
+const int _recommendedPlayCacheBytes = 2 * 1024 * 1024 * 1024;
+
+/// 「自定义上限」的哨兵值，不是真实上限。
+const int _customCacheSentinel = -2;
+
 String _formatLimit(int? bytes) {
-  if (bytes == null) return '300 MB';
+  if (bytes == null) return '2 GB';
   if (bytes < 0) return '无限制';
   if (bytes < 1024 * 1024 * 1024) {
     return '${(bytes / (1024 * 1024)).round()} MB';
   }
   return '${(bytes / (1024 * 1024 * 1024)).round()} GB';
+}
+
+/// 自定义缓存上限：填 MB，50–20480，保存后返回字节数。
+class _CustomCacheDialog extends StatefulWidget {
+  const _CustomCacheDialog({required this.initialMb});
+
+  final int initialMb;
+
+  @override
+  State<_CustomCacheDialog> createState() => _CustomCacheDialogState();
+}
+
+class _CustomCacheDialogState extends State<_CustomCacheDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: '${widget.initialMb}',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final value = int.tryParse(_controller.text.trim());
+    if (value == null || value < 50 || value > 20480) {
+      setState(() => _error = '请输入 50–20480 之间的整数（MB）');
+      return;
+    }
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Dialog(
+      backgroundColor: scheme.surface,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '自定义缓存上限',
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭',
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 10),
+                child: Text(
+                  '上限按 MB 填，50 MB 起；到上限后会自动清掉最早缓存的部分。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.55,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextField(
+                  controller: _controller,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _save(),
+                  decoration: InputDecoration(
+                    labelText: '上限',
+                    suffixText: 'MB',
+                    errorText: _error,
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _error = null;
+                        _controller.text = '2048';
+                      });
+                    },
+                    child: const Text('重置'),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton(onPressed: _save, child: const Text('保存')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 缓存管理中的单项条目。
