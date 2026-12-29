@@ -8,6 +8,7 @@ import '../adaptive_layout.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import 'liquid_glass_ui.dart';
+import 'play_tap_area.dart';
 import 'song_artwork.dart';
 import 'status_bar_overlay.dart';
 import '../../models/music_models.dart';
@@ -316,6 +317,24 @@ class _GlassSongRowState extends State<GlassSongRow> {
   bool _hovered = false;
 
   @override
+  void initState() {
+    super.initState();
+    // 桌面双击模式下「单击」只把行标成选中，底色要跟着选中态变。
+    SongSelection.instance.addListener(_onSelectionChanged);
+  }
+
+  @override
+  void dispose() {
+    SongSelection.instance.removeListener(_onSelectionChanged);
+    super.dispose();
+  }
+
+  void _onSelectionChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -331,9 +350,9 @@ class _GlassSongRowState extends State<GlassSongRow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
+      child: PlayTapArea(
+        onPlay: widget.onTap,
+        songHash: song.hash,
         // 桌面端右键 = 更多菜单，就在指针处弹出来。
         onSecondaryTapDown: widget.onMoreAt == null
             ? null
@@ -355,9 +374,11 @@ class _GlassSongRowState extends State<GlassSongRow> {
               decoration: BoxDecoration(
                 color: widget.active
                     ? scheme.onSurface.withValues(alpha: .06)
-                    : (_hovered
-                          ? scheme.onSurface.withValues(alpha: .035)
-                          : Colors.transparent),
+                    : (SongSelection.instance.isSelected(song.hash)
+                          ? scheme.onSurface.withValues(alpha: .05)
+                          : (_hovered
+                                ? scheme.onSurface.withValues(alpha: .035)
+                                : Colors.transparent)),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(

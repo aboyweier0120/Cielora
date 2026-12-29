@@ -16,6 +16,7 @@ import '../adaptive_layout.dart';
 import '../widgets/app_section.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/play_tap_area.dart';
 import '../widgets/song_action_sheets.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/status_bar_overlay.dart';
@@ -505,9 +506,10 @@ class _DownloadedSongRow extends StatelessWidget {
       selector: () => player.playbackTrackNotifier.value.key == key,
       child: leading,
       builder: (context, isCurrent, cachedLeading) {
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onSecondaryTapUp: (details) {
+        return PlayTapTile(
+          songHash: song.hash,
+          onPlay: play,
+          onSecondaryTapDown: (details) {
             final actions = _buildContextActions(context, song, play);
             if (actions.isNotEmpty) {
               showDesktopSongContextMenu(
@@ -518,7 +520,12 @@ class _DownloadedSongRow extends StatelessWidget {
               );
             }
           },
-          child: ListTile(
+          builder: (context, hovered, selected) => ListTile(
+            tileColor: selected
+                ? colorScheme.onSurface.withValues(alpha: .06)
+                : (hovered
+                      ? colorScheme.onSurface.withValues(alpha: .04)
+                      : null),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 14,
               vertical: 3,
@@ -556,7 +563,6 @@ class _DownloadedSongRow extends StatelessWidget {
                 ),
               ],
             ),
-            onTap: play,
           ),
         );
       },

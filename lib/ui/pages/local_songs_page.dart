@@ -19,6 +19,7 @@ import '../widgets/toast.dart';
 import '../widgets/artwork.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
+import '../widgets/play_tap_area.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/status_bar_overlay.dart';
 
@@ -906,57 +907,70 @@ class _LocalSongTile extends StatelessWidget {
       builder: (context, state, cachedArtwork) {
         final isCurrent = state.isCurrent;
         final isPlaying = state.isPlaying;
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 3,
-          ),
-          minVerticalPadding: 8,
-          leading: SizedBox(
-            width: 44,
-            height: 44,
-            child: Stack(
-              children: [
-                cachedArtwork!,
-                if (isCurrent)
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Center(
-                      child: NowPlayingBadge(
-                        active: true,
-                        playing: isPlaying,
-                        color: Colors.white,
-                        size: 16,
+        return PlayTapTile(
+          onPlay: onTap,
+          songHash: song.hash,
+          builder: (context, hovered, selected) {
+            return ListTile(
+              tileColor: selected
+                  ? colorScheme.onSurface.withValues(alpha: .06)
+                  : (hovered
+                        ? colorScheme.onSurface.withValues(alpha: .04)
+                        : null),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 3,
+              ),
+              minVerticalPadding: 8,
+              leading: SizedBox(
+                width: 44,
+                height: 44,
+                child: Stack(
+                  children: [
+                    cachedArtwork!,
+                    if (isCurrent)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Center(
+                          child: NowPlayingBadge(
+                            active: true,
+                            playing: isPlaying,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          title: Text(
-            song.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-              color: isCurrent ? colorScheme.primary : colorScheme.onSurface,
-            ),
-          ),
-          subtitle: Text(
-            song.artist,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: isCurrent
-                  ? colorScheme.primary.withValues(alpha: .7)
-                  : colorScheme.onSurfaceVariant,
-            ),
-          ),
-          trailing: trailing,
-          onTap: onTap,
+                  ],
+                ),
+              ),
+              title: Text(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                  color: isCurrent ? colorScheme.primary : colorScheme.onSurface,
+                ),
+              ),
+              subtitle: Text(
+                song.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isCurrent
+                      ? colorScheme.primary.withValues(alpha: .7)
+                      : colorScheme.onSurfaceVariant,
+                ),
+              ),
+              trailing: trailing,
+            );
+          },
         );
       },
     );

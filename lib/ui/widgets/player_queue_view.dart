@@ -7,6 +7,7 @@ import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import 'favorite_button.dart';
 import 'marquee_text.dart';
+import 'play_tap_area.dart';
 import 'scroll_to_list_row.dart';
 import 'song_artwork.dart';
 import 'state_selector.dart';
@@ -407,93 +408,100 @@ class _QueueRow extends StatelessWidget {
             : Colors.transparent,
         child: SizedBox(
           height: 68,
-          child: ListTile(
-            selected: active,
-            selectedTileColor: Colors.transparent,
-            tileColor: Colors.transparent,
-            contentPadding: compact
-                ? EdgeInsets.zero
-                : const EdgeInsets.fromLTRB(12, 0, 8, 0),
-            horizontalTitleGap: compact ? 4 : 10,
-            minLeadingWidth: 0,
-            minVerticalPadding: 4,
-            dense: true,
-            onTap: onTap,
-            leading: SizedBox(
-              width: compact ? 32 : 84,
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 32,
-                    child: draggable
-                        ? ReorderableDragStartListener(
-                            index: index,
-                            child: const SizedBox(
-                              height: 48,
-                              child: Icon(
-                                Icons.drag_handle_rounded,
-                                semanticLabel: '拖动排序',
-                              ),
-                            ),
-                          )
-                        : active
-                        ? Icon(
-                            isPlaying
-                                ? Icons.graphic_eq_rounded
-                                : Icons.pause_rounded,
-                            size: 19,
-                            semanticLabel: '当前歌曲',
-                            color: colors.primary,
-                          )
-                        : Text(
-                            '${index + 1}'.padLeft(2, '0'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
+          child: PlayTapTile(
+            onPlay: onTap,
+            songHash: song.hash,
+            builder: (context, hovered, selected) => ListTile(
+              selected: active,
+              selectedTileColor: Colors.transparent,
+              tileColor: selected
+                  ? colors.onSurface.withValues(alpha: .06)
+                  : (hovered
+                        ? colors.onSurface.withValues(alpha: .04)
+                        : Colors.transparent),
+              contentPadding: compact
+                  ? EdgeInsets.zero
+                  : const EdgeInsets.fromLTRB(12, 0, 8, 0),
+              horizontalTitleGap: compact ? 4 : 10,
+              minLeadingWidth: 0,
+              minVerticalPadding: 4,
+              dense: true,
+              leading: SizedBox(
+                width: compact ? 32 : 84,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 32,
+                      child: draggable
+                          ? ReorderableDragStartListener(
+                              index: index,
+                              child: const SizedBox(
+                                height: 48,
+                                child: Icon(
+                                  Icons.drag_handle_rounded,
+                                  semanticLabel: '拖动排序',
                                 ),
-                          ),
-                  ),
-                  if (!compact) ...[
-                    const SizedBox(width: 8),
-                    SongArtwork(song: song, size: 44, borderRadius: 8),
+                              ),
+                            )
+                          : active
+                          ? Icon(
+                              isPlaying
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.pause_rounded,
+                              size: 19,
+                              semanticLabel: '当前歌曲',
+                              color: colors.primary,
+                            )
+                          : Text(
+                              '${index + 1}'.padLeft(2, '0'),
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                            ),
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(width: 8),
+                      SongArtwork(song: song, size: 44, borderRadius: 8),
+                    ],
                   ],
+                ),
+              ),
+              title: active
+                  ? MarqueeText(text: song.title, style: titleStyle)
+                  : Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
+                    ),
+              subtitle: Text(
+                song.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.15,
+                ),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FavoriteIconButton(song: song, auth: auth, size: 36),
+                  if (onRemove != null)
+                    IconButton(
+                      tooltip: '移除',
+                      visualDensity: compact ? VisualDensity.compact : null,
+                      iconSize: 20,
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: onRemove,
+                    ),
                 ],
               ),
-            ),
-            title: active
-                ? MarqueeText(text: song.title, style: titleStyle)
-                : Text(
-                    song.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: titleStyle,
-                  ),
-            subtitle: Text(
-              song.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-                height: 1.15,
-              ),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FavoriteIconButton(song: song, auth: auth, size: 36),
-                if (onRemove != null)
-                  IconButton(
-                    tooltip: '移除',
-                    visualDensity: compact ? VisualDensity.compact : null,
-                    iconSize: 20,
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: onRemove,
-                  ),
-              ],
             ),
           ),
         ),

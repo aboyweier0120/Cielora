@@ -21,6 +21,7 @@ import '../../controllers/local_music_controller.dart';
 import '../../services/cache_service.dart';
 import '../../services/close_behavior.dart';
 import '../../services/music_api.dart';
+import '../../services/playback_tap_settings.dart';
 import '../adaptive_layout.dart';
 import '../widgets/desktop_player_bar.dart';
 import '../widgets/mini_player.dart';
@@ -258,6 +259,32 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       SettingsCard(
         children: [
+          // 桌面端默认双击播放（防误触），这一行是把它改回单击播放的开关。
+          ListenableBuilder(
+            listenable: PlaybackTapSettings.instance.singleTapPlay,
+            builder: (context, _) {
+              final settings = PlaybackTapSettings.instance;
+              final single = settings.singleTapPlay.value;
+              return SettingsSwitchTile(
+                icon: Icons.touch_app_rounded,
+                title: '单击播放',
+                subtitle: defaultTargetPlatform == TargetPlatform.android ||
+                        defaultTargetPlatform == TargetPlatform.iOS
+                    ? '移动端始终单击播放；这一项只影响桌面端'
+                    : (single
+                          ? '单击即播放；关掉后改为双击播放，单击只选中这一行'
+                          : '当前为双击播放，单击只选中这一行；打开后点一下就播'),
+                value: single,
+                onChanged: (value) async {
+                  await settings.setSingleTapPlay(value);
+                  if (context.mounted) {
+                    Toast.success(value ? '已改为单击播放' : '已改为双击播放');
+                  }
+                },
+              );
+            },
+          ),
+          const SettingsDivider(),
           SettingsTile(
             icon: Icons.high_quality_rounded,
             title: '音质',

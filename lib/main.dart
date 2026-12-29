@@ -29,6 +29,7 @@ import 'sources/source_runtime.dart';
 import 'services/local_playback_path.dart';
 import 'services/macos_system_service.dart';
 import 'services/search_ui_settings.dart';
+import 'services/playback_tap_settings.dart';
 import 'services/download_service.dart';
 import 'services/music_audio_handler.dart';
 import 'services/music_api.dart';
@@ -97,6 +98,8 @@ Future<void> main() async {
   );
   final themeInit = themeController.load();
   final searchUiInit = SearchUiSettings.instance.init();
+  // 点行是「单击播」还是「双击播」，首帧前读出来，免得前几行按错的语义响应。
+  final tapSettingsInit = PlaybackTapSettings.instance.init();
   // 音源插件在后台加载：不阻塞首帧，但首页搜索前通常已就绪。
   unawaited(
     SourceRuntime.ensure().then<void>(
@@ -109,7 +112,12 @@ Future<void> main() async {
     ),
   );
 
-  await Future.wait<void>([logInit, themeInit, searchUiInit]);
+  await Future.wait<void>([
+    logInit,
+    themeInit,
+    searchUiInit,
+    tapSettingsInit,
+  ]);
   final audioHandler = await audioHandlerFuture;
 
   // 诊断哨兵：启动时判定上次是否异常退出，并每 30 秒写一次心跳，

@@ -20,6 +20,7 @@ import '../../sources/catalog_aggregator.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/marquee_text.dart';
+import '../widgets/play_tap_area.dart';
 import '../widgets/toast.dart';
 import 'collection_detail_page.dart';
 import 'source_catalog_page.dart';
@@ -683,6 +684,7 @@ class _BoardPanel extends StatelessWidget {
                                 number: i + 1,
                                 title: rows[i].title,
                                 artist: rows[i].artist,
+                                songHash: rows[i].hash,
                                 hoverMarquee: hoverMarquee,
                                 onTap: () => onPlayAt(i),
                               ),
@@ -858,11 +860,12 @@ class _BoardCover extends StatelessWidget {
 }
 
 /// 大卡右侧的一首歌：序号（右对齐小字）+ 歌名（占用剩余宽度）+ 歌手（贴右，最多 40%）。
-class _BoardSongRow extends StatelessWidget {
+class _BoardSongRow extends StatefulWidget {
   const _BoardSongRow({
     required this.number,
     required this.title,
     required this.artist,
+    required this.songHash,
     required this.hoverMarquee,
     required this.onTap,
   });
@@ -870,13 +873,41 @@ class _BoardSongRow extends StatelessWidget {
   final int number;
   final String title;
   final String artist;
+
+  /// 选中态标识（`song.hash`），桌面双击模式下单击只高亮这一行。
+  final String songHash;
   final bool hoverMarquee;
   final VoidCallback onTap;
 
   @override
+  State<_BoardSongRow> createState() => _BoardSongRowState();
+}
+
+class _BoardSongRowState extends State<_BoardSongRow> {
+  bool _hovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SongSelection.instance.addListener(_onSelectionChanged);
+  }
+
+  @override
+  void dispose() {
+    SongSelection.instance.removeListener(_onSelectionChanged);
+    super.dispose();
+  }
+
+  void _onSelectionChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final top3 = number <= 3;
+    final top3 = widget.number <= 3;
+    final selected = SongSelection.instance.isSelected(widget.songHash);
     final titleStyle = TextStyle(
       fontSize: 12.5,
       height: 1.2,
@@ -884,62 +915,75 @@ class _BoardSongRow extends StatelessWidget {
       color: scheme.onSurface,
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final artistMax = constraints.maxWidth * .40;
-        return InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          onTap: onTap,
-          hoverColor: scheme.onSurface.withValues(alpha: .06),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  child: Text(
-                    '$number',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
-                      color: scheme.onSurface.withValues(
-                        alpha: top3 ? .62 : .34,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: PlayTapArea(
+        onPlay: widget.onTap,
+        songHash: widget.songHash,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final artistMax = constraints.maxWidth * .40;
+            return Container(
+              margin: const EdgeInsets.symmetric(vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: selected
+                    ? scheme.onSurface.withValues(alpha: .06)
+                    : (_hovered
+                          ? scheme.onSurface.withValues(alpha: .04)
+                          : Colors.transparent),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '${widget.number}',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onSurface.withValues(
+                          alpha: top3 ? .62 : .34,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: MarqueeText(
-                    text: title,
-                    style: titleStyle,
-                    hoverTriggered: hoverMarquee,
-                    velocity: 22,
-                    pauseDuration: const Duration(milliseconds: 800),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: artistMax),
-                  child: Text(
-                    artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.2,
-                      color: scheme.onSurfaceVariant,
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: MarqueeText(
+                      text: widget.title,
+                      style: titleStyle,
+                      hoverTriggered: widget.hoverMarquee,
+                      velocity: 22,
+                      pauseDuration: const Duration(milliseconds: 800),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: artistMax),
+                    child: Text(
+                      widget.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
