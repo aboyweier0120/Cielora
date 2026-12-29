@@ -282,7 +282,12 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       ..hasMore = cached.hasMore;
   }
 
-  /// 这一批源并发跑完再一次性提交状态：先到先渲染会让列表行来回跳。
+  /// 这一批源并发跑，**谁先回来谁先上屏**（渐进渲染）。
+  ///
+  /// 早先要等整批 `Future.wait` 完才 setState，一个必失败的源（6s 超时）
+  /// 就能把首屏拖到 5.5–6s。现在每回包一个源就提交一次，
+  /// 首屏时间 = 最快那个源的时间；选中源靠 [_refineSelection] 单调改善，
+  /// 不会出现「列表行来回跳」。
   Future<void> _runBatch(
     int seq,
     String keyword,
@@ -325,6 +330,11 @@ class _SearchResultsViewState extends State<SearchResultsView> {
           query.error = SourceRuntime.describeError(error);
         }
         query.loading = false;
+        if (!mounted || seq != _serial) return;
+        // 这个源一回来就上屏，不等同批的其他源。
+        setState(() {
+          if (!_userPicked) _selectedId = _refineSelection();
+        });
       }
     }
 
@@ -345,20 +355,46 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   ///
   /// 不按命中数选：命中数随关键词变，选中块每搜一次就跳到别处，chip 条
   /// 看起来像在乱动（docs v2 第 1 条）。没有绿源时退到第一个没失败的源。
+  ///
+  /// **只看已经回包的源**（`!loading`）：渐进渲染下没回包的源还不知道有没有
+  /// 结果，拿它当选中会一直显示骨架。
   String? _bestId() {
     for (final source in _sources) {
       final query = _queries[source.id];
-      if (query == null || query.failed) continue;
+      if (query == null || query.loading || query.failed) continue;
       if (query.count > 0) return source.id;
     }
     for (final source in _sources) {
       final query = _queries[source.id];
-      if (query != null && !query.failed) return source.id;
+      if (query != null && !query.loading && !query.failed) return source.id;
     }
     for (final source in _sources) {
-      if (_queries.containsKey(source.id)) return source.id;
+      final query = _queries[source.id];
+      if (query != null && !query.loading) return source.id;
     }
     return null;
+  }
+
+  int _indexOfSource(String id) =>
+      _sources.indexWhere((source) => source.id == id);
+
+  /// 渐进渲染时挑当前显示的源：只允许往「更靠前」改，所以天然不会来回跳。
+  ///
+  /// 1) 还没有选中 → 直接取 [_bestId]；
+  /// 2) 选中的源此刻是空的或失败 → 立刻换成 [_bestId]（有结果的优先）；
+  /// 3) 选中的源已经有内容 → 只有更靠前的源也有内容时才让位（推荐源后到也能上位）。
+  String? _refineSelection() {
+    final best = _bestId();
+    if (best == null) return _selectedId;
+    final current = _selectedId;
+    if (current == null) return best;
+    final now = _queries[current];
+    final hasHitsNow = now != null && !now.loading && !now.failed && now.count > 0;
+    if (!hasHitsNow) return best;
+    final curIdx = _indexOfSource(current);
+    final bestIdx = _indexOfSource(best);
+    if (curIdx < 0 || bestIdx < 0) return best;
+    return bestIdx < curIdx ? best : current;
   }
 
   /// 「看别的源」：下一个有结果的源，不是下一个空源。
@@ -511,9 +547,13 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final breakpoint = SkeletonScope.breakpointOf(context);
     final padding = breakpoint.contentPadding;
     final anyLoading = _queries.values.any((query) => query.loading);
+    final settledCount = _queries.values.where((q) => !q.loading).length;
     final failureCount = _failures.length;
     final summary = anyLoading
-        ? '正在找…'
+        // 渐进渲染：已有源上屏时也要说清「还在找」，别让用户以为搜完了。
+        ? (settledCount == 0
+              ? '正在找…'
+              : '正在找… · 已回 $settledCount/${_queries.length} 个源')
         : (_searchedIds.isEmpty
               ? '还没搜'
               : '${_searchedIds.length} 个源 · $_hitTotal 命中'
@@ -794,6 +834,8 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final empty = _type == SearchResultType.song
         ? query.songs.isEmpty
         : query.collections.isEmpty;
+    // 还有源在找时不下「没找到」的结论：先把已有内容亮出来，结论等回齐再说。
+    if (empty && anyLoading) return _skeleton(breakpoint);
     if (empty) {
       final next = _nextWithHits();
       if (query.failed) {

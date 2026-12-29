@@ -56,6 +56,8 @@
 | 弹层形态 | 统一走 `choice_dialog.dart`：`AdaptiveLayout.isDesktop` 为真 → 居中模态；否则底部弹出面板。**不许裸用 `AlertDialog` / `showModalBottomSheet`** | `lib/ui/widgets/choice_dialog.dart`、`lib/ui/adaptive_layout.dart` |
 | 二级页 | 标题放常驻顶栏「← 标题」，**页内不再放同名大标题**，最多留一行小字副标题 | `lib/ui/pages/app_shell.dart`、`docs/information-architecture.md` |
 | 搜索快照 | 回车后结果页常驻在内容区 `_LazyIndexedStack` 的**第 5 格**（保活 State 即快照，不另存数据）；点导航栏 = 切页但**保留快照**，搜索条保持「← 词 →」、顶栏问候行让位；点搜索条左侧「←」= 有快照则零请求拉起，在结果页则离开它；**把词删空才销毁快照**并回到空聚焦态；ESC 在结果页 = 保快照退回上一格；快照不自动刷新，只在再按回车或点「→」时刷新 | `lib/ui/pages/app_shell.dart`（`_onSearchBackTap` / `_leaveSearchPage` / `_showSearchSnapshot` / `_destroySearchSnapshot` / `_onSearchTextChanged`）、`lib/ui/widgets/shell_top_bar.dart` |
+| 搜索首屏 | **渐进渲染**：哪个源先回包就先上屏，首屏 ≈ 0.3s（以前等整批 `Future.wait`，被必失败源的 6s 超时拖到 5.5–6s）；选中源靠 `_refineSelection` 只往更靠前改，不会来回跳；「没找到」这类结论必须等这一批源全部回齐才下 | `lib/ui/pages/search_results_view.dart` |
+| 首页三排 | 热歌榜/新歌榜用**排名卡**（名次+歌名+歌手；榜单接口不给专辑图，不摆空封面），推荐歌单用封面卡（跨源去重）；数据由 `HomeFeedService` 聚合各源 `topLists`/`tags`，30 分钟缓存、音源增删自动失效；点歌曲卡直接起播（队列=该排），点歌单卡进二级歌单详情 | `lib/services/home_feed_service.dart`、`lib/ui/pages/home_page_v2.dart` |
 | 登录页 | 整窗独立页；**网易云是唯一可用入口**，**QQ 音乐只留占位**（显示「即将支持」、点击只提示、不发请求）；酷狗不做；登录只为导入用户自有资产，不做自有账号 | `lib/ui/pages/login_page.dart`、`PRD.md` §3.5 |
 | 列表规范 | 限宽 880 左对齐、行高 56、操作区 hover 才现、时长未知不显示 `--:--`、未知字段留空不写占位符 | `lib/ui/widgets/`、`docs/search-page-wireframe.md` |
 | 视效降级 | 跟随 `MediaQuery.disableAnimationsOf(context)`；设置 → 外观 → 视觉特效关闭时，玻璃模糊退化为纯色底 | `lib/ui/widgets/baked_cover_image.dart`、`lib/ui/widgets/crossfade_artwork.dart` |
