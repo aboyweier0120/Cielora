@@ -33,8 +33,8 @@ List<SongSheetAction> buildSongActions({
   String removeLabel = '从当前列表移除',
 }) {
   final downloader = player.downloadController;
-  final canCollect =
-      auth != null && auth.isLoggedIn && song.source == SongSource.kugou;
+  // 红心只写本地（PRD §4.7）：不登录、任何音源都能收藏。
+  final canCollect = auth != null && song.hash.trim().isNotEmpty;
   final liked = canCollect && auth.isLiked(song);
 
   return [
@@ -63,7 +63,7 @@ List<SongSheetAction> buildSongActions({
           }
         },
       ),
-    if (canCollect)
+    if (canCollect && song.source == SongSource.kugou)
       SongSheetAction(
         icon: Icons.playlist_add_rounded,
         title: '添加到歌单',

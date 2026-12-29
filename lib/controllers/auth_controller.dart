@@ -8,6 +8,7 @@ import '../config/app_config.dart';
 import '../core/api_client.dart';
 import '../models/music_models.dart';
 import '../services/cache_service.dart';
+import '../services/local_library_service.dart';
 import '../services/music_api.dart';
 import '../services/vip_background_task.dart';
 
@@ -16,6 +17,9 @@ class AuthController extends ChangeNotifier {
     _vipBackgroundTask.onClaimSuccess = () {
       refreshVipInfo();
     };
+    // 本地收藏是红心的唯一可写来源：存储一变就要让列表行尾的 ♥ 跟着变。
+    LocalLibraryService.instance.addListener(notifyListeners);
+    LocalLibraryService.instance.ensureLoaded();
   }
 
   static const _tokenKey = 'ka_music_token';
@@ -96,36 +100,36 @@ class AuthController extends ChangeNotifier {
 
   String _likedHash(Song song) => song.hash.trim().toLowerCase();
 
+  /// 红心状态 = 本地收藏 ∪ 云端「我喜欢」（云端只读合并，PRD §4.7）。
+  ///
+  /// 本地取消过的 key 会压住云端那条：用户点了取消，就不能被云端顶回来。
   bool isLiked(Song song) {
+    final local = LocalLibraryService.instance;
+    if (local.isLiked(song)) return true;
     if (song.source != SongSource.kugou) return false;
     final hash = _likedHash(song);
+    if (hash.isEmpty || local.isLocallyUnliked(song)) return false;
     return _pendingLikes[hash] ?? _likedHashes.contains(hash);
   }
 
-  bool isLikePending(Song song) =>
-      song.source == SongSource.kugou &&
-      _pendingLikes.containsKey(_likedHash(song));
+  /// 本地写入是同步落内存的，没有「等待提交」的中间态；保留给 UI 判断可用性。
+  bool isLikePending(Song song) => false;
 
+  /// 收藏数 = 本地 ∪ 云端，按「音源 + hash」去重后计数。
   int get likedCount {
-    final playlist = likedPlaylist;
-    if (playlist != null && playlist.songCount != null) {
-      return playlist.songCount!;
+    final local = LocalLibraryService.instance;
+    var count = local.likedCount;
+    for (final hash in _likedHashes) {
+      if (local.isKeyLiked('kugou|$hash')) continue;
+      if (local.isKeyUnliked('kugou|$hash')) continue;
+      count++;
     }
-    return _likedHashes.length;
+    return count;
   }
 
+  /// 只写本地：不调用任何云端接口。
   Future<void> toggleLike(Song song) async {
-    final playlist = likedPlaylist;
-    final hash = _likedHash(song);
-    if (!isLoggedIn ||
-        playlist == null ||
-        song.source != SongSource.kugou ||
-        hash.isEmpty ||
-        _pendingLikes.containsKey(hash)) {
-      return;
-    }
-
-    await _setLiked(playlist, song, liked: !_likedHashes.contains(hash));
+    await LocalLibraryService.instance.toggle(song);
   }
 
   Future<void> _setLiked(

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../models/music_models.dart';
-import '../../services/music_api.dart';
 import 'state_selector.dart';
 import 'toast.dart';
 
@@ -17,38 +16,24 @@ class FavoriteAction {
   /// 当前歌曲是否已收藏。
   static bool isLiked(AuthController auth, Song song) => auth.isLiked(song);
 
-  /// 是否允许操作：目前仅酷狗音源支持收藏。
-  static bool canToggle(Song song) =>
-      song.source == SongSource.kugou && song.hash.trim().isNotEmpty;
+  /// 是否允许操作：红心只写本地，任何音源都能收藏（PRD §4.7）。
+  static bool canToggle(Song song) => song.hash.trim().isNotEmpty;
 
-  /// 执行收藏/取消收藏。
-  ///
-  /// 收藏依赖登录态与「我喜欢」歌单：未登录或歌单未加载时直接提示，
-  /// 避免用户点击后没有任何反馈。
+  /// 执行收藏/取消收藏：只落本地，不登录也能用、不调用云端接口。
   static Future<void> toggle(
     BuildContext context,
     AuthController auth,
     Song song,
   ) async {
     if (!canToggle(song)) {
-      Toast.info('该音源暂不支持收藏');
-      return;
-    }
-    if (!auth.isLoggedIn) {
-      Toast.info('请先登录后再收藏');
-      return;
-    }
-    if (auth.likedPlaylist == null) {
-      Toast.info('收藏列表加载中，请稍后重试');
+      Toast.info('这首歌缺少标识，暂时无法收藏');
       return;
     }
     try {
       await auth.toggleLike(song);
-    } on PlaylistWriteUnconfirmed catch (error) {
-      if (context.mounted) Toast.info(error.message);
     } catch (_) {
       if (!context.mounted) return;
-      Toast.error('操作失败，请稍后重试');
+      Toast.error('收藏没保存成功，请稍后重试');
     }
   }
 }
