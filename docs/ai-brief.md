@@ -42,6 +42,7 @@
 | 公共组件 | 玻璃件 `liquid_glass_ui.dart`、子页外壳 `glass_page.dart`、空态/错误 `app_feedback.dart`、轻提示 `toast.dart`、选值弹层 `choice_dialog.dart`、设置行 `settings_tiles.dart`、歌曲操作 `song_actions.dart` | `lib/ui/widgets/` |
 | 弹层形态 | 统一走 `choice_dialog.dart`：`AdaptiveLayout.isDesktop` 为真 → 居中模态；否则底部弹出面板。**不许裸用 `AlertDialog` / `showModalBottomSheet`** | `lib/ui/widgets/choice_dialog.dart`、`lib/ui/adaptive_layout.dart` |
 | 二级页 | 标题放常驻顶栏「← 标题」，**页内不再放同名大标题**，最多留一行小字副标题 | `lib/ui/pages/app_shell.dart`、`docs/information-architecture.md` |
+| 登录页 | 整窗独立页；**网易云是唯一可用入口**，**QQ 音乐只留占位**（显示「即将支持」、点击只提示、不发请求）；酷狗不做；登录只为导入用户自有资产，不做自有账号 | `lib/ui/pages/login_page.dart`、`PRD.md` §3.5 |
 | 列表规范 | 限宽 880 左对齐、行高 56、操作区 hover 才现、时长未知不显示 `--:--`、未知字段留空不写占位符 | `lib/ui/widgets/`、`docs/search-page-wireframe.md` |
 | 视效降级 | 跟随 `MediaQuery.disableAnimationsOf(context)`；设置 → 外观 → 视觉特效关闭时，玻璃模糊退化为纯色底 | `lib/ui/widgets/baked_cover_image.dart`、`lib/ui/widgets/crossfade_artwork.dart` |
 
