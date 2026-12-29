@@ -217,6 +217,9 @@ class _ShellTopBarState extends State<ShellTopBar> {
   Widget _greetingBlock(BuildContext context, {required bool compact}) {
     final title = widget.innerTitle;
     if (title != null) return _innerTitleBlock(context, title);
+    // 搜索快照还在时（搜索条保持「← 词 →」形态）问候行让位：
+    // 顶栏一条只读一处，不和搜索条抢注意力。空白仍归外层拖动层。
+    if (widget.searchMode) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Row(

@@ -93,12 +93,28 @@ class _AppShellState extends State<AppShell>
   Route<void>? _settingsRoute;
   bool _desktopQueueVisible = false;
 
-  /// 搜索是内容区的一种状态，不是一层路由。
+  /// 搜索是内容区的**第五格**，不是一层路由，也不是一个临时替换。
   ///
-  /// 打开后左导航选中项不变，只有右侧内容区换成结果视图；
-  /// 返回键只在搜索态出现，点了清空关键词并回到进入前的那一页。
+  /// 状态机（用户 2026-12-29 定稿）：
+  /// - 回车提交 → 关键词记账、内容区切到搜索格；搜索条变成「← 词 →」；
+  /// - 点左栏导航 → 内容区切到对应格，**词与结果原样留着**（快照在，搜索条不变形）；
+  /// - 点搜索条「←」→ 零请求把快照拉起来，回到刚才那个结果界面；
+  ///   反过来，已经在结果页时点它 = 离开结果页回到进来前那一格（快照仍留着）；
+  /// - 把词删空 → 快照作废、结果视图清空、内容区退回进来前那一格、输入框重新聚焦。
+  ///
+  /// [searchMode] 的语义因此变成「搜索快照是否存在（词非空）」，
+  /// 它同时驱动搜索条形态和顶栏问候行是否让位，但**不**再决定内容区显示什么。
   bool _searchMode = false;
   String _searchQuery = '';
+
+  /// 搜索页要拿的关键词。挂在 ValueNotifier 上而不是直接传字段：
+  /// 内容区在 Nested Navigator 的路由里，父层 setState 不保证穿透到路由内部，
+  /// 用 notifier 才能保证「词变了 → 结果视图重搜」这件事一定发生。
+  final ValueNotifier<String> _searchQueryNotifier = ValueNotifier<String>('');
+
+  /// 进来搜索之前停在哪一格：离开结果页时回这里，也用它给左栏/底栏算高亮。
+  int _lastTabIndex = 0;
+
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
 
@@ -193,6 +209,8 @@ class _AppShellState extends State<AppShell>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     )..addListener(_syncShellOccluded);
+    // 把词删空 = 快照作废、搜索条回到空聚焦态（用户 2026-12-29 定的规则）。
+    _searchController.addListener(_onSearchTextChanged);
     AppEvents.pendingSearch.addListener(_onSearchRequest);
     widget.auth.addListener(_onSearchRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onSearchRequest());
@@ -219,17 +237,24 @@ class _AppShellState extends State<AppShell>
     _closePlayer();
     final keyword = initialKeyword.trim();
     if (!_desktopSearchEnabled) {
-      // 窄屏：直接进搜索态，输入条自带 autofocus。
+      // 窄屏：直接进搜索格（空词先给历史词/空态），输入条自带 autofocus。
+      if (!_onSearchPage) {
+        _lastTabIndex = _index.clamp(0, _portraitPages.length - 1);
+      }
       if (keyword.isNotEmpty) _searchController.text = keyword;
       setState(() {
         _searchMode = true;
         _searchQuery = keyword;
+        _index = _searchPageIndex;
       });
+      _searchQueryNotifier.value = keyword;
+      _navIndexNotifier.value = _searchPageIndex;
       _searchFocusNode.requestFocus();
       return;
     }
     if (keyword.isEmpty) {
-      // 光聚焦，什么都不切。
+      // 桌面：光聚焦，什么都不切（PRD FR-04.1）。
+      // 已经有快照时点搜索框也一样——改完词再回车，结果页不中途抖。
       _searchFocusNode.requestFocus();
       return;
     }
@@ -256,28 +281,94 @@ class _AppShellState extends State<AppShell>
     }
     _lastSubmitAt = now;
     _closePlayer();
-    final changed = !_searchMode || keyword != _searchQuery;
+    // 记下进来前那一格：离开结果页时回这里，左栏高亮也用它。
+    if (!_onSearchPage) {
+      _lastTabIndex = _index.clamp(0, _portraitPages.length - 1);
+    }
+    final sameKeyword = _searchMode && keyword == _searchQuery;
     setState(() {
       _searchMode = true;
       _searchQuery = keyword;
+      _index = _searchPageIndex;
     });
-    if (!changed) {
-      // 同一个关键词又按了一次回车：让结果视图自己重跑一遍。
+    _searchQueryNotifier.value = keyword;
+    _navIndexNotifier.value = _searchPageIndex;
+    // 提交后收起光标：结果页要能直接用空格/方向键，也不用一直挂着输入法。
+    _searchFocusNode.unfocus();
+    if (sameKeyword) {
+      // 同一个关键词又提交一次：让结果视图自己重跑一遍。
       _searchRefresh.value++;
     }
   }
 
-  /// 退出搜索态：清空关键词、收起输入、内容区回到原来的页面。
-  void _exitSearch() {
-    if (!_searchMode) return;
-    debugPrint('[Cielora][search] exit');
+  /// 搜索条左侧「←」的唯一出口。
+  ///
+  /// 在结果页 = 离开它（快照仍留着，下次零请求回来）；
+  /// 在别的页 = 把快照拉起来，直接回到刚才那个结果界面。
+  void _onSearchBackTap() {
+    if (_onSearchPage) {
+      _leaveSearchPage();
+    } else {
+      _showSearchSnapshot();
+    }
+  }
+
+  /// 离开结果页但保快照：内容区回到进来前那一格，词与结果都留着。
+  void _leaveSearchPage() {
+    if (!_onSearchPage) return;
+    debugPrint('[Cielora][search] leave-page (snapshot kept)');
+    final tab = _lastTabIndex.clamp(0, _portraitPages.length - 1);
+    setState(() => _index = tab);
+    _navIndexNotifier.value = tab;
     _searchFocusNode.unfocus();
-    _searchController.clear();
+  }
+
+  /// 零请求拉起快照：词没变，结果视图的 State 一直保活，直接显示原界面。
+  void _showSearchSnapshot() {
+    if (!_searchMode || _onSearchPage) return;
+    debugPrint('[Cielora][search] show-snapshot "$_searchQuery"');
+    // 结果页里点进过专辑/歌手的话，先退回结果首屏再切过去。
+    final nav = _navigatorKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.popUntil((route) => route.isFirst);
+    }
+    setState(() => _index = _searchPageIndex);
+    _navIndexNotifier.value = _searchPageIndex;
+    _searchFocusNode.unfocus();
+  }
+
+  /// 销毁快照：词被删空（或显式退出）时用，结果视图跟着清空。
+  void _destroySearchSnapshot({bool refocus = false}) {
+    if (!_searchMode) return;
+    debugPrint('[Cielora][search] snapshot destroyed');
+    final tab = _lastTabIndex.clamp(0, _portraitPages.length - 1);
     setState(() {
       _searchMode = false;
       _searchQuery = '';
+      _index = tab;
     });
+    _searchQueryNotifier.value = '';
+    _navIndexNotifier.value = tab;
+    if (_searchController.text.isNotEmpty) _searchController.clear();
+    _searchFocusNode.unfocus();
+    if (refocus && _desktopSearchEnabled) {
+      // 删空词 = 用户要重新搜：下一帧把光标放回框里（空框、放大镜、只等输入）。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocusNode.requestFocus();
+      });
+    }
   }
+
+  /// 输入框里的词被删干净 = 快照一并作废（用户 2026-12-29 定的规则）。
+  void _onSearchTextChanged() {
+    if (!mounted || !_searchMode || _searchQuery.isEmpty) return;
+    if (_searchController.text.trim().isNotEmpty) return;
+    _destroySearchSnapshot(refocus: true);
+  }
+
+  /// 显式退出搜索（窄屏那条搜索栏的返回键用它：窄屏没有常驻输入框，
+  /// 留快照等于留一个再也点不到的结果页）。
+  void _exitSearch() => _destroySearchSnapshot();
 
   /// 窄屏专用：没有常驻顶栏，搜索条挂在内容区顶上。
   ///
@@ -320,6 +411,25 @@ class _AppShellState extends State<AppShell>
           ),
           const SizedBox(width: LayoutSkeleton.spaceS),
         ],
+      ),
+    );
+  }
+
+  /// 搜索快照页：常驻在内容区 IndexedStack 的最后一格，靠保活 State 当快照。
+  ///
+  /// 词用 [_searchQueryNotifier] 直接喂进来，而不是从 build 的字段读，
+  /// 因为 IndexedStack 的子页不是每帧重建的（懒建 + 保活），
+  /// 字段变了子页收不到，必须走 listenable。
+  Widget _buildSearchPage() {
+    return ValueListenableBuilder<String>(
+      valueListenable: _searchQueryNotifier,
+      builder: (context, query, _) => SearchResultsView(
+        player: widget.player,
+        auth: widget.auth,
+        query: query,
+        refreshTick: _searchRefresh,
+        onSearchKeyword: _submitSearch,
+        onRequestSearchFocus: () => _searchFocusNode.requestFocus(),
       ),
     );
   }
@@ -418,7 +528,9 @@ class _AppShellState extends State<AppShell>
     _playerController.removeListener(_syncShellOccluded);
     _playerController.dispose();
     _playerOverlayState.dispose();
+    _searchController.removeListener(_onSearchTextChanged);
     _searchController.dispose();
+    _searchQueryNotifier.dispose();
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -580,19 +692,37 @@ class _AppShellState extends State<AppShell>
     );
   }
 
+  /// 四个导航格之后的一格：搜索快照页。
+  int get _searchPageIndex => _portraitPages.length;
+
+  /// 当前是不是正停在搜索快照页上。
+  bool get _onSearchPage => _searchMode && _index == _searchPageIndex;
+
+  /// 左栏/底栏要显示的高亮格：搜索页不属于任何一格，沿用进来之前那一格，
+  /// 免得四格全灭、用户看不出自己在哪。
+  int get _railHighlight => _onSearchPage
+      ? _lastTabIndex.clamp(0, _portraitPages.length - 1)
+      : _index.clamp(0, _portraitPages.length - 1);
+
   /// 当前显示的页索引：与左栏 tabs、[_portraitPages] 完全同一套顺序。
-  int _getPortraitIndex() => _index.clamp(0, _portraitPages.length - 1);
+  int _getPortraitIndex() => _railHighlight;
 
   void _setPortraitIndex(int index) {
-    // 左栏顺序与 _portraitPages 一一对应（首页/发现/我的），
-    // 直接按索引取页，不再做下标重映射。
-    setState(() => _index = index.clamp(0, _portraitPages.length - 1));
+    final tab = index.clamp(0, _portraitPages.length - 1);
+    // 左栏顺序与 _portraitPages 一一对应（首页/发现/最近播放/我的）。
+    // 搜索快照在这里**不销毁**：词还在，搜索条保持「← 词 →」，
+    // 点一下就零请求回到刚才的结果页。
+    setState(() {
+      _index = tab;
+      _lastTabIndex = tab;
+    });
+    _navIndexNotifier.value = tab;
+    _searchFocusNode.unfocus();
     // 在内层栈的二级页上点导航栏 = 回到底层并换页，不留旧二级页。
     final nav = _navigatorKey.currentState;
     if (nav != null && nav.canPop()) {
       nav.popUntil((route) => route.isFirst);
     }
-    _navIndexNotifier.value = _getPortraitIndex();
   }
 
   void _handleEscape() {
@@ -604,9 +734,10 @@ class _AppShellState extends State<AppShell>
       setState(() => _desktopQueueVisible = false);
       return;
     }
-    // 搜索态下 Esc 就是那个返回键：清空关键词、回到进入前的页面。
-    if (_searchMode) {
-      _exitSearch();
+    // 结果页上 Esc = 离开结果页但保住快照（和点左栏导航一致），
+    // 手滑一下不至于把搜了半天的结果全清掉。
+    if (_onSearchPage) {
+      _leaveSearchPage();
       return;
     }
     final innerNav = _navigatorKey.currentState;
@@ -675,8 +806,10 @@ class _AppShellState extends State<AppShell>
               builder: (_) => ValueListenableBuilder<int>(
                 valueListenable: _navIndexNotifier,
                 builder: (context, index, _) => _LazyIndexedStack(
-                  index: index.clamp(0, _portraitPages.length - 1),
-                  children: _portraitPages,
+                  // 值域是 0..N（N = 搜索格），不能夹回最后一个 tab，
+                  // 否则「点搜索」会被夹到「我的」页。
+                  index: index.clamp(0, _searchPageIndex),
+                  children: [..._portraitPages, _buildSearchPage()],
                 ),
               ),
             ),
@@ -749,25 +882,14 @@ class _AppShellState extends State<AppShell>
 
     Widget mainContent = pageArea;
 
-    // 搜索态：桌面形态只换内容区，顶栏搜索框常驻；窄屏才临时加一条搜索栏。
-    // 左栏不动、播放条不动，退出后回到原来那一页。
-    if (_searchMode) {
+    // 搜索结果已经常驻在内容区的 IndexedStack 里（保活 = 快照），这里不再替换内容区。
+    // 窄屏没有常驻顶栏，搜索时才在内容区顶上临时加一条输入栏。
+    if (_searchMode && !useNavRail) {
       pageArea = Column(
         children: [
-          if (!useNavRail) ...[
-            _buildSearchBar(context),
-            const Divider(height: 1),
-          ],
-          Expanded(
-            child: SearchResultsView(
-              player: widget.player,
-              auth: widget.auth,
-              query: _searchQuery,
-              refreshTick: _searchRefresh,
-              onSearchKeyword: _submitSearch,
-              onRequestSearchFocus: () => _searchFocusNode.requestFocus(),
-            ),
-          ),
+          _buildSearchBar(context),
+          const Divider(height: 1),
+          Expanded(child: pageArea),
         ],
       );
     }
@@ -786,7 +908,7 @@ class _AppShellState extends State<AppShell>
               searchFocusNode: _searchFocusNode,
               searchMode: _searchMode,
               onSearchSubmitted: _submitSearch,
-              onExitSearch: _exitSearch,
+              onExitSearch: _onSearchBackTap,
               onToggleBrightness: _toggleBrightness,
               onOpenSettings: () {
                 _closePlayer();
