@@ -279,6 +279,13 @@ class _HomePageV2State extends State<HomePageV2> {
             cardSize: _wideCardSize,
             textHeight: _cardTextHeight,
             count: 8,
+            leading: _feed?.hotBoard == null
+                ? null
+                : _BoardCard(
+                    item: _feed!.hotBoard!,
+                    textHeight: _cardTextHeight,
+                    onTap: () => _openSheet(_feed!.hotBoard!),
+                  ),
             items: <_RowItem>[
               for (var i = 0; i < (_feed?.hotSongs.length ?? 0); i++)
                 _RowItem(
@@ -306,6 +313,13 @@ class _HomePageV2State extends State<HomePageV2> {
                   cardSize: _halfCardSize,
                   textHeight: _cardTextHeight,
                   count: 6,
+                  leading: _feed?.newBoard == null
+                      ? null
+                      : _BoardCard(
+                          item: _feed!.newBoard!,
+                          textHeight: _cardTextHeight,
+                          onTap: () => _openSheet(_feed!.newBoard!),
+                        ),
                   items: <_RowItem>[
                     for (var i = 0; i < (_feed?.newSongs.length ?? 0); i++)
                       _RowItem(
@@ -535,6 +549,7 @@ class _ModuleRow extends StatefulWidget {
     required this.count,
     required this.onMore,
     this.items = const <_RowItem>[],
+    this.leading,
     this.dense = false,
   });
 
@@ -548,6 +563,9 @@ class _ModuleRow extends StatefulWidget {
 
   /// 真实内容；为空就退回占位卡（音源没就绪/没有榜单时）。
   final List<_RowItem> items;
+
+  /// 排在最前的一张特殊卡（榜单大卡），不参与 [_RowItem] 那套封面/排名规则。
+  final Widget? leading;
 
   final VoidCallback onMore;
 
@@ -677,22 +695,32 @@ class _ModuleRowState extends State<_ModuleRow> {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: EdgeInsets.zero,
-            itemCount: widget.items.isEmpty ? widget.count : widget.items.length,
+            itemCount:
+                (widget.items.isEmpty && widget.leading == null)
+                ? widget.count
+                : widget.items.length + (widget.leading == null ? 0 : 1),
             separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
-            itemBuilder: (context, i) => SizedBox(
-              width: widget.cardSize,
-              child: widget.items.isEmpty
-                  ? _ModuleCard(seed: i, textHeight: widget.textHeight)
-                  : widget.items[i].rank == null
-                  ? _FeedCard(
-                      item: widget.items[i],
-                      textHeight: widget.textHeight,
-                    )
-                  : _RankCard(
-                      item: widget.items[i],
-                      textHeight: widget.textHeight,
-                    ),
-            ),
+            itemBuilder: (context, i) {
+              if (widget.leading != null) {
+                if (i == 0) {
+                  return SizedBox(width: widget.cardSize, child: widget.leading);
+                }
+                i -= 1;
+              }
+              if (widget.items.isEmpty) {
+                return SizedBox(
+                  width: widget.cardSize,
+                  child: _ModuleCard(seed: i, textHeight: widget.textHeight),
+                );
+              }
+              final item = widget.items[i];
+              return SizedBox(
+                width: widget.cardSize,
+                child: item.rank == null
+                    ? _FeedCard(item: item, textHeight: widget.textHeight)
+                    : _RankCard(item: item, textHeight: widget.textHeight),
+              );
+            },
           ),
         ),
       ],
@@ -907,6 +935,97 @@ class _FeedCard extends StatelessWidget {
           Icons.music_note_rounded,
           size: 20,
           color: scheme.onSurfaceVariant.withValues(alpha: .55),
+        ),
+      ),
+    );
+  }
+}
+
+/// 榜单大卡：整排左端那一张，用榜单自带的封面当视觉锚点。
+///
+/// 为什么需要它：榜单接口只给曲目元信息（名次/歌名/歌手），不给专辑图，
+/// 一排名次卡看着「素」。榜单对象本身大多带封面，拿它做左端一张大卡，
+/// **0 额外请求**就把整排立起来；源没给封面时退回一张带「榜」字的底图，
+/// 版面照样成立（用户 2026-12-29 拍板走这条）。
+class _BoardCard extends StatelessWidget {
+  const _BoardCard({
+    required this.item,
+    required this.textHeight,
+    required this.onTap,
+  });
+
+  final CatalogItem item;
+
+  /// 与同排卡片共用的文字区高度：只摆一行标题，保证和旁边排名卡的基线齐平。
+  final double textHeight;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cover = item.collection.coverUrl?.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: (cover == null || cover.isEmpty)
+                  ? _fallback(scheme)
+                  : Image.network(
+                      cover,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _fallback(scheme),
+                    ),
+            ),
+          ),
+          SizedBox(
+            height: textHeight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: Text(
+                item.collection.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.3,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fallback(ColorScheme scheme) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            scheme.onSurface.withValues(alpha: .14),
+            scheme.onSurface.withValues(alpha: .06),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Text(
+          '榜',
+          style: TextStyle(
+            fontSize: 34,
+            height: 1,
+            fontWeight: FontWeight.w800,
+            color: scheme.onSurfaceVariant.withValues(alpha: .40),
+          ),
         ),
       ),
     );

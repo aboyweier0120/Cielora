@@ -13,8 +13,10 @@ class HomeFeed {
   const HomeFeed({
     this.hotSongs = const <Song>[],
     this.hotTitle = '热歌榜',
+    this.hotBoard,
     this.newSongs = const <Song>[],
     this.newTitle = '新歌榜',
+    this.newBoard,
     this.sheets = const <CatalogItem>[],
     this.sheetsTitle = '推荐歌单',
   });
@@ -23,15 +25,32 @@ class HomeFeed {
   final List<Song> hotSongs;
   final String hotTitle;
 
+  /// 真正取到曲目的那个榜单（带它自己的封面，用来当整排的视觉锚点）。
+  ///
+  /// 曲目元信息里没有专辑图，但要封面不一定得逐曲去要：榜单对象本身
+  /// 大多带一张封面，拿它做左端一张大卡，0 额外请求就能把整排立起来。
+  final CatalogItem? hotBoard;
+
   /// 新歌榜前列。
   final List<Song> newSongs;
   final String newTitle;
+  final CatalogItem? newBoard;
 
   /// 推荐歌单封面墙（跨源去重后）。
   final List<CatalogItem> sheets;
   final String sheetsTitle;
 
   bool get isEmpty => hotSongs.isEmpty && newSongs.isEmpty && sheets.isEmpty;
+}
+
+/// 一排榜单的取数结果：曲目 + 真正给到曲目的那张榜单。
+class _BoardSongs {
+  const _BoardSongs({this.songs = const <Song>[], this.board});
+
+  final List<Song> songs;
+
+  /// 带封面、可点进二级页的那张榜单；一家都没取到时为 null。
+  final CatalogItem? board;
 }
 
 /// 首页内容的取数与短缓存。
@@ -133,21 +152,31 @@ class HomeFeedService {
     final newBucket = _pick(rankBuckets, _newWords);
     final sheetTag = _pick(tagBuckets, _sheetWords);
 
-    final results = await Future.wait<Object>([
-      if (hotBucket != null) _songsOf(hotBucket, hotCount) else Future.value(const <Song>[]),
-      if (newBucket != null) _songsOf(newBucket, newCount) else Future.value(const <Song>[]),
-      if (sheetTag != null) _sheetsOf(sheetTag, sheetCount) else Future.value(const <CatalogItem>[]),
+    // 三块并发：任何一块慢都只影响自己那一排，不排队等前一块。
+    final boards = Future.wait<_BoardSongs>([
+      hotBucket == null
+          ? Future.value(const _BoardSongs())
+          : _songsOf(hotBucket, hotCount),
+      newBucket == null
+          ? Future.value(const _BoardSongs())
+          : _songsOf(newBucket, newCount),
     ]);
+    final sheetsFuture = sheetTag == null
+        ? Future.value(const <CatalogItem>[])
+        : _sheetsOf(sheetTag, sheetCount);
 
-    final hot = results[0] as List<Song>;
-    final fresh = results[1] as List<Song>;
-    final sheets = results[2] as List<CatalogItem>;
+    final results = await boards;
+    final sheets = await sheetsFuture;
+    final hotResult = results[0];
+    final newResult = results[1];
 
     return HomeFeed(
-      hotSongs: hot,
+      hotSongs: hotResult.songs,
       hotTitle: hotBucket == null ? '热歌榜' : _shortTitle(hotBucket.title),
-      newSongs: fresh,
+      hotBoard: hotResult.board,
+      newSongs: newResult.songs,
       newTitle: newBucket == null ? '新歌榜' : _shortTitle(newBucket.title),
+      newBoard: newResult.board,
       sheets: sheets,
       sheetsTitle: sheetTag == null ? '推荐歌单' : _shortTitle(sheetTag.title),
     );
@@ -171,8 +200,10 @@ class HomeFeedService {
   ///
   /// 有些源同名的「新歌榜」只给四首，所以取到太短就再问下一家，
   /// 拿最长的那份（最多试三家，别为了凑数把首页拖慢）。
-  Future<List<Song>> _songsOf(CatalogBucket bucket, int count) async {
+  /// 同时把「真正取到曲目的那张榜单」带回去：它自带封面，首页用来做左端大卡。
+  Future<_BoardSongs> _songsOf(CatalogBucket bucket, int count) async {
     var best = const <Song>[];
+    CatalogItem? board;
     var tried = 0;
     for (final item in bucket.items) {
       if (tried >= 3) break;
@@ -181,13 +212,19 @@ class HomeFeedService {
         final songs = await SourceRuntime.collectionSongs(
           item.collection,
         ).timeout(_listBudget);
-        if (songs.length > best.length) best = songs;
+        if (songs.length > best.length) {
+          best = songs;
+          board = item;
+        }
         if (best.length >= count) break;
       } catch (_) {
         // 这家取不到就换下一家，别让整排空着。
       }
     }
-    return best.length <= count ? best : best.sublist(0, count);
+    return _BoardSongs(
+      songs: best.length <= count ? best : best.sublist(0, count),
+      board: board,
+    );
   }
 
   /// 推荐歌单：这个分类下各家的歌单合并、跨源去重。
