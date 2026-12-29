@@ -563,46 +563,74 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   }
 
   Widget _groupRail() {
+    final buckets = _tab == 0 ? _rankBuckets : _tagBuckets;
+    final index = _tab == 0 ? _rankIndex : _tagIndex;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(8, 2, 6, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_rankBuckets.isNotEmpty) ...[
-            _railSectionLabel('排行榜'),
-            for (var i = 0; i < _rankBuckets.length; i++)
-              _railItem(
-                bucket: _rankBuckets[i],
-                selected: _tab == 0 && i == _rankIndex,
-                onTap: () => _selectGroup(0, i),
-              ),
-          ],
-          if (_tagBuckets.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            _railSectionLabel(_dailyAvailable ? '每日推荐' : '推荐歌单'),
-            for (var i = 0; i < _tagBuckets.length; i++)
-              _railItem(
-                bucket: _tagBuckets[i],
-                selected: _tab == 1 && i == _tagIndex,
-                onTap: () => _selectGroup(1, i),
-              ),
-          ],
+          // 上面两行是页签，下面只列当前页签的分组：
+          // 榜单动辄二十来条，两段全铺开会把另一半挤出可视区。
+          _railTab('排行榜', 0, enabled: _rankBuckets.isNotEmpty),
+          _railTab(
+            _dailyAvailable ? '每日推荐' : '推荐歌单',
+            1,
+            enabled: _tagBuckets.isNotEmpty,
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < buckets.length; i++)
+            _railItem(
+              bucket: buckets[i],
+              selected: i == index,
+              onTap: () => _selectGroup(_tab, i),
+            ),
         ],
       ),
     );
   }
 
-  Widget _railSectionLabel(String text) {
+  Widget _railTab(String label, int tab, {required bool enabled}) {
     final scheme = Theme.of(context).colorScheme;
+    final selected = _tab == tab;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          letterSpacing: .4,
-          color: scheme.onSurfaceVariant.withValues(alpha: .9),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+      child: Opacity(
+        opacity: enabled ? 1 : .45,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: enabled && !selected ? () => _switchTab(tab) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: .3,
+                      color: selected
+                          ? scheme.onSurface
+                          : scheme.onSurfaceVariant.withValues(alpha: .85),
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Container(
+                    width: 4,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: scheme.onSurface,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -764,7 +792,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       return [
         if (!_dailyAvailable)
           SliverToBoxAdapter(
-            child: _Hint('「${_tagBucket?.title ?? '这个分类'}」不是每日推荐，这里是各家的推荐歌单。'),
+            child: _Hint('「${_tagBucket?.title ?? '这个分类'}」下各家的推荐歌单，按音源聚合。'),
           ),
         if (_sheetsLoading)
           const SliverToBoxAdapter(
