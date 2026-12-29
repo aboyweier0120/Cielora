@@ -289,8 +289,8 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     await _loadSongs(bucket.items[index].collection);
   }
 
-  Future<void> _selectTag(int index) async {
-    if (index == _tagIndex && _sheets.isNotEmpty) return;
+  Future<void> _selectTag(int index, {bool force = false}) async {
+    if (!force && index == _tagIndex && _sheets.isNotEmpty) return;
     setState(() {
       _tagIndex = index;
       _selectedSheet = null;
@@ -482,11 +482,41 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             ),
           )
         else ...[
-          if (_rankBuckets.isNotEmpty || _tagBuckets.isNotEmpty)
-            SliverToBoxAdapter(child: _tabBar()),
-          SliverToBoxAdapter(child: _bucketBar()),
-          ..._contentSlivers(),
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // 内容区太窄就没地方摆左栏，退化成顶部的分组下拉。
+                if (constraints.maxWidth < _railBreakpoint) {
+                  return Column(
+                    children: [
+                      _compactGroupPicker(),
+                      Expanded(child: _contentScroll()),
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(width: _railWidth, child: _groupRail()),
+                    const SizedBox(width: 6),
+                    Expanded(child: _contentScroll()),
+                  ],
+                );
+              },
+            ),
+          ),
         ],
+      ],
+    );
+  }
+
+  /// 右栏（或整页）的可滚动内容：分组已经搬到左栏，这里只留当前分组的曲目。
+  Widget _contentScroll() {
+    return CustomScrollView(
+      slivers: [
+        ..._contentSlivers(),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
   }
@@ -515,44 +545,114 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     );
   }
 
-  Widget _tabBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
-      child: Row(
+  // ---------------- 分组左栏 ----------------
+
+  /// 左栏宽度，以及内容区窄于此值时退化成顶部下拉。
+  static const double _railWidth = 176;
+  static const double _railBreakpoint = 760;
+
+  /// 点左栏：先切页签，再切分组（切页签会清掉上一次的曲目与歌单缓存）。
+  Future<void> _selectGroup(int tab, int index) async {
+    if (_tab != tab) await _switchTab(tab);
+    if (!mounted) return;
+    if (tab == 0) {
+      await _selectRank(index);
+    } else {
+      await _selectTag(index, force: true);
+    }
+  }
+
+  Widget _groupRail() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(8, 2, 6, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _tabButton('排行榜', 0, _rankBuckets.isNotEmpty),
-          const SizedBox(width: 8),
-          _tabButton(
-            _dailyAvailable ? '每日推荐' : '推荐歌单',
-            1,
-            _tagBuckets.isNotEmpty,
-          ),
+          if (_rankBuckets.isNotEmpty) ...[
+            _railSectionLabel('排行榜'),
+            for (var i = 0; i < _rankBuckets.length; i++)
+              _railItem(
+                bucket: _rankBuckets[i],
+                selected: _tab == 0 && i == _rankIndex,
+                onTap: () => _selectGroup(0, i),
+              ),
+          ],
+          if (_tagBuckets.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _railSectionLabel(_dailyAvailable ? '每日推荐' : '推荐歌单'),
+            for (var i = 0; i < _tagBuckets.length; i++)
+              _railItem(
+                bucket: _tagBuckets[i],
+                selected: _tab == 1 && i == _tagIndex,
+                onTap: () => _selectGroup(1, i),
+              ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _tabButton(String label, int index, bool enabled) {
+  Widget _railSectionLabel(String text) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = _tab == index;
-    return Opacity(
-      opacity: enabled ? 1 : .45,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          letterSpacing: .4,
+          color: scheme.onSurfaceVariant.withValues(alpha: .9),
+        ),
+      ),
+    );
+  }
+
+  /// 左栏的一项：一条榜单 / 一个推荐分类，带「几源」小角标。
+  Widget _railItem({
+    required CatalogBucket bucket,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: Material(
-        color: selected
-            ? scheme.onSurface
-            : scheme.onSurface.withValues(alpha: .05),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
+        color: selected ? scheme.onSurface : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          onTap: enabled ? () => _switchTab(index) : null,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: selected ? scheme.surface : scheme.onSurface,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    bucket.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium?.copyWith(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      color: selected ? scheme.surface : scheme.onSurface,
+                    ),
+                  ),
+                ),
+                if (bucket.badge.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    bucket.badge,
+                    style: textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      color: selected
+                          ? scheme.surface.withValues(alpha: .72)
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -560,23 +660,74 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     );
   }
 
-  /// 分类条：榜单页是合并后的榜单，推荐页是合并后的推荐分类。
-  Widget _bucketBar() {
-    final buckets = _tab == 0 ? _rankBuckets : _tagBuckets;
-    if (buckets.isEmpty) return const SizedBox.shrink();
-    final selected = _tab == 0 ? _rankIndex : _tagIndex;
+  /// 窄内容区的兜底：一个下拉把所有分组选完，不再横向铺一长排 chip。
+  Widget _compactGroupPicker() {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final current = _tab == 0 ? _rankBucket : _tagBucket;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: GlassChipBar(
-        labels: [
-          for (final bucket in buckets)
-            bucket.badge.isEmpty
-                ? bucket.title
-                : '${bucket.title} · ${bucket.badge}',
-        ],
-        selectedIndex: selected,
-        onSelected: (index) =>
-            _tab == 0 ? _selectRank(index) : _selectTag(index),
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: PopupMenuButton<int>(
+          tooltip: '切换分组',
+          position: PopupMenuPosition.under,
+          onSelected: (value) {
+            if (value >= 1000) {
+              _selectGroup(1, value - 1000);
+            } else {
+              _selectGroup(0, value);
+            }
+          },
+          itemBuilder: (context) => [
+            for (var i = 0; i < _rankBuckets.length; i++)
+              PopupMenuItem<int>(
+                value: i,
+                child: Text(
+                  _rankBuckets[i].badge.isEmpty
+                      ? _rankBuckets[i].title
+                      : '${_rankBuckets[i].title} · ${_rankBuckets[i].badge}',
+                ),
+              ),
+            for (var i = 0; i < _tagBuckets.length; i++)
+              PopupMenuItem<int>(
+                value: 1000 + i,
+                child: Text(
+                  _tagBuckets[i].badge.isEmpty
+                      ? _tagBuckets[i].title
+                      : '${_tagBuckets[i].title} · ${_tagBuckets[i].badge}',
+                ),
+              ),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: scheme.onSurface.withValues(alpha: .05),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    current?.title ?? '选择分组',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.unfold_more_rounded,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
