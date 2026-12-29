@@ -88,9 +88,9 @@ void main() {
     test('一次导入多个源成组，删一个成员后组还在，删空后组消失', () async {
       final store = await SourceGroupStore.open();
       final group = await store.add(
-        name: 'imwzh.com 聚合（3 个）',
+        name: '示例聚合（3 个）',
         sourceIds: <String>['a', 'b', 'c'],
-        url: 'https://www.imwzh.com/musicfree/index.php?ids=1,2,3&.json',
+        url: 'https://example.com/musicfree/index.php?ids=1,2,3&.json',
       );
       expect(store.load().single.sourceIds, <String>['a', 'b', 'c']);
       expect(group.id, isNotEmpty);

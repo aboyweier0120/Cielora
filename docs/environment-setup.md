@@ -8,7 +8,7 @@
 
 | 项             | 状态                                                       |
 | ------------- | -------------------------------------------------------- |
-| Flutter       | ✅ 3.50.4 / Dart 3.14.4，装在 `C:\Users\d.weier\dev\flutter` |
+| Flutter       | ✅ 3.50.4 / Dart 3.14.4，装在 `C:\Users\<用户名>\dev\flutter` |
 | 静态分析          | ✅ `flutter analyze` 0 error                              |
 | Web 构建        | ✅ 通过（用于验证全量 Dart 可编译）                                    |
 | Android SDK   | ⚠️ SDK 36 已装，但 **cmdline-tools 缺失**、**licenses 未接受**     |
@@ -21,7 +21,7 @@
 > `flutter`
 >
 > ，需要把
-> `C:\Users\d.weier\dev\flutter\bin`
+> `C:\Users\<用户名>\dev\flutter\bin`
 >
 >  加进系统环境变量 PATH（用户级即可，不需要管理员）。
 
@@ -35,7 +35,7 @@
 
 ```
 cd D:\dev\Cielora
-$env:Path = 'C:\Users\d.weier\dev\flutter\bin;' + $env:Path
+$env:Path = 'C:\Users\<用户名>\dev\flutter\bin;' + $env:Path
 flutter pub get
 flutter analyze
 ```
@@ -193,7 +193,7 @@ flutter build windows --release
 
 
 ```
-C:\Users\d.weier\AppData\Local\Android\Sdk\cmdline-tools\latest
+C:\Users\<用户名>\AppData\Local\Android\Sdk\cmdline-tools\latest
 ```
 
 （注意是 `cmdline-tools\latest\bin\sdkmanager.bat` 这个层级）
@@ -205,7 +205,7 @@ C:\Users\d.weier\AppData\Local\Android\Sdk\cmdline-tools\latest
 
 
 ```
-$env:ANDROID_HOME = 'C:\Users\d.weier\AppData\Local\Android\Sdk'
+$env:ANDROID_HOME = 'C:\Users\<用户名>\AppData\Local\Android\Sdk'
 $env:Path = "$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:Path"
 ```
 
