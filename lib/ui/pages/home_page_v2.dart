@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -10,12 +12,14 @@ import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/app_events.dart';
 import '../../services/cache_service.dart';
+import '../../services/daily_mix_service.dart';
 import '../../services/home_feed_service.dart';
 import '../../services/music_api.dart';
 import '../../services/playback_history_service.dart';
 import '../../sources/catalog_aggregator.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
+import '../widgets/marquee_text.dart';
 import '../widgets/toast.dart';
 import 'collection_detail_page.dart';
 import 'source_catalog_page.dart';
@@ -65,18 +69,24 @@ class _HomePageV2State extends State<HomePageV2> {
 
   bool get _feedReady => _feed != null && !_feed!.isEmpty;
 
-  // ---- 一屏布局的四个关键尺寸（改这里就能整体缩放首页）----
+  // ---- 一屏布局的关键尺寸（改这里就能整体缩放首页）----
   /// 可播卡高度。
   static const double _playCardHeight = 176;
 
-  /// 整行模块的卡片边长（热歌榜）。
-  static const double _wideCardSize = 172;
+  /// 并排两张榜单大卡的高度（1336×864 下按「一屏放完」反推出来的值）。
+  static const double _panelHeight = 238;
 
-  /// 半栏模块的卡片边长（新歌榜 / 推荐歌单）。
+  /// 大卡标题行高度：标题 28 + 6 留白（与下面推荐歌单的标题行对齐）。
+  static const double _panelHeaderHeight = 34;
+
+  /// 推荐歌单的卡片边长。
   static const double _halfCardSize = 124;
 
   /// 卡片下方文字区高度。
   static const double _cardTextHeight = 28;
+
+  /// 榜单大卡右侧列表摆几首（用户 2026-12-29 定稿：5 首）。
+  static const int _panelRows = 5;
 
   /// 模块之间 / 半栏之间的留白。
   static const double _rowGap = 20;
@@ -137,8 +147,10 @@ class _HomePageV2State extends State<HomePageV2> {
 
   // ---------------------------------------------------------------- 交互
 
-  /// 首页「每日推荐」卡：落到「今日推荐」这一条真歌单（当天 30 首、进来即开播），
-  /// 不再是「推荐歌单目录」那一墙封面——那一步是「发现」页的事。
+  /// 首页「每日推荐」卡：**点卡身只进页，不自动开播**（用户 2026-12-29 定稿）。
+  ///
+  /// 之前进来就起播，用户返回首页再点一次又从第一首开始，等于每次点卡都被
+  /// 强行重置队列；改成「卡身 = 进页面，圆钮 = 直接播」之后，两边各管一件事。
   void _openDaily() {
     Navigator.of(context).push(
       contentRoute<void>(
@@ -149,10 +161,34 @@ class _HomePageV2State extends State<HomePageV2> {
           player: widget.player,
           embedded: true,
           titleInTopBar: true,
-          autoplay: true,
+          autoplay: false,
         ),
       ),
     );
+  }
+
+  bool _dailyPending = false;
+
+  /// 播放卡右下角圆钮：直接把今日推荐整批压进队列开播。
+  Future<void> _playDaily() async {
+    if (_dailyPending) return;
+    _dailyPending = true;
+    Toast.info('正在准备今日推荐…');
+    try {
+      final songs = await DailyMixService.load();
+      if (!mounted) return;
+      if (songs.isEmpty) {
+        Toast.info('今日推荐还没凑够，先去音源管理确认插件可用');
+        return;
+      }
+      final queue = List<Song>.of(songs.take(30));
+      widget.player.playSong(queue.first, queue: queue);
+      Toast.success('每日推荐：${queue.length} 首');
+    } catch (e) {
+      if (mounted) Toast.info('每日推荐取不到：$e');
+    } finally {
+      _dailyPending = false;
+    }
   }
 
   void _openCatalog({required int tab, required String title}) {
@@ -222,6 +258,16 @@ class _HomePageV2State extends State<HomePageV2> {
   Widget build(BuildContext context) {
     final bp = SkeletonScope.breakpointOf(context);
     final padding = bp.contentPadding;
+    // 歌名平移只在桌面端启用（移动端没有 hover），且只有真被截断时才动。
+    final hoverMarquee = switch (defaultTargetPlatform) {
+      TargetPlatform.windows ||
+      TargetPlatform.macOS ||
+      TargetPlatform.linux => true,
+      _ => false,
+    };
+    final compact = bp == SkeletonBreakpoint.compact;
+    final hotSongs = _feed?.hotSongs ?? const <Song>[];
+    final newSongs = _feed?.newSongs ?? const <Song>[];
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -243,6 +289,7 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF8B9DB5),
                 ],
                 onTap: _openDaily,
+                onPlay: _playDaily,
               ),
               _PlayCardData(
                 icon: Icons.explore_outlined,
@@ -255,6 +302,7 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF9A7288),
                 ],
                 onTap: _startRoam,
+                onPlay: _startRoam,
               ),
               _PlayCardData(
                 icon: Icons.history_rounded,
@@ -267,97 +315,96 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF7F9179),
                 ],
                 onTap: _startFamiliar,
+                onPlay: _startFamiliar,
               ),
             ],
           ),
+          const SizedBox(height: _rowGap),
+          // 两张榜单并排：左边封面 + 榜单名 + 播放钮，右侧「序号 · 歌名 · 歌手」单列 5 首。
+          // 宽屏多出来的宽度全给右侧列表（歌手永远贴右边），消掉原先排名卡中部那片空白。
+          if (compact)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _hotPanel(hotSongs, hoverMarquee),
+                const SizedBox(height: _rowGap),
+                _newPanel(newSongs, hoverMarquee),
+              ],
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _hotPanel(hotSongs, hoverMarquee)),
+                const SizedBox(width: AppSpacing.xxl),
+                Expanded(child: _newPanel(newSongs, hoverMarquee)),
+              ],
+            ),
           const SizedBox(height: _rowGap),
           _ModuleRow(
-            title: '热歌榜',
-            subtitle: _feedReady
-                ? '${_feed!.hotTitle} · 前 ${_feed!.hotSongs.length} 首'
-                : '各源热歌聚合 · 接入音源后显示真实榜单',
-            cardSize: _wideCardSize,
+            title: '推荐歌单',
+            subtitle: _feedReady ? '${_feed!.sheetsTitle} · 跨源去重' : '封面墙',
+            dense: true,
+            cardSize: _halfCardSize,
             textHeight: _cardTextHeight,
             count: 8,
-            leading: _feed?.hotBoard == null
-                ? null
-                : _BoardCard(
-                    item: _feed!.hotBoard!,
-                    textHeight: _cardTextHeight,
-                    onTap: () => _openSheet(_feed!.hotBoard!),
-                  ),
             items: <_RowItem>[
-              for (var i = 0; i < (_feed?.hotSongs.length ?? 0); i++)
+              for (final item in _feed?.sheets ?? const <CatalogItem>[])
                 _RowItem(
-                  title: _feed!.hotSongs[i].title,
-                  subtitle: _feed!.hotSongs[i].artist,
-                  coverUrl: _feed!.hotSongs[i].coverUrl,
-                  rank: i + 1,
-                  onTap: () => _playFromRow(_feed!.hotSongs, i),
+                  title: item.collection.title,
+                  subtitle: item.sourceName,
+                  coverUrl: item.collection.coverUrl,
+                  onTap: () => _openSheet(item),
                 ),
             ],
-            onMore: () => _openCatalog(tab: 0, title: '热歌榜'),
-          ),
-          const SizedBox(height: _rowGap),
-          // 下半行：新歌榜（左） + 推荐歌单（右），各自横向可滑。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _ModuleRow(
-                  title: '新歌榜',
-                  subtitle: _feedReady
-                      ? '${_feed!.newTitle} · 前 ${_feed!.newSongs.length} 首'
-                      : '最新上架',
-                  dense: true,
-                  cardSize: _halfCardSize,
-                  textHeight: _cardTextHeight,
-                  count: 6,
-                  leading: _feed?.newBoard == null
-                      ? null
-                      : _BoardCard(
-                          item: _feed!.newBoard!,
-                          textHeight: _cardTextHeight,
-                          onTap: () => _openSheet(_feed!.newBoard!),
-                        ),
-                  items: <_RowItem>[
-                    for (var i = 0; i < (_feed?.newSongs.length ?? 0); i++)
-                      _RowItem(
-                        title: _feed!.newSongs[i].title,
-                        subtitle: _feed!.newSongs[i].artist,
-                        coverUrl: _feed!.newSongs[i].coverUrl,
-                        rank: i + 1,
-                        onTap: () => _playFromRow(_feed!.newSongs, i),
-                      ),
-                  ],
-                  onMore: () => _openCatalog(tab: 0, title: '新歌榜'),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xxl),
-              Expanded(
-                child: _ModuleRow(
-                  title: '推荐歌单',
-                  subtitle: _feedReady ? '${_feed!.sheetsTitle} · 跨源去重' : '封面墙',
-                  dense: true,
-                  cardSize: _halfCardSize,
-                  textHeight: _cardTextHeight,
-                  count: 6,
-                  items: <_RowItem>[
-                    for (final item in _feed?.sheets ?? const <CatalogItem>[])
-                      _RowItem(
-                        title: item.collection.title,
-                        subtitle: item.sourceName,
-                        coverUrl: item.collection.coverUrl,
-                        onTap: () => _openSheet(item),
-                      ),
-                  ],
-                  onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
-                ),
-              ),
-            ],
+            onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _hotPanel(List<Song> songs, bool hoverMarquee) {
+    return _BoardPanel(
+      title: '热歌榜',
+      subtitle: _feedReady
+          ? '${_feed!.hotBoard?.sourceName ?? _feed!.hotTitle} · 前 ${min(songs.length, _panelRows)} 首 / 共 ${songs.length} 首'
+          : '各源热歌聚合 · 接入音源后显示真实榜单',
+      songs: songs,
+      board: _feed?.hotBoard,
+      height: _panelHeight,
+      headerHeight: _panelHeaderHeight,
+      maxRows: _panelRows,
+      hoverMarquee: hoverMarquee,
+      emptyHint: '等音源就绪后拉真实榜单',
+      onMore: () => _openCatalog(tab: 0, title: '热歌榜'),
+      onPlayAt: (i) => _playFromRow(songs, i),
+      onPlayAll: songs.isEmpty ? null : () => _playFromRow(songs, 0),
+      onOpenBoard: _feed?.hotBoard == null
+          ? null
+          : () => _openSheet(_feed!.hotBoard!),
+    );
+  }
+
+  Widget _newPanel(List<Song> songs, bool hoverMarquee) {
+    return _BoardPanel(
+      title: '新歌榜',
+      subtitle: _feedReady
+          ? '${_feed!.newBoard?.sourceName ?? _feed!.newTitle} · 前 ${min(songs.length, _panelRows)} 首 / 共 ${songs.length} 首'
+          : '最新上架',
+      songs: songs,
+      board: _feed?.newBoard,
+      height: _panelHeight,
+      headerHeight: _panelHeaderHeight,
+      maxRows: _panelRows,
+      hoverMarquee: hoverMarquee,
+      emptyHint: '等音源就绪后拉真实榜单',
+      onMore: () => _openCatalog(tab: 0, title: '新歌榜'),
+      onPlayAt: (i) => _playFromRow(songs, i),
+      onPlayAll: songs.isEmpty ? null : () => _playFromRow(songs, 0),
+      onOpenBoard: _feed?.newBoard == null
+          ? null
+          : () => _openSheet(_feed!.newBoard!),
     );
   }
 }
@@ -372,6 +419,7 @@ class _PlayCardData {
     required this.caption,
     required this.colors,
     required this.onTap,
+    required this.onPlay,
   });
 
   final IconData icon;
@@ -382,7 +430,12 @@ class _PlayCardData {
   final String title;
   final String caption;
   final List<Color> colors;
+
+  /// 点卡身：进页面，**不**起播（用户 2026-12-29 定稿）。
   final VoidCallback onTap;
+
+  /// 点右下角圆钮：直接把这张卡对应的列表压进队列开播。
+  final VoidCallback onPlay;
 }
 
 class _PlayCardRow extends StatelessWidget {
@@ -510,24 +563,427 @@ class _PlayCard extends StatelessWidget {
                 ],
               ),
             ),
+            // 圆钮独立命中区（44×44，视觉 34），点它才直接开播；
+            // 外层 InkWell 的 onTap 只负责「进页面」，两者靠手势竞技场自动分开。
             Positioned(
-              right: AppSpacing.lg,
-              bottom: AppSpacing.lg,
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: const BoxDecoration(
-                  color: Color(0xF2FFFFFF),
-                  shape: BoxShape.circle,
+              right: 10,
+              bottom: 8,
+              child: _RoundPlayButton(size: 34, onTap: data.onPlay),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================ 榜单大卡（并排两张）
+
+/// 首页热歌榜 / 新歌榜的大卡（用户 2026-12-29 定稿的形态）。
+///
+/// 左边：榜单封面（撑满卡高的正方形）+ 右下角圆形播放钮；
+/// 右边：**单列** 5 首，「序号 · 歌名 · 歌手」三段式，歌手永远右对齐。
+///
+/// 为什么是单列 5 首而不是两列 10 首：卡宽 512 固定、封面吃掉 214 之后，
+/// 右侧列表区只剩 258；分两列时每列歌名只有约 10 个字，中文歌名必被截断，
+/// 而且右侧中部会空出一整片。单列 5 首时歌名有约 15 个字、行高 42.8，
+/// 宽屏多出来的宽度全加给歌名，观感是「越宽越松」而不是「越宽越空」。
+class _BoardPanel extends StatelessWidget {
+  const _BoardPanel({
+    required this.title,
+    required this.subtitle,
+    required this.songs,
+    required this.height,
+    required this.headerHeight,
+    required this.maxRows,
+    required this.hoverMarquee,
+    required this.emptyHint,
+    required this.onMore,
+    required this.onPlayAt,
+    this.board,
+    this.onOpenBoard,
+    this.onPlayAll,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<Song> songs;
+  final CatalogItem? board;
+  final double height;
+  final double headerHeight;
+
+  /// 右侧最多摆几行（多出来的点「查看全部」进榜单页看）。
+  final int maxRows;
+
+  /// 歌名是否用「只有被截断才 hover 平移」的展示口径（桌面端开）。
+  final bool hoverMarquee;
+
+  final String emptyHint;
+  final VoidCallback onMore;
+  final void Function(int index) onPlayAt;
+
+  /// 点封面进榜单详情；榜单对象还没有时为 null（这时点封面等同播放全部）。
+  final VoidCallback? onOpenBoard;
+  final VoidCallback? onPlayAll;
+
+  static const double _pad = 12;
+  static const double _coverGap = 16;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rows = songs.take(maxRows).toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: headerHeight,
+          child: _PanelHeader(title: title, subtitle: subtitle, onMore: onMore),
+        ),
+        Container(
+          height: height,
+          padding: const EdgeInsets.all(_pad),
+          decoration: BoxDecoration(
+            color: scheme.onSurface.withValues(alpha: .045),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: scheme.onSurface.withValues(alpha: .07)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: height - _pad * 2,
+                child: _BoardCover(
+                  title: title,
+                  coverUrl: board?.collection.coverUrl,
+                  onTap: onOpenBoard ?? onPlayAll,
+                  onPlay: onPlayAll,
                 ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  size: 19,
-                  color: Color(0xFF14151A),
+              ),
+              const SizedBox(width: _coverGap),
+              Expanded(
+                child: rows.isEmpty
+                    ? Center(
+                        child: Text(
+                          emptyHint,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.5,
+                            color: scheme.onSurfaceVariant.withValues(alpha: .75),
+                          ),
+                        ),
+                      )
+                    : Column(
+                        children: [
+                          for (var i = 0; i < rows.length; i++)
+                            Expanded(
+                              child: _BoardSongRow(
+                                number: i + 1,
+                                title: rows[i].title,
+                                artist: rows[i].artist,
+                                hoverMarquee: hoverMarquee,
+                                onTap: () => onPlayAt(i),
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 大卡标题行：标题 + 副标题 + 「查看全部 ›」，高度与大卡上方的模块行一致。
+class _PanelHeader extends StatelessWidget {
+  const _PanelHeader({
+    required this.title,
+    required this.subtitle,
+    required this.onMore,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 28,
+          child: Row(
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.2,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .2,
                 ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                ),
+              ),
+              TextButton(
+                onPressed: onMore,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                  minimumSize: const Size(0, 24),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: scheme.onSurfaceVariant,
+                  textStyle: const TextStyle(fontSize: 11),
+                ),
+                child: const Text('查看全部 ›'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+      ],
+    );
+  }
+}
+
+/// 大卡左侧封面：点封面进榜单，右下角圆钮直接播整张榜单。
+class _BoardCover extends StatelessWidget {
+  const _BoardCover({
+    required this.title,
+    required this.coverUrl,
+    required this.onTap,
+    required this.onPlay,
+  });
+
+  final String title;
+  final String? coverUrl;
+  final VoidCallback? onTap;
+  final VoidCallback? onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cover = coverUrl?.trim();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (cover == null || cover.isEmpty)
+            _fallback(scheme)
+          else
+            Image.network(
+              cover,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => _fallback(scheme),
+            ),
+          // 底部压暗一层，播放钮在任何封面上都看得清。
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.center,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x00000000), Color(0x66000000)],
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(onTap: onTap),
+            ),
+          ),
+          if (onPlay != null)
+            Positioned(
+              right: 2,
+              bottom: 2,
+              child: _RoundPlayButton(size: 34, onTap: onPlay!),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fallback(ColorScheme scheme) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            scheme.onSurface.withValues(alpha: .18),
+            scheme.onSurface.withValues(alpha: .07),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '榜',
+              style: TextStyle(
+                fontSize: 56,
+                height: 1,
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurfaceVariant.withValues(alpha: .38),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.2,
+                color: scheme.onSurfaceVariant.withValues(alpha: .55),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 大卡右侧的一首歌：序号（右对齐小字）+ 歌名（占用剩余宽度）+ 歌手（贴右，最多 40%）。
+class _BoardSongRow extends StatelessWidget {
+  const _BoardSongRow({
+    required this.number,
+    required this.title,
+    required this.artist,
+    required this.hoverMarquee,
+    required this.onTap,
+  });
+
+  final int number;
+  final String title;
+  final String artist;
+  final bool hoverMarquee;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final top3 = number <= 3;
+    final titleStyle = TextStyle(
+      fontSize: 12.5,
+      height: 1.2,
+      fontWeight: top3 ? FontWeight.w700 : FontWeight.w600,
+      color: scheme.onSurface,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final artistMax = constraints.maxWidth * .40;
+        return InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: onTap,
+          hoverColor: scheme.onSurface.withValues(alpha: .06),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: Text(
+                    '$number',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1,
+                      fontWeight: FontWeight.w800,
+                      color: scheme.onSurface.withValues(
+                        alpha: top3 ? .62 : .34,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: MarqueeText(
+                    text: title,
+                    style: titleStyle,
+                    hoverTriggered: hoverMarquee,
+                    velocity: 22,
+                    pauseDuration: const Duration(milliseconds: 800),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: artistMax),
+                  child: Text(
+                    artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.2,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 圆形播放钮：视觉 34/32，命中区固定 44×44（线稿要求点得着）。
+class _RoundPlayButton extends StatelessWidget {
+  const _RoundPlayButton({required this.onTap, this.size = 32});
+
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Center(
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: const Color(0xF5FFFFFF),
+                shape: BoxShape.circle,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: size * .58,
+                color: const Color(0xFF14151A),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -549,7 +1005,6 @@ class _ModuleRow extends StatefulWidget {
     required this.count,
     required this.onMore,
     this.items = const <_RowItem>[],
-    this.leading,
     this.dense = false,
   });
 
@@ -563,9 +1018,6 @@ class _ModuleRow extends StatefulWidget {
 
   /// 真实内容；为空就退回占位卡（音源没就绪/没有榜单时）。
   final List<_RowItem> items;
-
-  /// 排在最前的一张特殊卡（榜单大卡），不参与 [_RowItem] 那套封面/排名规则。
-  final Widget? leading;
 
   final VoidCallback onMore;
 
@@ -687,7 +1139,7 @@ class _ModuleRowState extends State<_ModuleRow> {
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         SizedBox(
           height: widget.cardSize + widget.textHeight,
           child: ListView.separated(
@@ -695,30 +1147,21 @@ class _ModuleRowState extends State<_ModuleRow> {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: EdgeInsets.zero,
-            itemCount:
-                (widget.items.isEmpty && widget.leading == null)
-                ? widget.count
-                : widget.items.length + (widget.leading == null ? 0 : 1),
+            itemCount: widget.items.isEmpty ? widget.count : widget.items.length,
             separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
             itemBuilder: (context, i) {
-              if (widget.leading != null) {
-                if (i == 0) {
-                  return SizedBox(width: widget.cardSize, child: widget.leading);
-                }
-                i -= 1;
-              }
               if (widget.items.isEmpty) {
                 return SizedBox(
                   width: widget.cardSize,
                   child: _ModuleCard(seed: i, textHeight: widget.textHeight),
                 );
               }
-              final item = widget.items[i];
               return SizedBox(
                 width: widget.cardSize,
-                child: item.rank == null
-                    ? _FeedCard(item: item, textHeight: widget.textHeight)
-                    : _RankCard(item: item, textHeight: widget.textHeight),
+                child: _FeedCard(
+                  item: widget.items[i],
+                  textHeight: widget.textHeight,
+                ),
               );
             },
           ),
@@ -771,103 +1214,13 @@ class _RowItem {
     required this.coverUrl,
     required this.onTap,
     this.subtitle,
-    this.rank,
   });
 
   final String title;
   final String? subtitle;
   final String? coverUrl;
 
-  /// 榜单名次（1 起）。有值就画排名卡，没有就画封面卡。
-  final int? rank;
-
   final VoidCallback onTap;
-}
-
-/// 榜单卡：名次 + 歌名 + 歌手。
-///
-/// 榜单接口只给曲目元信息、不给专辑图，所以不摆空封面（那会看着像没加载出来）；
-/// 改成用名次本身当视觉主体，前三名底色略深一档。
-class _RankCard extends StatelessWidget {
-  const _RankCard({required this.item, required this.textHeight});
-
-  final _RowItem item;
-  final double textHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final rank = item.rank ?? 0;
-    final top3 = rank <= 3;
-    final artist = item.subtitle?.trim();
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: item.onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                color: scheme.onSurface.withValues(alpha: top3 ? .085 : .045),
-                border: Border.all(
-                  color: scheme.onSurface.withValues(alpha: top3 ? .10 : .055),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$rank',
-                    style: TextStyle(
-                      fontSize: 34,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.2,
-                      color: scheme.onSurface.withValues(
-                        alpha: top3 ? .40 : .22,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.26,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  if (artist != null && artist.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(
-                        artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.2,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          // 和封面卡同高，换内容时整行高度不变。
-          SizedBox(height: textHeight),
-        ],
-      ),
-    );
-  }
 }
 
 /// 真实内容的卡片：封面方图 + 一行标题。
@@ -941,96 +1294,6 @@ class _FeedCard extends StatelessWidget {
   }
 }
 
-/// 榜单大卡：整排左端那一张，用榜单自带的封面当视觉锚点。
-///
-/// 为什么需要它：榜单接口只给曲目元信息（名次/歌名/歌手），不给专辑图，
-/// 一排名次卡看着「素」。榜单对象本身大多带封面，拿它做左端一张大卡，
-/// **0 额外请求**就把整排立起来；源没给封面时退回一张带「榜」字的底图，
-/// 版面照样成立（用户 2026-12-29 拍板走这条）。
-class _BoardCard extends StatelessWidget {
-  const _BoardCard({
-    required this.item,
-    required this.textHeight,
-    required this.onTap,
-  });
-
-  final CatalogItem item;
-
-  /// 与同排卡片共用的文字区高度：只摆一行标题，保证和旁边排名卡的基线齐平。
-  final double textHeight;
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final cover = item.collection.coverUrl?.trim();
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: (cover == null || cover.isEmpty)
-                  ? _fallback(scheme)
-                  : Image.network(
-                      cover,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => _fallback(scheme),
-                    ),
-            ),
-          ),
-          SizedBox(
-            height: textHeight,
-            child: Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: Text(
-                item.collection.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.3,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurface,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _fallback(ColorScheme scheme) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.onSurface.withValues(alpha: .14),
-            scheme.onSurface.withValues(alpha: .06),
-          ],
-        ),
-      ),
-      child: Center(
-        child: Text(
-          '榜',
-          style: TextStyle(
-            fontSize: 34,
-            height: 1,
-            fontWeight: FontWeight.w800,
-            color: scheme.onSurfaceVariant.withValues(alpha: .40),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// 接入前的占位封面：灰阶渐变 + 音符。
 class _ModuleCard extends StatelessWidget {

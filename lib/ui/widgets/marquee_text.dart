@@ -17,6 +17,7 @@ class MarqueeText extends StatefulWidget {
     this.textAlign,
     this.velocity = 30.0,
     this.pauseDuration = const Duration(milliseconds: 1800),
+    this.hoverTriggered = false,
   });
 
   final String text;
@@ -28,6 +29,13 @@ class MarqueeText extends StatefulWidget {
 
   /// 在起点与终点处的停留缓冲时间。
   final Duration pauseDuration;
+
+  /// 只在鼠标悬停时才滚动（桌面端列表用的口径，用户 2026-12-29 定稿）。
+  ///
+  /// 语义有两条：
+  /// 1. **只有真的被截断才动**——宽度够就退化成静态 [Text]，鼠标划过也不做任何动作；
+  /// 2. 悬停进入才开始平移，移开立刻停下并复位到起点（不会自己一直转）。
+  final bool hoverTriggered;
 
   @override
   State<MarqueeText> createState() => _MarqueeTextState();
@@ -42,6 +50,7 @@ class _MarqueeTextState extends State<MarqueeText> with WidgetsBindingObserver {
   bool _appResumed = true;
   int _animGeneration = 0;
   double _maxScroll = 0.0;
+  bool _hovering = false;
   String? _measuredText;
   TextStyle? _measuredStyle;
   TextDirection? _measuredDirection;
@@ -175,8 +184,7 @@ class _MarqueeTextState extends State<MarqueeText> with WidgetsBindingObserver {
     });
   }
 
-  double _measureTextWidth(
-    String text,
+  double _measureTextWidth(    String text,
     TextStyle style,
     TextDirection direction,
     TextScaler textScaler,
@@ -206,6 +214,21 @@ class _MarqueeTextState extends State<MarqueeText> with WidgetsBindingObserver {
     }
   }
 
+  void _onHoverEnter() {
+    if (!widget.hoverTriggered || _hovering) return;
+    setState(() => _hovering = true);
+  }
+
+  void _onHoverExit() {
+    if (!widget.hoverTriggered || !_hovering) return;
+    setState(() => _hovering = false);
+    _stopAnimation();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_scrollController.hasClients) _scrollController.jumpTo(0.0);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.text.isEmpty) {
@@ -223,7 +246,7 @@ class _MarqueeTextState extends State<MarqueeText> with WidgetsBindingObserver {
       textScaler,
     );
 
-    return LayoutBuilder(
+    final content = LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
 
@@ -242,7 +265,10 @@ class _MarqueeTextState extends State<MarqueeText> with WidgetsBindingObserver {
 
         // 空间不足（文本超长），触发平滑走马灯滚动
         final maxScroll = (textWidth - maxWidth).ceilToDouble();
-        final shouldSchedule = !_isAnimating && _tickerEnabled && _appResumed;
+        final shouldSchedule = !_isAnimating &&
+            _tickerEnabled &&
+            _appResumed &&
+            (!widget.hoverTriggered || _hovering);
         _maxScroll = maxScroll;
         if (shouldSchedule) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -250,22 +276,40 @@ class _MarqueeTextState extends State<MarqueeText> with WidgetsBindingObserver {
               _startAnimation(_maxScroll);
             }
           });
+        } else if (widget.hoverTriggered && !_hovering && !_isAnimating) {
+          // 悬停模式：没悬停就停在起点，等人来
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _scrollController.hasClients &&
+                _scrollController.offset != 0.0) {
+              _scrollController.jumpTo(0.0);
+            }
+          });
         }
 
         return RepaintBoundary(
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            scrollDirection: Axis.horizontal,
-            physics: const NeverScrollableScrollPhysics(),
-            child: Text(
-              widget.text,
-              style: widget.style,
-              textAlign: widget.textAlign,
-              maxLines: 1,
+          child: ClipRect(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              child: Text(
+                widget.text,
+                style: widget.style,
+                textAlign: widget.textAlign,
+                maxLines: 1,
+              ),
             ),
           ),
         );
       },
+    );
+
+    if (!widget.hoverTriggered) return content;
+    return MouseRegion(
+      onEnter: (_) => _onHoverEnter(),
+      onExit: (_) => _onHoverExit(),
+      child: content,
     );
   }
 }
