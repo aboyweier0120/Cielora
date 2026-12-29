@@ -1,0 +1,116 @@
+# Cielora · 协作说明（AI 与人的唯一入口）
+
+> 这份文件是"一起干活时的规则书"。任何一次改动前先读它，再读对应代码。
+> **事实以 `lib/` 与 `docs/` 的实际代码/文档为准，README 可能滞后，不作为判断依据。**
+> 不确定某模块是否已实现，就直说"不确定，需要看 `xxx` 文件"，不要猜着写代码。
+
+---
+
+## 0. 一句话现状（2026-12-29）
+
+一套外壳（顶栏 60 / 导航 240-64 / 播放条 84 / 内容区 1096×720）、默认窗口 1336×864、内容区五种页面模板、三个整窗独立页（设置 / 播放 / 登录）；二级页只在内容展示区显示；音源 MusicFree 为主、洛雪 LX 只做取址与歌词封面兜底。
+**M1-5（音源通道）已通，当前在结构期尾巴上**：三级页排版 → 我的页 → 真实数据接入。
+
+---
+
+## 1. 阶段门禁（比什么都重要）
+
+分两个阶段做事，**没满足准入条件就不许进下一阶段**。这是为了不返工。
+
+| 阶段 | 准入条件 | 允许做 | 禁止做 |
+|---|---|---|---|
+| **结构期**（当前） | 外壳与路由已定 | 版面结构、路由、状态位、交互逻辑、数据接线 | 玻璃特效调参、配色重做、动效编排、字体统一 |
+| **美化期** | ① 三级页（榜单/歌单/歌手/曲风）排版定稿 ② 我的页定稿 ③ 真实音源数据跑通：搜索、榜单、每日推荐能出内容且能播 | 按 `docs/design-review.md` 九轮推进、令牌收口、五态补齐、双主题验收 | 改版结构与路由（要改先退回结构期） |
+| **收尾期** | 美化期九轮跑完 | 打包、更新日志、诊断回归、README 同步 | 再加新页面 |
+
+判断"现在属于哪一期"只看这张表，不看感觉。
+
+---
+
+## 2. 事实基线（改前先按路径读，不要另起一套）
+
+| 主题 | 现在的结论 | 以哪里为准 |
+|---|---|---|
+| 播放内核 | just_audio 主通道；**Windows / Linux 底层是 media_kit(libmpv)**；Android ExoPlayer；iOS / macOS AVPlayer | `lib/main.dart`、`lib/services/music_audio_handler.dart` |
+| 音源分工 | MusicFree = 内容源（搜索/榜单/歌单/歌手/每日推荐）；洛雪 LX = **只取播放地址 + 歌词封面兜底**，不参与搜索与榜单 | `lib/sources/`、`docs/plugin-spec.md` |
+| 外壳尺寸 | 顶栏 60 · 导航展开 240 / 折叠 64 · 播放条 84 · 内容区 1096×720 · 默认窗口 1336×864 · 最小 1024×640 · `navRailBreakpoint=720`（导航折叠）· `greetingCompactBreakpoint=860` | `lib/ui/layout/skeleton.dart`、`docs/layout-skeleton.md` |
+| 内容区断点 | **按内容区宽度**分四档：`compact <600`、`comfortable <900`、`standard <1240`、`wide ≥1240` | `SkeletonBreakpoint`（`skeleton.dart`） |
+| 令牌 | `AppRadius` / `AppSpacing` / `AppShadow` / `AppMotion`（`fast=160ms`、`normal=240ms`、`ease`）/ `AppLayout` | `lib/ui/design_tokens.dart` |
+| 玻璃口径 | `AppGlassTheme`：`fill` / `fillStrong` / `border` / `highlight` / `shadow` / `blurSigma` | `lib/ui/app_theme.dart` |
+| 公共组件 | 玻璃件 `liquid_glass_ui.dart`、子页外壳 `glass_page.dart`、空态/错误 `app_feedback.dart`、轻提示 `toast.dart`、选值弹层 `choice_dialog.dart`、设置行 `settings_tiles.dart`、歌曲操作 `song_actions.dart` | `lib/ui/widgets/` |
+| 弹层形态 | 统一走 `choice_dialog.dart`：`AdaptiveLayout.isDesktop` 为真 → 居中模态；否则底部弹出面板。**不许裸用 `AlertDialog` / `showModalBottomSheet`** | `lib/ui/widgets/choice_dialog.dart`、`lib/ui/adaptive_layout.dart` |
+| 二级页 | 标题放常驻顶栏「← 标题」，**页内不再放同名大标题**，最多留一行小字副标题 | `lib/ui/pages/app_shell.dart`、`docs/information-architecture.md` |
+| 列表规范 | 限宽 880 左对齐、行高 56、操作区 hover 才现、时长未知不显示 `--:--`、未知字段留空不写占位符 | `lib/ui/widgets/`、`docs/search-page-wireframe.md` |
+| 视效降级 | 跟随 `MediaQuery.disableAnimationsOf(context)`；设置 → 外观 → 视觉特效关闭时，玻璃模糊退化为纯色底 | `lib/ui/widgets/baked_cover_image.dart`、`lib/ui/widgets/crossfade_artwork.dart` |
+
+---
+
+## 3. 红线（任何改动都不许破）
+
+1. **零内置音源**：不内置任何音频资源、音频直链、音乐接口地址；不提供"载入示例插件"或推荐订阅入口；插件只允许用户手动粘贴 URL 或选本地文件。
+2. **不做自有账号体系**：不上传用户数据、不做遥测、不做云端同步。第三方平台账号登录**只为导入用户自有资产**（我喜欢 / 歌单 / 云盘音乐），且 API 地址由用户自己指定，不内置。
+3. **不新建中转后端**：不搭服务器、不做代取直链。
+4. **许可**：新增依赖只用 MIT / Apache-2.0 / BSD / OFL 一类宽松许可；不复制非宽松许可项目的源码；不打包厂商自有许可字体。
+
+---
+
+## 4. 每次交付的固定动作
+
+1. **先方案，后代码**：动手前列出"这次要改哪些文件、各区尺寸/结构怎么变、有哪些你可能没考虑到的问题 + 我的建议"，等确认。
+2. **外壳/布局类改动先出尺寸规格表**（含窗口宽度演算），确认后一次性接入，避免定稿后返工。
+3. **一次只改一页 / 一个组件**，不顺手重构无关文件；一次提交只说一件事。
+4. **改完必须编译 + 实机截图**：`flutter build windows --release` 通过、产物能跑、截图给出结果。不接受"应该好了"。
+5. **排查问题先定位根因**：给原始日志/报错，不靠反复试；自动化点击"没反应"时先核对命中区与日志，再决定是否算 bug。
+6. 说"已修好"必须附证据（日志行、截图、commit）。
+
+---
+
+## 5. 美化期的「AI 味」清单（命中即改）
+
+- 紫蓝渐变当主视觉、发光/霓虹描边、渐变文字、彩色光斑星空背景
+- 标签后面跟 emoji、三层玻璃套娃、满屏毛玻璃但底下没内容
+- 所有卡片的尺寸/间距/圆角完全一样；每个 hover 都带"缩放 + 阴影 + 位移"三件套
+- 空洞营销话术（"沉浸式体验"）、空态只写"暂无数据"、报错只给错误码
+- 动画只为显得高级，不表达状态变化
+
+视觉基调：黑白双主题，克制、可信、安静；强调色只出现在主色一两处，其余交给层级与留白；签名细节是导航选中态那条会滑动的玻璃条。
+
+---
+
+## 6. 美化期硬性规则
+
+1. 一次只改一页/一个组件，按 `docs/design-review.md` 顺序推进（第 0 步审计 → 第 1 步方向 → 第 2 步九轮），不跳轮、不混改。
+2. 令牌收口：间距/圆角/阴影/时长只用 `design_tokens.dart` 的常量，禁止 `Color(0xFF...)` 与裸写 `Duration(milliseconds: xxx)`。
+3. 五态齐全：可点控件必须有 hover / 按下 / 选中 / disabled / 焦点环。
+4. 反馈成套：空态 `AppEmptyState`、错误态 `AppErrorView`、轻提示 `Toast`；加载态用公共件，不裸写 `CircularProgressIndicator`。
+5. 动效可降级：`disableAnimationsOf` 与"视觉特效关闭"两条路都要有退化分支；`BackdropFilter` 必须有兜底。
+6. 性能下限：长列表不逐行上 `BackdropFilter`，重玻璃只给播放面板、弹窗、悬浮条。
+7. 双主题各验一遍，文字对比度 ≥ 4.5:1。
+
+---
+
+## 7. 输出格式约定
+
+1. 先列这次会用到的已有令牌与公共组件名，说明复用哪个、为什么需要新增。
+2. 只给需要改动的代码，标明文件路径；不整文件重贴。
+3. 说明窗口窄/宽（内容区 compact / comfortable / standard / wide）分别怎么表现。
+4. 结尾自检：令牌是否齐全、状态分支是否留位、五态是否完整、动效是否可降级、双主题是否验过、是否新增依赖或碰了红线、判断依据是否来自代码而非 README。
+
+---
+
+## 8. 文档地图
+
+| 想知道什么 | 看哪里 |
+|---|---|
+| 产品定位、优先级、里程碑、待决问题 | `PRD.md` |
+| 外壳骨架与尺寸 | `docs/layout-skeleton.md` |
+| 信息架构、导航与页面清单 | `docs/information-architecture.md` |
+| 配色、玻璃 token、动效口径 | `docs/design-system.md` |
+| 评审清单与九轮顺序 | `docs/design-review.md` |
+| 字体口径与许可 | `docs/typography.md` |
+| 插件协议与导入方式 | `docs/plugin-spec.md` |
+| 音源分类与非音乐源处理 | `docs/source-classification.md` |
+| 播放与取链链路 | `docs/architecture-playback.md`、`docs/playback-resolve.md` |
+| 诊断与日志导出 | `docs/diagnostics.md` |
+| 构建环境与踩坑 | `docs/environment-setup.md` |
+| 版本更新日志 | `update.md` |

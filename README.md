@@ -221,6 +221,7 @@ tool/               # 构建与资源脚本
 
 文档索引：
 
+- 一起干活时的规则书（阶段门禁、事实基线、红线、交付动作）→ [`docs/ai-brief.md`](docs/ai-brief.md)
 - 产品定位、优先级、验收标准、平台矩阵、待决问题 → [`PRD.md`](PRD.md)
 - 版面与骨架尺寸 → [`docs/layout-skeleton.md`](docs/layout-skeleton.md)
 - 设计规范与配色 → [`docs/design-system.md`](docs/design-system.md)
