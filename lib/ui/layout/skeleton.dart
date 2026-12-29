@@ -67,6 +67,19 @@ class LayoutSkeleton {
   /// 音源徽标字号（比问候行小一档）。
   static const double sourceChipFontSize = 12;
 
+  /// 歌曲列表的限宽（居中）。
+  ///
+  /// 默认窗口 1336 下内容区 1096，若让行横跨整块展示区，歌名到行尾「更多」
+  /// 之间会拉开近千像素，视线要来回跳；夹到 880 并把整列居中，行长回到
+  /// 能一眼扫完的尺度（网易云桌面版歌单同样收窄居中）。
+  static const double songListMaxWidth = 880;
+
+  /// 歌曲行高：常态 / 紧凑两档。
+  ///
+  /// 52 太挤、64 太散，56 是列表里一屏能看十来行又够呼吸的位置。
+  static const double songRowHeight = 60;
+  static const double songRowHeightDense = 56;
+
   /// 搜索框宽度规则：内容区宽 × 比例，再夹到上下限。
   ///
   /// 不占满整行——右边要留给主题、设置、三窗口按钮。

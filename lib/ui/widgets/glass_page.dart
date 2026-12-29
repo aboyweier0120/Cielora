@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../adaptive_layout.dart';
 import '../design_tokens.dart';
+import '../layout/skeleton.dart';
 import 'liquid_glass_ui.dart';
 import 'song_artwork.dart';
 import 'status_bar_overlay.dart';
@@ -319,8 +320,12 @@ class _GlassSongRowState extends State<GlassSongRow> {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final song = widget.song;
-    final height = widget.dense ? 54.0 : 60.0;
+    final height = widget.dense
+        ? LayoutSkeleton.songRowHeightDense
+        : LayoutSkeleton.songRowHeight;
     final artSize = widget.dense ? 40.0 : 46.0;
+    // 悬停/播放中才把行尾操作区显形，静止时整行是纯文字，不像一张张卡片。
+    final actionsVisible = _hovered || widget.active;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -333,219 +338,233 @@ class _GlassSongRowState extends State<GlassSongRow> {
         onSecondaryTapDown: widget.onMoreAt == null
             ? null
             : (details) => widget.onMoreAt!(details.globalPosition),
-        child: AnimatedContainer(
-          duration: AppMotion.fast,
-          curve: AppMotion.ease,
-          height: height,
-          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: widget.active
-                ? scheme.onSurface.withValues(alpha: .07)
-                : (_hovered
-                      ? scheme.onSurface.withValues(alpha: .045)
-                      : Colors.transparent),
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(
-              color: widget.active
-                  ? scheme.onSurface.withValues(alpha: .1)
-                  : (_hovered
-                        ? scheme.onSurface.withValues(alpha: .06)
-                        : Colors.transparent),
+        // 行长收窄：歌名到行尾按钮不再隔着一千像素，且左边与页头标题同一条线。
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: LayoutSkeleton.songListMaxWidth,
             ),
-          ),
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: artSize,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(
-                      child: SongArtwork(
-                        song: song,
-                        size: artSize,
-                        borderRadius: widget.dense ? 8 : 10,
-                      ),
-                    ),
-                    if (widget.index != null)
-                      Positioned(
-                        left: 3,
-                        top: 3,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: .42),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            '${widget.index}',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: Colors.white.withValues(alpha: .85),
-                              fontSize: 9,
-                              height: 1.2,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (widget.active)
-                      Positioned(
-                        right: -2,
-                        bottom: -2,
-                        child: Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: scheme.surface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: scheme.onSurface.withValues(alpha: .12),
-                            ),
-                          ),
-                          child: Icon(
-                            widget.playing
-                                ? Icons.graphic_eq_rounded
-                                : Icons.pause_rounded,
-                            size: 11,
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+            child: AnimatedContainer(
+              duration: AppMotion.fast,
+              curve: AppMotion.ease,
+              height: height,
+              margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              // 只留一层极淡的底色做「指针在这一行」的提示，不描边、不做卡片。
+              decoration: BoxDecoration(
+                color: widget.active
+                    ? scheme.onSurface.withValues(alpha: .06)
+                    : (_hovered
+                          ? scheme.onSurface.withValues(alpha: .035)
+                          : Colors.transparent),
+                borderRadius: BorderRadius.circular(8),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: artSize,
+                    child: Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        Flexible(
-                          child: Text(
-                            song.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: widget.active ? scheme.onSurface : null,
-                            ),
+                        Positioned.fill(
+                          child: SongArtwork(
+                            song: song,
+                            size: artSize,
+                            borderRadius: widget.dense ? 8 : 10,
                           ),
                         ),
-                        if (song.needsVip)
-                          const Padding(
-                            padding: EdgeInsets.only(left: 6),
-                            child: _VipBadge(),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            song.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        if (song.albumName != null && !widget.dense) ...[
-                          Text(
-                            '  ·  ',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant.withValues(
-                                alpha: .55,
+                        if (widget.index != null)
+                          Positioned(
+                            left: 3,
+                            top: 3,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
                               ),
-                            ),
-                          ),
-                          Flexible(
-                            child: Text(
-                              song.albumName!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant.withValues(
-                                  alpha: .8,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: .42),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                '${widget.index}',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: Colors.white.withValues(alpha: .85),
+                                  fontSize: 9,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ),
                           ),
-                        ],
+                        if (widget.active)
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: scheme.surface,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: scheme.onSurface.withValues(
+                                    alpha: .12,
+                                  ),
+                                ),
+                              ),
+                              child: Icon(
+                                widget.playing
+                                    ? Icons.graphic_eq_rounded
+                                    : Icons.pause_rounded,
+                                size: 11,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              // 时长只有拿到真值才显示；插件不给时长就别占一格「--:--」。
-              if (widget.showDuration &&
-                  _durationText(song.duration).isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 10, right: 6),
-                  child: Text(
-                    _durationText(song.duration),
-                    style: textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                song.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: widget.active
+                                      ? scheme.onSurface
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            if (song.needsVip)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: _VipBadge(),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                song.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            if (song.albumName != null && !widget.dense) ...[
+                              Text(
+                                '  ·  ',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant.withValues(
+                                    alpha: .55,
+                                  ),
+                                ),
+                              ),
+                              Flexible(
+                                child: Text(
+                                  song.albumName!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant.withValues(
+                                      alpha: .8,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              // 悬停时把「播放 / 更多」显出来，静止时只留收藏，行区更安静。
-              AnimatedOpacity(
-                duration: AppMotion.fast,
-                opacity: _hovered || widget.active ? 1 : 0,
-                child: IgnorePointer(
-                  ignoring: !(_hovered || widget.active),
-                  child: _RowPlayButton(
-                    playing: widget.playing,
-                    onTap: widget.onTap,
-                  ),
-                ),
-              ),
-              if (widget.favoriteButton != null) widget.favoriteButton!,
-              if (widget.onMoreAt != null)
-                // 位置感知版「⋯」：菜单贴在按钮旁，而不是从底部升起来。
-                SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (details) =>
-                        widget.onMoreAt!(details.globalPosition),
-                    child: Tooltip(
-                      message: '更多',
-                      child: Icon(
-                        Icons.more_horiz_rounded,
-                        size: 19,
-                        color: scheme.onSurfaceVariant,
+                  // 时长只有拿到真值才显示；插件不给时长就别占一格「--:--」。
+                  if (widget.showDuration &&
+                      _durationText(song.duration).isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 10, right: 6),
+                      child: Text(
+                        _durationText(song.duration),
+                        style: textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  // 播放 / 收藏 / 更多：整块操作区只在指针落到这一行时显形，
+                  // 静止的列表就是干净的两列文字（空间照旧留着，不定行跳）。
+                  AnimatedOpacity(
+                    duration: AppMotion.fast,
+                    opacity: actionsVisible ? 1 : 0,
+                    child: IgnorePointer(
+                      ignoring: !actionsVisible,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _RowPlayButton(
+                            playing: widget.playing,
+                            onTap: widget.onTap,
+                          ),
+                          if (widget.favoriteButton != null)
+                            widget.favoriteButton!,
+                          if (widget.onMoreAt != null)
+                            // 位置感知版「⋯」：菜单贴在按钮旁，而不是从底部升起来。
+                            SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapUp: (details) =>
+                                    widget.onMoreAt!(details.globalPosition),
+                                child: Tooltip(
+                                  message: '更多',
+                                  child: Icon(
+                                    Icons.more_horiz_rounded,
+                                    size: 19,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (widget.onMore != null)
+                            SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: IconButton(
+                                tooltip: '更多',
+                                padding: EdgeInsets.zero,
+                                iconSize: 19,
+                                onPressed: widget.onMore,
+                                icon: Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            )
+                          else if (widget.trailing != null)
+                            widget.trailing!,
+                        ],
                       ),
                     ),
                   ),
-                )
-              else if (widget.onMore != null)
-                SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: IconButton(
-                    tooltip: '更多',
-                    padding: EdgeInsets.zero,
-                    iconSize: 19,
-                    onPressed: widget.onMore,
-                    icon: Icon(
-                      Icons.more_horiz_rounded,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else if (widget.trailing != null)
-                widget.trailing!,
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
