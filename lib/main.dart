@@ -64,9 +64,19 @@ void _installMainThreadWatchdog() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 只在 Linux 注册 libmpv，Windows 沿用 just_audio_windows。
-  if (!kIsWeb && Platform.isLinux) {
-    JustAudioMediaKit.ensureInitialized(windows: false);
+  // 桌面端统一走 media_kit（libmpv）：just_audio 负责上层的播放状态/队列，
+  // 底层解码交给 libmpv。
+  //
+  // Windows 以前沿用 just_audio_windows 的 WinRT MediaPlayer，但它会在
+  // 「音源切换超时 → stop() 释放播放器」这条路上野指针崩溃
+  // （WER: c0000005 / Windows.Media.Playback.MediaPlayer_unloaded），
+  // 而且换源常常卡死在 Opening 状态 10 秒以上。libmpv 没有这两类问题，
+  // 且本项目的架构本来就是「just_audio 主干 + media_kit 桌面后端」。
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+    JustAudioMediaKit.ensureInitialized(
+      windows: Platform.isWindows,
+      linux: Platform.isLinux,
+    );
   }
 
   final client = ApiClient();
