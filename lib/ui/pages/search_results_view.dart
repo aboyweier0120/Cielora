@@ -10,6 +10,7 @@ import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
 import '../../services/app_events.dart';
 import '../../services/search_history_service.dart';
+import '../../services/search_source_health.dart';
 import '../layout/skeleton.dart';
 import '../pages/collection_detail_page.dart';
 import '../settings_section.dart';
@@ -50,7 +51,10 @@ extension SearchResultTypeLabel on SearchResultType {
 ///
 /// 版面口径见 `docs/search-page-wireframe.md`（用户 2026-12-28 拍板）：
 /// 四类型 → 一行音源 chip（圆点 + 命中数）→ 只显示选中那一个源的结果，
-/// **不做跨源混排**；并发取数、一次性渲染、失败只进提示条不挡内容。
+/// **不做跨源混排**；并发取数、渐进渲染。
+///
+/// 2026-12-29 改：chip 行只摆**成功的源**，失败的整组收到末尾一个折叠 chip
+/// （排在「其余 N 个源 · 未搜」之后），点开是居中模态；原来那条失败提示条撤掉。
 class SearchResultsView extends StatefulWidget {
   const SearchResultsView({
     super.key,
@@ -137,8 +141,9 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   String? _selectedId;
   bool _userPicked = false;
   bool _moreLoading = false;
-  bool _tipCollapsed = false;
   int _serial = 0;
+
+  final _health = SearchSourceHealth.instance;
 
   final _history = SearchHistoryService();
   List<String> _historyWords = const <String>[];
@@ -147,6 +152,8 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   void initState() {
     super.initState();
     widget.refreshTick?.addListener(_onRefreshRequested);
+    // 先把连败记录读进内存，_runSearch 选第一批源时才是准的。
+    unawaited(_health.warmUp());
     _loadSources();
     _loadHistory();
   }
@@ -243,7 +250,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       _queries.clear();
       _searchedIds.clear();
       _moreLoading = false;
-      _tipCollapsed = false;
     });
 
     final key = _cacheKey(keyword, type);
@@ -260,11 +266,20 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       return;
     }
 
+    // 降权：连败两次的源不再自动排进第一批，落到「其余 N 个源 · 未搜」里
+    // 等用户点（不是删源，点一下照样能搜）。全部被降权时退回全体，
+    // 免得一个源都搜不了。
+    // 这里必须 await：initState 里的 warmUp 是并发的，搜索常常比它先到，
+    // 不 await 就会读到空账本，降权等于没开（实测踩过）。
+    await _health.warmUp();
+    if (!mounted || seq != _serial) return;
+    final healthy = _sources.where((s) => !_health.isDemoted(s.id)).toList();
+    final candidates = healthy.isEmpty ? _sources : healthy;
     await _runBatch(
       seq,
       keyword,
       type,
-      _sources.take(_concurrency).toList(growable: false),
+      candidates.take(_concurrency).toList(growable: false),
     );
   }
 
@@ -328,8 +343,10 @@ class _SearchResultsViewState extends State<SearchResultsView> {
           }
         } catch (error) {
           query.error = SourceRuntime.describeError(error);
+          unawaited(_health.recordFailure(source.id));
         }
         query.loading = false;
+        if (query.error == null) unawaited(_health.recordSuccess(source.id));
         if (!mounted || seq != _serial) return;
         // 这个源一回来就上屏，不等同批的其他源。
         setState(() {
@@ -598,7 +615,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
         ),
         if (!_loadingSources && _sources.isNotEmpty && _searchedIds.isNotEmpty)
           _chipBar(context, breakpoint),
-        if (_failures.isNotEmpty) _failureTip(context, breakpoint),
         Expanded(child: _buildBody(breakpoint)),
       ],
     );
@@ -608,6 +624,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
 
   Widget _chipBar(BuildContext context, SkeletonBreakpoint breakpoint) {
     final rest = _unsearched;
+    final failures = _failures;
     return SizedBox(
       height: 52,
       child: ScrollConfiguration(
@@ -621,19 +638,107 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             0,
           ),
           children: [
+            // 只摆成功的源（含还在找的）：失败的不在主展示位占地方。
             for (final source in _sources)
               if (_queries[source.id] case final query?)
-                Padding(
-                  padding: const EdgeInsets.only(right: LayoutSkeleton.spaceXs),
-                  child: Center(child: _chip(context, query)),
-                ),
+                if (!query.failed)
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      right: LayoutSkeleton.spaceXs,
+                    ),
+                    child: Center(child: _chip(context, query)),
+                  ),
             if (rest.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(right: LayoutSkeleton.spaceXs),
                 child: Center(child: _restChip(context, rest)),
               ),
+            // 失败整组收到最后（用户 2026-12-29：排在「其余 N 个源」后面）。
+            if (failures.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(right: LayoutSkeleton.spaceXs),
+                child: Center(child: _failedChip(context, failures)),
+              ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 失败折叠 chip：一个红色小胶囊收住所有失败源，点开看明细。
+  Widget _failedChip(BuildContext context, List<_SourceQuery> failures) {
+    return GestureDetector(
+      onTap: () => _showFailures(failures),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(
+          color: _failRed.withValues(alpha: .14),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: _failRed.withValues(alpha: .42)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              size: 14,
+              color: _failRed.withValues(alpha: .90),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '${failures.length} 个源失败',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: _failRed.withValues(alpha: .90),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.expand_more_rounded,
+              size: 15,
+              color: _failRed.withValues(alpha: .72),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const Color _failRed = Color(0xFFFF3B30);
+
+  /// 失败明细：居中模态，一行一个源，右端单项重试。
+  ///
+  /// 沿用「二级信息用居中模态，不做抽屉/底部弹层」的口径；
+  /// 每行还带一个「恢复自动搜」——被降权的源在这里就能退出降权。
+  Future<void> _showFailures(List<_SourceQuery> failures) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => _FailureDialog(
+        failures: failures,
+        onRetry: (query) {
+          Navigator.of(dialogContext).pop();
+          _retrySource(query);
+        },
+        onRetryAll: () {
+          Navigator.of(dialogContext).pop();
+          for (final query in failures) {
+            _retrySource(query);
+          }
+        },
+        onRestore: (query) async {
+          // 先归零，再关窗。这里刻意**不立刻重搜**：马上重搜几乎必然再失败一次，
+          // 等于当场把刚清掉的账又记回去（实测就是这样，点了跟没点一样）。
+          // 「恢复自动搜」的字面意思就是下一轮带上它。
+          await _health.reset(query.source.id);
+          if (!dialogContext.mounted) return;
+          Navigator.of(dialogContext).pop();
+        },
+        demotedAfter: SearchSourceHealth.demoteAfter,
+        streakOf: (id) => _health.streakOf(id),
       ),
     );
   }
@@ -741,59 +846,9 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   }
 
   // ------------------------------------------------------------ 失败提示条
-
-  Widget _failureTip(BuildContext context, SkeletonBreakpoint breakpoint) {
-    final scheme = Theme.of(context).colorScheme;
-    final failures = _failures;
-    final head = failures
-        .take(3)
-        .map((query) {
-          final reason = (query.error ?? '').replaceAll('\n', ' ');
-          final short = reason.length > 24
-              ? '${reason.substring(0, 24)}…'
-              : reason;
-          return '${query.source.name} $short';
-        })
-        .join(' · ');
-    final more = failures.length > 3 ? ' 等 ${failures.length} 个' : '';
-    return Container(
-      margin: EdgeInsets.fromLTRB(
-        breakpoint.contentPadding.left,
-        0,
-        breakpoint.contentPadding.right,
-        LayoutSkeleton.spaceXs,
-      ),
-      padding: const EdgeInsets.only(left: 12, right: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFF3B30).withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 16,
-            color: Color(0xFFFF3B30),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _tipCollapsed
-                  ? '${failures.length} 个源没返回'
-                  : '${failures.length} 个源没返回：$head$more',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: scheme.onSurface),
-            ),
-          ),
-          TextButton(
-            onPressed: () => setState(() => _tipCollapsed = !_tipCollapsed),
-            child: Text(_tipCollapsed ? '展开' : '收起'),
-          ),
-        ],
-      ),
-    );
-  }
+  //
+  // 2026-12-29 撤掉：失败信息全部收进 chip 条末尾那个折叠 chip 的模态里，
+  // 不再单独占一条横幅，内容区整体上提 44。
 
   // ------------------------------------------------------------------ 内容
 
@@ -1169,6 +1224,214 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             )
           : const Icon(Icons.expand_more_rounded, size: 18),
       label: Text(_moreLoading ? '加载中…' : '加载更多'),
+    );
+  }
+}
+
+/// 失败源明细模态：一行一个源，右端单项重试。
+///
+/// 版面口径（线稿 2026-12-29）：520 宽的居中面板、标题一句话、每行
+/// 「源名 / 一句人话原因 / 重试」，底部两个动作。不带输入框，
+/// 所以不受「带 TextField 的 AlertDialog 按钮点不动」那个坑影响。
+class _FailureDialog extends StatelessWidget {
+  const _FailureDialog({
+    required this.failures,
+    required this.onRetry,
+    required this.onRetryAll,
+    required this.onRestore,
+    required this.demotedAfter,
+    required this.streakOf,
+  });
+
+  final List<_SourceQuery> failures;
+  final ValueChanged<_SourceQuery> onRetry;
+  final VoidCallback onRetryAll;
+  final ValueChanged<_SourceQuery> onRestore;
+  final int demotedAfter;
+  final int Function(String sourceId) streakOf;
+
+  /// 把插件抛出来的技术错误换成人话。
+  ///
+  /// 用户看不懂 `TimeoutException after 0:00:06`，但「超时了」能看懂；
+  /// 插件没实现 search 这种要单独点出来，不然会被当成网络问题反复重试。
+  String _plain(_SourceQuery query) {
+    final raw = (query.error ?? '').replaceAll('\n', ' ').trim();
+    if (raw.isEmpty) return '没返回结果';
+    final lower = raw.toLowerCase();
+    if (lower.contains('timeout') || raw.contains('超时')) {
+      return '超时了，6 秒没返回';
+    }
+    if (raw.contains('未实现') || lower.contains('not implement')) {
+      return '这个插件没写搜索，只支持取地址';
+    }
+    if (lower.contains('network') ||
+        raw.contains('连接') ||
+        raw.contains('网络')) {
+      return '网络没连上，检查一下代理或网络';
+    }
+    return raw.length > 42 ? '${raw.substring(0, 42)}…' : raw;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Dialog(
+      // 不透明面板：失败明细要一眼能读，半透明会让下面的列表透上来（线稿口径）。
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 18,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.onSurface.withValues(alpha: .12)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '这 ${failures.length} 个源没搜成',
+                style: textTheme.titleMedium?.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '其他源的结果不受影响，照样在下面听',
+                style: textTheme.bodySmall?.copyWith(
+                  fontSize: 12,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final query in failures) _row(context, query),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '连败 $demotedAfter 次的源，下一轮不再自动搜',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: scheme.onSurfaceVariant.withValues(alpha: .75),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('知道了'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton.tonal(
+                    onPressed: onRetryAll,
+                    child: const Text('全部重试'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, _SourceQuery query) {
+    final scheme = Theme.of(context).colorScheme;
+    final streak = streakOf(query.source.id);
+    final demoted = streak >= demotedAfter;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: scheme.onSurface.withValues(alpha: .07)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+              color: _SearchResultsViewState._failRed,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 122,
+            child: Text(
+              query.source.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              demoted ? '${_plain(query)} · 已降权' : _plain(query),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: scheme.onSurfaceVariant.withValues(
+                  alpha: demoted ? .95 : .85,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (demoted)
+            _pill(
+              context,
+              label: '恢复自动搜',
+              onTap: () => onRestore(query),
+            )
+          else
+            _pill(context, label: '重试', onTap: () => onRetry(query)),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(
+    BuildContext context, {
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    // 这里刻意用 GestureDetector 而不是 InkWell：模态里的 InkWell 在 Windows
+    // 实机上收不到点击（点了没反应，同一份代码在页面里点得动），
+    // 换成 GestureDetector + opaque 命中区才稳。
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: scheme.onSurface.withValues(alpha: .24)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 12, color: scheme.onSurface),
+          ),
+        ),
+      ),
     );
   }
 }

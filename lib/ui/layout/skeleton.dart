@@ -50,6 +50,12 @@ class LayoutSkeleton {
   /// 搜索框右侧确认按钮边长：比顶栏图标按钮小一号，正好塞进 36 高的框里。
   static const double searchConfirmSize = 28;
 
+  /// 搜索框内「✕ 清空」按钮边长：再小一档，和 28 的确认按钮拉开主次。
+  static const double searchClearSize = 24;
+
+  /// 清空与确认之间的间距（线稿 2026-12-29 定的 4）。
+  static const double searchClearGap = 4;
+
   /// 窗口三按钮单宽；高度等于顶栏高，悬停才能铺满整条。
   static const double windowButtonWidth = 46;
 

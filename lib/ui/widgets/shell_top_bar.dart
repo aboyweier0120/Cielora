@@ -103,6 +103,16 @@ class _ShellTopBarState extends State<ShellTopBar> {
     widget.onSearchSubmitted(text);
   }
 
+  /// 清空关键词。
+  ///
+  /// 只动 controller：外壳那边监听到「词变空」会自己销毁快照、退回进来前那一格，
+  /// 这里再把焦点放回框里，光标继续闪，用户可以直接打下一个词。
+  void _clearSearchText() {
+    if (widget.searchController.text.isEmpty) return;
+    widget.searchController.clear();
+    widget.searchFocusNode.requestFocus();
+  }
+
   @override
   void dispose() {
     _ticker?.cancel();
@@ -355,6 +365,20 @@ class _ShellTopBarState extends State<ShellTopBar> {
                 ),
               ),
             ),
+            // 有文字才出「✕ 清空」：一下清干净，不用一路退格
+            // （线稿 2026-12-29：清空 24 在确认 28 左边，间距 4）。
+            AnimatedSize(
+              duration: AppMotion.fast,
+              curve: AppMotion.ease,
+              child: _hasText
+                  ? Padding(
+                      padding: const EdgeInsets.only(
+                        right: LayoutSkeleton.searchClearGap,
+                      ),
+                      child: _SearchClearButton(onTap: _clearSearchText),
+                    )
+                  : const SizedBox(width: 0, height: 0),
+            ),
             // 聚焦或已输入才出确认按钮；无文字时压暗不可点。
             AnimatedSize(
               duration: AppMotion.fast,
@@ -403,6 +427,56 @@ class _ShellTopBarState extends State<ShellTopBar> {
                 color: scheme.onSurfaceVariant,
               ),
             ),
+    );
+  }
+}
+
+/// 搜索框里的「✕ 清空」：只在有词时出现，点一下把关键词清干净。
+///
+/// 底底板常显（alpha .10），悬停提到 .18 —— 它是个实打实能点的动作，
+/// 不像确认按钮那样可以压在灰底上（线稿 2026-12-29）。
+class _SearchClearButton extends StatefulWidget {
+  const _SearchClearButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_SearchClearButton> createState() => _SearchClearButtonState();
+}
+
+class _SearchClearButtonState extends State<_SearchClearButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: '清空关键词',
+      waitDuration: const Duration(milliseconds: 400),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.ease,
+            width: LayoutSkeleton.searchClearSize,
+            height: LayoutSkeleton.searchClearSize,
+            decoration: BoxDecoration(
+              color: scheme.onSurface.withValues(alpha: _hover ? .18 : .10),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.close_rounded,
+              size: 13,
+              color: scheme.onSurface.withValues(alpha: _hover ? .90 : .62),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -598,8 +672,9 @@ class _InlineIconButtonState extends State<_InlineIconButton> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
-            width: 32,
-            height: 32,
+            // 线稿 2026-12-29 定 24：与右侧 ✕ 同尺寸，一左一右对称。
+            width: LayoutSkeleton.searchClearSize,
+            height: LayoutSkeleton.searchClearSize,
             margin: const EdgeInsets.only(left: 2),
             decoration: BoxDecoration(
               color: _hover
@@ -607,7 +682,7 @@ class _InlineIconButtonState extends State<_InlineIconButton> {
                   : Colors.transparent,
               shape: BoxShape.circle,
             ),
-            child: Icon(widget.icon, size: 17, color: scheme.onSurfaceVariant),
+            child: Icon(widget.icon, size: 15, color: scheme.onSurfaceVariant),
           ),
         ),
       ),
