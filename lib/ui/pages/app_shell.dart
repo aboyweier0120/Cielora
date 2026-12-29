@@ -908,6 +908,22 @@ class _InnerRouteTitleObserver extends NavigatorObserver {
   final ValueNotifier<String?> _title;
   final List<Route<dynamic>> _stack = <Route<dynamic>>[];
 
+  /// 本 observer 当前跟着的那个内层 Navigator。
+  ///
+  /// 内层 Navigator 被整棵从树上摘掉再装回来时（进入搜索态会替换内容区），
+  /// 旧路由既不会收到 didPop 也不会收到 didRemove，[_stack] 里会永久残留一层
+  /// 「幽灵首页」：退出搜索后首页再 push 一次就变成深度 2，顶栏误判成在二级页，
+  /// 又因为内层根路由没起名字，标题兜底成「返回」，而且点它 pop 不动任何东西。
+  /// 换栈即清零，从根上掐掉这条误判链。
+  NavigatorState? _boundNavigator;
+
+  void _bindNavigator() {
+    final current = navigator;
+    if (current == null || identical(current, _boundNavigator)) return;
+    _boundNavigator = current;
+    _stack.clear();
+  }
+
   void _sync() {
     // 只数「整页」路由：底部弹层 / 对话框 / 菜单（PopupRoute 系）会临时压在内层栈上，
     // 它们不该把顶栏标题挤成「返回」。所以取最深的 PageRoute 当标题来源。
@@ -920,30 +936,39 @@ class _InnerRouteTitleObserver extends NavigatorObserver {
       }
     }
     // 没起名字的二级页也必须有返回入口，标题兜底成「返回」。
-    final next = pageDepth > 1 ? (top?.settings.name ?? '返回') : null;
+    // 但显示返回箭头前先问一句「内层栈真的能 pop 吗」：canPop 是权威事实，
+    // 计数只是记账。两者不一致时以 canPop 为准，宁可不显示，也不给一个点不动的按钮。
+    final canPop = navigator?.canPop() ?? false;
+    final next = pageDepth > 1 && canPop
+        ? (top?.settings.name ?? '返回')
+        : null;
     if (_title.value != next) _title.value = next;
   }
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _bindNavigator();
     _stack.add(route);
     _sync();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _bindNavigator();
     _stack.remove(route);
     _sync();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _bindNavigator();
     _stack.remove(route);
     _sync();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _bindNavigator();
     final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
     if (at >= 0 && newRoute != null) _stack[at] = newRoute;
     _sync();

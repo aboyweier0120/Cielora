@@ -35,13 +35,23 @@ Future<void> showDesktopSongContextMenu({
   required Song song,
   required List<SongSheetAction> actions,
 }) async {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+  // 坐标必须和菜单真正落地的那个 Overlay 对齐。
+  //
+  // 外壳把页面放进内层 Navigator，`Overlay.of(context)` 拿到的是**内容区**的
+  // Overlay（原点在导航栏右侧、顶栏下沿），而右键/⋯ 传来的是窗口全局坐标：
+  // 直接塞进去会整体偏 (导航宽, 顶栏高)，表现为菜单从指针右下方 240/60 处冒出。
+  // 所以统一推到根 Overlay（整窗）并按它的 RenderBox 换算，菜单才会贴着指针。
+  final overlay =
+      Overlay.of(context, rootOverlay: true).context.findRenderObject()
+          as RenderBox?;
   if (overlay == null || actions.isEmpty) return;
+  final localPosition = overlay.globalToLocal(globalPosition);
   final colorScheme = Theme.of(context).colorScheme;
   final selected = await showMenu<SongSheetAction>(
     context: context,
+    useRootNavigator: true,
     position: RelativeRect.fromRect(
-      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+      Rect.fromLTWH(localPosition.dx, localPosition.dy, 1, 1),
       Offset.zero & overlay.size,
     ),
     shape: RoundedRectangleBorder(
