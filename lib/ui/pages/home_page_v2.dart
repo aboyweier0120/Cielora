@@ -8,12 +8,16 @@ import '../../controllers/local_music_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
+import '../../services/app_events.dart';
 import '../../services/cache_service.dart';
+import '../../services/home_feed_service.dart';
 import '../../services/music_api.dart';
 import '../../services/playback_history_service.dart';
+import '../../sources/catalog_aggregator.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/toast.dart';
+import 'collection_detail_page.dart';
 import 'source_catalog_page.dart';
 import 'daily_mix_page.dart';
 import '../navigation/content_route.dart';
@@ -56,6 +60,11 @@ class _HomePageV2State extends State<HomePageV2> {
   List<Song> _history = const <Song>[];
   bool _loadingHistory = true;
 
+  /// 三排的真实内容（聚合各源榜单与推荐歌单，点播时才去要地址）。
+  HomeFeed? _feed;
+
+  bool get _feedReady => _feed != null && !_feed!.isEmpty;
+
   // ---- 一屏布局的四个关键尺寸（改这里就能整体缩放首页）----
   /// 可播卡高度。
   static const double _playCardHeight = 176;
@@ -76,13 +85,44 @@ class _HomePageV2State extends State<HomePageV2> {
   void initState() {
     super.initState();
     PlaybackHistoryService.revision.addListener(_reloadHistory);
+    AppEvents.sourceStatusRevision.addListener(_onSourcesChanged);
     _reloadHistory();
+    _loadFeed();
   }
 
   @override
   void dispose() {
     PlaybackHistoryService.revision.removeListener(_reloadHistory);
+    AppEvents.sourceStatusRevision.removeListener(_onSourcesChanged);
     super.dispose();
+  }
+
+  /// 音源增删/启停后重取三排：旧榜单可能来自已经关掉的插件。
+  void _onSourcesChanged() {
+    HomeFeedService.instance.invalidate();
+    _feed = null;
+    _feedRetry = 0;
+    _loadFeed(force: true);
+  }
+
+  /// 空结果自动补取的次数（防插件一直没就绪时无限重试）。
+  int _feedRetry = 0;
+
+  /// 取首页三排内容。
+  ///
+  /// 冷启动时首页可能早于插件就绪，第一趟拿空就直接认输会让首页一直是
+  /// 「待接入」，所以空结果最多再补三次（空结果不进缓存）。
+  void _loadFeed({bool force = false}) {
+    HomeFeedService.instance.load(force: force).then((feed) {
+      if (!mounted) return;
+      setState(() => _feed = feed);
+      if (feed.isEmpty && _feedRetry < 3) {
+        _feedRetry++;
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted && !_feedReady) _loadFeed(force: true);
+        });
+      }
+    });
   }
 
   void _reloadHistory() {
@@ -149,6 +189,33 @@ class _HomePageV2State extends State<HomePageV2> {
     Toast.info('私人漫游需要音源数据，接入后开放');
   }
 
+  /// 榜单卡：点第几首就从第几首起播，队列就是这一排。
+  void _playFromRow(List<Song> songs, int index) {
+    if (index < 0 || index >= songs.length) return;
+    final song = songs[index];
+    if (song.needsVip) {
+      Toast.info('「${song.title}」是会员曲目，插件取不到免费地址；换一首或进榜单换个源试试');
+      return;
+    }
+    widget.player.playSong(song, queue: songs);
+  }
+
+  /// 歌单卡：进歌单详情（二级页，壳层与播放条保持常驻）。
+  void _openSheet(CatalogItem item) {
+    Navigator.of(context).push(
+      contentRoute<void>(
+        title: item.collection.title,
+        builder: (_) => CollectionDetailPage(
+          player: widget.player,
+          auth: widget.auth,
+          collection: item.collection,
+          embedded: true,
+          titleInTopBar: true,
+        ),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------- 版面
 
   @override
@@ -206,10 +273,22 @@ class _HomePageV2State extends State<HomePageV2> {
           const SizedBox(height: _rowGap),
           _ModuleRow(
             title: '热歌榜',
-            subtitle: '各源热歌聚合 · 接入音源后显示真实榜单',
+            subtitle: _feedReady
+                ? '${_feed!.hotTitle} · 前 ${_feed!.hotSongs.length} 首'
+                : '各源热歌聚合 · 接入音源后显示真实榜单',
             cardSize: _wideCardSize,
             textHeight: _cardTextHeight,
             count: 8,
+            items: <_RowItem>[
+              for (var i = 0; i < (_feed?.hotSongs.length ?? 0); i++)
+                _RowItem(
+                  title: _feed!.hotSongs[i].title,
+                  subtitle: _feed!.hotSongs[i].artist,
+                  coverUrl: _feed!.hotSongs[i].coverUrl,
+                  rank: i + 1,
+                  onTap: () => _playFromRow(_feed!.hotSongs, i),
+                ),
+            ],
             onMore: () => _openCatalog(tab: 0, title: '热歌榜'),
           ),
           const SizedBox(height: _rowGap),
@@ -220,11 +299,23 @@ class _HomePageV2State extends State<HomePageV2> {
               Expanded(
                 child: _ModuleRow(
                   title: '新歌榜',
-                  subtitle: '最新上架',
+                  subtitle: _feedReady
+                      ? '${_feed!.newTitle} · 前 ${_feed!.newSongs.length} 首'
+                      : '最新上架',
                   dense: true,
                   cardSize: _halfCardSize,
                   textHeight: _cardTextHeight,
                   count: 6,
+                  items: <_RowItem>[
+                    for (var i = 0; i < (_feed?.newSongs.length ?? 0); i++)
+                      _RowItem(
+                        title: _feed!.newSongs[i].title,
+                        subtitle: _feed!.newSongs[i].artist,
+                        coverUrl: _feed!.newSongs[i].coverUrl,
+                        rank: i + 1,
+                        onTap: () => _playFromRow(_feed!.newSongs, i),
+                      ),
+                  ],
                   onMore: () => _openCatalog(tab: 0, title: '新歌榜'),
                 ),
               ),
@@ -232,11 +323,20 @@ class _HomePageV2State extends State<HomePageV2> {
               Expanded(
                 child: _ModuleRow(
                   title: '推荐歌单',
-                  subtitle: '封面墙',
+                  subtitle: _feedReady ? '${_feed!.sheetsTitle} · 跨源去重' : '封面墙',
                   dense: true,
                   cardSize: _halfCardSize,
                   textHeight: _cardTextHeight,
                   count: 6,
+                  items: <_RowItem>[
+                    for (final item in _feed?.sheets ?? const <CatalogItem>[])
+                      _RowItem(
+                        title: item.collection.title,
+                        subtitle: item.sourceName,
+                        coverUrl: item.collection.coverUrl,
+                        onTap: () => _openSheet(item),
+                      ),
+                  ],
                   onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
                 ),
               ),
@@ -434,6 +534,7 @@ class _ModuleRow extends StatefulWidget {
     required this.textHeight,
     required this.count,
     required this.onMore,
+    this.items = const <_RowItem>[],
     this.dense = false,
   });
 
@@ -441,7 +542,13 @@ class _ModuleRow extends StatefulWidget {
   final String subtitle;
   final double cardSize;
   final double textHeight;
+
+  /// 没有真实内容时摆多少个占位卡。
   final int count;
+
+  /// 真实内容；为空就退回占位卡（音源没就绪/没有榜单时）。
+  final List<_RowItem> items;
+
   final VoidCallback onMore;
 
   /// 半栏模块用紧凑版标题。
@@ -570,11 +677,21 @@ class _ModuleRowState extends State<_ModuleRow> {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: EdgeInsets.zero,
-            itemCount: widget.count,
+            itemCount: widget.items.isEmpty ? widget.count : widget.items.length,
             separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
             itemBuilder: (context, i) => SizedBox(
               width: widget.cardSize,
-              child: _ModuleCard(seed: i, textHeight: widget.textHeight),
+              child: widget.items.isEmpty
+                  ? _ModuleCard(seed: i, textHeight: widget.textHeight)
+                  : widget.items[i].rank == null
+                  ? _FeedCard(
+                      item: widget.items[i],
+                      textHeight: widget.textHeight,
+                    )
+                  : _RankCard(
+                      item: widget.items[i],
+                      textHeight: widget.textHeight,
+                    ),
             ),
           ),
         ),
@@ -613,6 +730,183 @@ class _PageArrow extends StatelessWidget {
                 ? scheme.onSurfaceVariant
                 : scheme.onSurfaceVariant.withValues(alpha: .28),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一行里的一张真实卡：歌曲（封面 + 歌名）或歌单（封面 + 歌单名）。
+class _RowItem {
+  const _RowItem({
+    required this.title,
+    required this.coverUrl,
+    required this.onTap,
+    this.subtitle,
+    this.rank,
+  });
+
+  final String title;
+  final String? subtitle;
+  final String? coverUrl;
+
+  /// 榜单名次（1 起）。有值就画排名卡，没有就画封面卡。
+  final int? rank;
+
+  final VoidCallback onTap;
+}
+
+/// 榜单卡：名次 + 歌名 + 歌手。
+///
+/// 榜单接口只给曲目元信息、不给专辑图，所以不摆空封面（那会看着像没加载出来）；
+/// 改成用名次本身当视觉主体，前三名底色略深一档。
+class _RankCard extends StatelessWidget {
+  const _RankCard({required this.item, required this.textHeight});
+
+  final _RowItem item;
+  final double textHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rank = item.rank ?? 0;
+    final top3 = rank <= 3;
+    final artist = item.subtitle?.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      onTap: item.onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                color: scheme.onSurface.withValues(alpha: top3 ? .085 : .045),
+                border: Border.all(
+                  color: scheme.onSurface.withValues(alpha: top3 ? .10 : .055),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$rank',
+                    style: TextStyle(
+                      fontSize: 34,
+                      height: 1,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.2,
+                      color: scheme.onSurface.withValues(
+                        alpha: top3 ? .40 : .22,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.26,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  if (artist != null && artist.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.2,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          // 和封面卡同高，换内容时整行高度不变。
+          SizedBox(height: textHeight),
+        ],
+      ),
+    );
+  }
+}
+
+/// 真实内容的卡片：封面方图 + 一行标题。
+///
+/// 高度和占位卡严格一致（`cardSize + textHeight`），所以占位换真实内容时
+/// 版面一格都不动。
+class _FeedCard extends StatelessWidget {
+  const _FeedCard({required this.item, required this.textHeight});
+
+  final _RowItem item;
+  final double textHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cover = item.coverUrl?.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      onTap: item.onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: (cover == null || cover.isEmpty)
+                  ? _coverFallback(scheme)
+                  : Image.network(
+                      cover,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _coverFallback(scheme),
+                    ),
+            ),
+          ),
+          SizedBox(
+            height: textHeight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coverFallback(ColorScheme scheme) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: .06),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.music_note_rounded,
+          size: 20,
+          color: scheme.onSurfaceVariant.withValues(alpha: .55),
         ),
       ),
     );
