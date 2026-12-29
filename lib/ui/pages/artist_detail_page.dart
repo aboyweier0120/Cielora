@@ -14,7 +14,7 @@ import '../widgets/favorite_button.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/marquee_text.dart';
-import '../widgets/song_action_sheets.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/state_selector.dart';
 import '../adaptive_layout.dart';
 import 'artist_albums_page.dart';
@@ -697,35 +697,23 @@ class _ArtistSongRow extends StatelessWidget {
                   size: 38,
                   iconSize: 19,
                 ),
-                IconButton(
-                  tooltip: '更多',
-                  onPressed: () {
-                    showSongActionSheet(
+                SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) => showSongRowMenu(
                       context: context,
                       song: song,
-                      actions: [
-                        SongSheetAction(
-                          icon: Icons.queue_music_rounded,
-                          title: '下一首播放',
-                          onTap: () => addSongToQueueWithFeedback(
-                            context: context,
-                            player: player,
-                            song: song,
-                          ),
-                        ),
-                        SongSheetAction(
-                          icon: Icons.playlist_add_rounded,
-                          title: '添加到歌单',
-                          onTap: () => showAddToPlaylistSheet(
-                            context: context,
-                            auth: auth,
-                            song: song,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                  icon: const Icon(Icons.more_horiz_rounded),
+                      player: player,
+                      auth: auth,
+                      globalPosition: details.globalPosition,
+                    ),
+                    child: const Tooltip(
+                      message: '更多',
+                      child: Icon(Icons.more_horiz_rounded, size: 19),
+                    ),
+                  ),
                 ),
               ],
             ),

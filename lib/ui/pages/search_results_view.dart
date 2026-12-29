@@ -17,6 +17,7 @@ import '../widgets/app_feedback.dart';
 import '../widgets/app_section.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/source_collection_card.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/toast.dart';
 import '../navigation/content_route.dart';
 
@@ -1060,6 +1061,13 @@ class _SearchResultsViewState extends State<SearchResultsView> {
           active: song.id == currentId,
           playing: widget.player.isPlaying,
           onTap: () => _play(song),
+          onMoreAt: (position) => showSongRowMenu(
+            context: context,
+            song: song,
+            player: widget.player,
+            auth: widget.auth,
+            globalPosition: position,
+          ),
         );
       },
     );

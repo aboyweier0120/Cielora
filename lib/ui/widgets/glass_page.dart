@@ -284,6 +284,7 @@ class GlassSongRow extends StatefulWidget {
     this.playing = false,
     this.onTap,
     this.onMore,
+    this.onMoreAt,
     this.favoriteButton,
     this.trailing,
     this.dense = false,
@@ -297,6 +298,9 @@ class GlassSongRow extends StatefulWidget {
   final bool playing;
   final VoidCallback? onTap;
   final VoidCallback? onMore;
+
+  /// 「⋯」与右键共用的入口：把鼠标位置给出去，菜单才会贴在指针旁。
+  final void Function(Offset globalPosition)? onMoreAt;
   final Widget? favoriteButton;
   final Widget? trailing;
   final bool dense;
@@ -325,6 +329,10 @@ class _GlassSongRowState extends State<GlassSongRow> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
+        // 桌面端右键 = 更多菜单，就在指针处弹出来。
+        onSecondaryTapDown: widget.onMoreAt == null
+            ? null
+            : (details) => widget.onMoreAt!(details.globalPosition),
         child: AnimatedContainer(
           duration: AppMotion.fast,
           curve: AppMotion.ease,
@@ -475,7 +483,9 @@ class _GlassSongRowState extends State<GlassSongRow> {
                   ],
                 ),
               ),
-              if (widget.showDuration)
+              // 时长只有拿到真值才显示；插件不给时长就别占一格「--:--」。
+              if (widget.showDuration &&
+                  _durationText(song.duration).isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(left: 10, right: 6),
                   child: Text(
@@ -499,7 +509,26 @@ class _GlassSongRowState extends State<GlassSongRow> {
                 ),
               ),
               if (widget.favoriteButton != null) widget.favoriteButton!,
-              if (widget.onMore != null)
+              if (widget.onMoreAt != null)
+                // 位置感知版「⋯」：菜单贴在按钮旁，而不是从底部升起来。
+                SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) =>
+                        widget.onMoreAt!(details.globalPosition),
+                    child: Tooltip(
+                      message: '更多',
+                      child: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 19,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                )
+              else if (widget.onMore != null)
                 SizedBox(
                   width: 34,
                   height: 34,
@@ -782,7 +811,8 @@ class _GlassChipBarState extends State<GlassChipBar> {
 }
 
 String _durationText(Duration? duration) {
-  if (duration == null) return '--:--';
+  // 拿不到真时长就返回空串，交给调用方决定不显示这一格。
+  if (duration == null || duration.inSeconds <= 0) return '';
   final total = duration.inSeconds;
   final m = total ~/ 60;
   final s = total % 60;

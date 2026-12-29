@@ -26,6 +26,7 @@ import '../widgets/import_playlist_sheet.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/song_action_sheets.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/toast.dart';
 import '../widgets/marquee_text.dart';
 import '../adaptive_layout.dart';
@@ -2528,62 +2529,26 @@ class _SongRow extends StatelessWidget {
                 ? activeColor.withValues(alpha: .72)
                 : colorScheme.onSurfaceVariant,
           );
-          List<SongSheetAction> buildSongActions() => [
-            SongSheetAction(
-              icon: Icons.play_arrow_rounded,
-              title: '立即播放',
-              onTap: onTap,
-            ),
-            SongSheetAction(
-              icon: Icons.queue_music_rounded,
-              title: '下一首播放',
-              onTap: () => addSongToQueueWithFeedback(
-                context: context,
-                player: player,
-                song: song,
-              ),
-            ),
-            SongSheetAction(
-              icon: Icons.playlist_add_rounded,
-              title: '添加到歌单',
-              onTap: onAddToPlaylist,
-            ),
-            SongSheetAction(
-              icon: Icons.person_rounded,
-              title: '查看歌手',
-              onTap: onViewArtist,
-            ),
-            if (canDelete)
-              SongSheetAction(
-                icon: Icons.delete_outline_rounded,
-                title: '从歌单删除',
-                danger: true,
-                onTap: onDelete,
-              ),
-            if (player.downloadController != null)
-              SongSheetAction(
-                icon: player.downloadController!.isDownloaded(song)
-                    ? Icons.download_done_rounded
-                    : Icons.download_rounded,
-                title: player.downloadController!.isDownloaded(song)
-                    ? '已下载'
-                    : '下载',
-                onTap: () => player.downloadController!.download(
-                  song,
-                  player.downloadQuality,
-                ),
-              ),
-          ];
+          // 右键与行尾「⋯」都走全站统一的那份菜单，不再各自拼一份。
+          void openMenu(Offset position) {
+            showSongRowMenu(
+              context: context,
+              song: song,
+              player: player,
+              auth: auth,
+              globalPosition: position,
+              onPlay: onTap,
+              onAddToPlaylist: onAddToPlaylist,
+              onViewArtist: onViewArtist,
+              onRemove: canDelete ? onDelete : null,
+              removeLabel: '从歌单删除',
+            );
+          }
 
           return GestureDetector(
             onSecondaryTapUp: selectionMode
                 ? null
-                : (details) => showDesktopSongContextMenu(
-                    context: context,
-                    globalPosition: details.globalPosition,
-                    song: song,
-                    actions: buildSongActions(),
-                  ),
+                : (details) => openMenu(details.globalPosition),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
               onTap: selectionMode ? onToggleSelect : onTap,
@@ -2685,17 +2650,18 @@ class _SongRow extends StatelessWidget {
                         size: 36,
                         iconSize: 20,
                       ),
-                      IconButton(
-                        tooltip: '更多',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () {
-                          showSongActionSheet(
-                            context: context,
-                            song: song,
-                            actions: buildSongActions().skip(1).toList(),
-                          );
-                        },
-                        icon: const Icon(Icons.more_vert_rounded, size: 20),
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (details) =>
+                              openMenu(details.globalPosition),
+                          child: const Tooltip(
+                            message: '更多',
+                            child: Icon(Icons.more_vert_rounded, size: 20),
+                          ),
+                        ),
                       ),
                     ],
                   ],

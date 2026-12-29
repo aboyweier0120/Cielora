@@ -10,7 +10,7 @@ import '../../services/music_api.dart';
 import '../widgets/artwork.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
-import '../widgets/song_action_sheets.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import 'artist_detail_page.dart';
@@ -253,6 +253,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                               song: song,
                               index: index + 1,
                               player: widget.player,
+                              auth: widget.auth,
                               onTap: () => widget.player.playSong(
                                 song,
                                 queue: List<Song>.of(_songs),
@@ -446,6 +447,7 @@ class _CloudSongRow extends StatelessWidget {
     required this.song,
     required this.index,
     required this.player,
+    required this.auth,
     required this.onTap,
     required this.onViewArtist,
   });
@@ -453,6 +455,7 @@ class _CloudSongRow extends StatelessWidget {
   final Song song;
   final int index;
   final PlayerController player;
+  final AuthController auth;
   final VoidCallback onTap;
   final VoidCallback onViewArtist;
 
@@ -576,44 +579,28 @@ class _CloudSongRow extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                IconButton(
-                  tooltip: '更多',
-                  onPressed: () {
-                    showSongActionSheet(
+                SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) => showSongRowMenu(
                       context: context,
                       song: song,
-                      actions: [
-                        SongSheetAction(
-                          icon: Icons.queue_music_rounded,
-                          title: '下一首播放',
-                          onTap: () => addSongToQueueWithFeedback(
-                            context: context,
-                            player: player,
-                            song: song,
-                          ),
-                        ),
-                        SongSheetAction(
-                          icon: Icons.person_rounded,
-                          title: '查看歌手',
-                          onTap: onViewArtist,
-                        ),
-                        if (player.downloadController != null)
-                          SongSheetAction(
-                            icon: player.downloadController!.isDownloaded(song)
-                                ? Icons.download_done_rounded
-                                : Icons.download_rounded,
-                            title: player.downloadController!.isDownloaded(song)
-                                ? '已下载'
-                                : '下载',
-                            onTap: () => player.downloadController!.download(
-                              song,
-                              player.downloadQuality,
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                  icon: const Icon(Icons.more_horiz_rounded),
+                      player: player,
+                      auth: auth,
+                      globalPosition: details.globalPosition,
+                      onViewArtist: onViewArtist,
+                    ),
+                    child: Tooltip(
+                      message: '更多',
+                      child: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 19,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

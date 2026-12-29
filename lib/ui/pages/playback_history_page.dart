@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
-import '../widgets/song_action_sheets.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/toast.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -115,53 +115,14 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
     widget.player.playSong(song, queue: List<Song>.of(all));
   }
 
-  void _showMore(Song song) {
-    showSongActionSheet(
+  void _showMore(Song song, {Offset? at}) {
+    showSongRowMenu(
       context: context,
       song: song,
-      actions: [
-        SongSheetAction(
-          icon: Icons.play_arrow_rounded,
-          title: '立即播放',
-          onTap: () => widget.player.playSong(song),
-        ),
-        SongSheetAction(
-          icon: Icons.queue_music_rounded,
-          title: '下一首播放',
-          onTap: () => addSongToQueueWithFeedback(
-            context: context,
-            player: widget.player,
-            song: song,
-          ),
-        ),
-        SongSheetAction(
-          icon: Icons.playlist_add_rounded,
-          title: '添加到歌单',
-          onTap: () => showAddToPlaylistSheet(
-            context: context,
-            auth: widget.auth,
-            song: song,
-          ),
-        ),
-        SongSheetAction(
-          icon: Icons.person_rounded,
-          title: '查看歌手',
-          onTap: () => _openArtist(song),
-        ),
-        if (widget.player.downloadController != null)
-          SongSheetAction(
-            icon: widget.player.downloadController!.isDownloaded(song)
-                ? Icons.download_done_rounded
-                : Icons.download_rounded,
-            title: widget.player.downloadController!.isDownloaded(song)
-                ? '已下载'
-                : '下载',
-            onTap: () => widget.player.downloadController!.download(
-              song,
-              widget.player.downloadQuality,
-            ),
-          ),
-      ],
+      player: widget.player,
+      auth: widget.auth,
+      globalPosition: at,
+      onViewArtist: () => _openArtist(song),
     );
   }
 
@@ -239,7 +200,7 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
                         active: active,
                         playing: active && widget.player.isPlaying,
                         onTap: () => _play(song, songs),
-                        onMore: () => _showMore(song),
+                        onMoreAt: (position) => _showMore(song, at: position),
                         favoriteButton: FavoriteIconButton(
                           song: song,
                           auth: widget.auth,

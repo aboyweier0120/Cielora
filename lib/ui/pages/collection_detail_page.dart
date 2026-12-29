@@ -7,6 +7,7 @@ import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/song_actions.dart';
 
 /// 歌手页 / 专辑页 / 歌单页共用的详情页。
 ///
@@ -196,6 +197,13 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                 active: song.id == widget.player.currentSong?.id,
                 playing: widget.player.isPlaying,
                 onTap: () => _playAt(index),
+                onMoreAt: (position) => showSongRowMenu(
+                  context: context,
+                  song: song,
+                  player: widget.player,
+                  auth: widget.auth,
+                  globalPosition: position,
+                ),
               );
             },
           ),

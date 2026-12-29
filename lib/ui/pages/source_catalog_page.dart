@@ -12,6 +12,7 @@ import '../../sources/source_runtime.dart';
 import '../design_tokens.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/song_actions.dart';
 import 'collection_detail_page.dart';
 import '../navigation/content_route.dart';
 
@@ -749,7 +750,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             active: song.id == currentId,
             playing: widget.player.isPlaying,
             onTap: () => _playAt(index),
-            onMore: () => _showSongMenu(song),
+            onMoreAt: (position) => _showSongMenu(song, at: position),
           );
         },
       ),
@@ -809,44 +810,17 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     );
   }
 
-  void _showSongMenu(Song song) {
+  void _showSongMenu(Song song, {Offset? at}) {
     final artist = _collectionFromSong(song, SourceCollectionKind.artist);
     final album = _collectionFromSong(song, SourceCollectionKind.album);
-    if (artist == null && album == null) {
-      _toast('这个音源没有提供歌手/专辑信息');
-      return;
-    }
-    showModalBottomSheet<void>(
+    showSongRowMenu(
       context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        Widget item(IconData icon, String label, SourceCollection target) {
-          return ListTile(
-            leading: Icon(icon),
-            title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () {
-              Navigator.of(sheetContext).pop();
-              _openCollection(target);
-            },
-          );
-        }
-
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (artist != null)
-                item(
-                  Icons.person_outline_rounded,
-                  '查看歌手：${artist.title}',
-                  artist,
-                ),
-              if (album != null)
-                item(Icons.album_outlined, '查看专辑：${album.title}', album),
-            ],
-          ),
-        );
-      },
+      song: song,
+      player: widget.player,
+      auth: widget.auth,
+      globalPosition: at,
+      onViewArtist: artist == null ? null : () => _openCollection(artist),
+      onViewAlbum: album == null ? null : () => _openCollection(album),
     );
   }
 
