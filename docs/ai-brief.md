@@ -104,7 +104,7 @@
 
 | 想知道什么 | 看哪里 |
 |---|---|
-| 产品定位、优先级、里程碑、待决问题 | `PRD.md` |
+| 产品定位、优先级、里程碑、待决问题 | `PRD.md`（§6.3 的 M2 十项已逐项标注实现状态，接活前先看一眼有没有已完成的） |
 | 外壳骨架与尺寸 | `docs/layout-skeleton.md` |
 | 信息架构、导航与页面清单 | `docs/information-architecture.md` |
 | 配色、玻璃 token、动效口径 | `docs/design-system.md` |
