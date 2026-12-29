@@ -1,23 +1,29 @@
 import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
+import '../../controllers/player_controller.dart';
+import '../../models/music_models.dart';
+import '../../services/local_library_service.dart';
 import '../../services/music_api.dart';
 import '../design_tokens.dart';
+import '../navigation/content_route.dart';
+import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/toast.dart';
+import 'local_playlist_page.dart';
 import 'login_page.dart';
 
-/// 「我的」页：顶部账号卡 + 「已下载 / 本地音乐」两段。
+/// 「我的」页：账号卡 + 「收藏 / 歌单 / 本地音乐」三段。
 ///
-/// 「收藏」「歌单」两段要等结构期第 3 步的本地收藏存储落地后再加进来：
-/// 现在红心只认云端登录态，先把这两段挂出来会是空壳或假数据。
-/// 到那时这一段会变成「收藏 / 歌单 / 本地音乐」三段，并把「已下载」
-/// 并进本地音乐的筛选里。
+/// 收藏与歌单都只读本地存储（[LocalLibraryService]），云端「我喜欢」只做
+/// 只读合并；「已下载」并进本地音乐这一段做二级切换，不再单独占一个入口。
 class PlaylistsHubPage extends StatefulWidget {
   const PlaylistsHubPage({
     super.key,
     required this.api,
     required this.auth,
+    required this.player,
     required this.downloads,
     required this.local,
     this.initialTab = 0,
@@ -25,6 +31,7 @@ class PlaylistsHubPage extends StatefulWidget {
 
   final MusicApi api;
   final AuthController auth;
+  final PlayerController player;
   final Widget downloads;
   final Widget local;
   final int initialTab;
@@ -34,7 +41,7 @@ class PlaylistsHubPage extends StatefulWidget {
 }
 
 class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
-  static const _labels = ['已下载', '本地音乐'];
+  static const _labels = ['收藏', '歌单', '本地音乐'];
 
   late int _tab = widget.initialTab.clamp(0, _labels.length - 1);
 
@@ -66,7 +73,11 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
         Expanded(
           child: IndexedStack(
             index: _tab,
-            children: [widget.downloads, widget.local],
+            children: [
+              _LikedSongsTab(auth: widget.auth, player: widget.player),
+              _PlaylistsTab(player: widget.player, auth: widget.auth),
+              _LocalMusicTab(downloads: widget.downloads, local: widget.local),
+            ],
           ),
         ),
       ],
@@ -74,8 +85,394 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
   }
 }
 
+// ---------------------------------------------------------------- 收藏
+
+class _LikedSongsTab extends StatelessWidget {
+  const _LikedSongsTab({required this.auth, required this.player});
+
+  final AuthController auth;
+  final PlayerController player;
+
+  void _playAt(List<Song> songs, int index) {
+    if (songs.isEmpty) return;
+    player.playSong(songs[index], queue: List<Song>.of(songs));
+  }
+
+  void _shuffleAll(List<Song> songs) {
+    if (songs.isEmpty) return;
+    final queue = [...songs]..shuffle();
+    player.playSong(queue.first, queue: queue);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: LocalLibraryService.instance,
+      builder: (context, _) {
+        final songs = LocalLibraryService.instance.likedSongs;
+        if (songs.isEmpty) {
+          return const Center(
+            child: GlassEmptyState(
+              icon: Icons.favorite_border_rounded,
+              title: '还没有收藏',
+              message: '列表或播放页点一下红心，就收到这里；不登录也能收藏。',
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 16, 6),
+              child: Row(
+                children: [
+                  Text(
+                    '${songs.length} 首',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  FilledButton.icon(
+                    onPressed: () => _playAt(songs, 0),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    label: const Text('播放全部'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _shuffleAll(songs),
+                    icon: const Icon(Icons.shuffle_rounded, size: 16),
+                    label: const Text('随机'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.only(bottom: 24),
+                itemCount: songs.length,
+                itemBuilder: (context, index) {
+                  final song = songs[index];
+                  return ListenableBuilder(
+                    listenable: player.playbackTrackNotifier,
+                    builder: (context, _) {
+                      final active = player.currentSong?.hash == song.hash;
+                      return GlassSongRow(
+                        song: song,
+                        index: index + 1,
+                        active: active,
+                        playing: active && player.isPlaying,
+                        onTap: () => _playAt(songs, index),
+                        onMoreAt: (position) => showSongRowMenu(
+                          context: context,
+                          song: song,
+                          player: player,
+                          auth: auth,
+                          globalPosition: position,
+                        ),
+                        favoriteButton: FavoriteIconButton(
+                          song: song,
+                          auth: auth,
+                          size: 34,
+                          iconSize: 18,
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------- 歌单
+
+class _PlaylistsTab extends StatefulWidget {
+  const _PlaylistsTab({required this.player, required this.auth});
+
+  final PlayerController player;
+  final AuthController auth;
+
+  @override
+  State<_PlaylistsTab> createState() => _PlaylistsTabState();
+}
+
+class _PlaylistsTabState extends State<_PlaylistsTab> {
+  /// 新建歌单走页内联输入行：不弹带输入框的对话框（那类对话框在这台
+  /// Windows 上按钮收不到点击，实测复现过）。
+  bool _creating = false;
+  final TextEditingController _nameController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _startCreate() {
+    setState(() {
+      _creating = true;
+      _nameController.clear();
+    });
+  }
+
+  void _cancelCreate() {
+    setState(() => _creating = false);
+  }
+
+  Future<void> _submitCreate() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      Toast.info('先给歌单起个名字');
+      return;
+    }
+    await LocalLibraryService.instance.createPlaylist(name);
+    if (!mounted) return;
+    setState(() => _creating = false);
+    Toast.info('已新建歌单「$name」');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: LocalLibraryService.instance,
+      builder: (context, _) {
+        final playlists = LocalLibraryService.instance.playlists;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 16, 6),
+              child: Row(
+                children: [
+                  Text(
+                    '${playlists.length} 个本地歌单',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  FilledButton.icon(
+                    onPressed: _creating ? _cancelCreate : _startCreate,
+                    icon: Icon(
+                      _creating ? Icons.close_rounded : Icons.add_rounded,
+                      size: 18,
+                    ),
+                    label: Text(_creating ? '取消' : '新建歌单'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_creating)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _nameController,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          hintText: '给歌单起个名字',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onSubmitted: (_) => _submitCreate(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _submitCreate,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                      ),
+                      child: const Text('创建'),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: playlists.isEmpty
+                  ? const Center(
+                      child: GlassEmptyState(
+                        icon: Icons.queue_music_rounded,
+                        title: '还没有本地歌单',
+                        message: '新建一个，或在榜单页的「收藏」里整张存进来。',
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 200,
+                            mainAxisExtent: 272,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 12,
+                          ),
+                      itemCount: playlists.length,
+                      itemBuilder: (context, index) {
+                        final playlist = playlists[index];
+                        return _PlaylistTile(
+                          playlist: playlist,
+                          onTap: () => Navigator.of(context).push(
+                            contentRoute(
+                              title: playlist.name,
+                              builder: (_) => LocalPlaylistPage(
+                                playlistId: playlist.id,
+                                player: widget.player,
+                                auth: widget.auth,
+                                embedded: true,
+                                titleInTopBar: true,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PlaylistTile extends StatelessWidget {
+  const _PlaylistTile({required this.playlist, required this.onTap});
+
+  final LocalPlaylist playlist;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cover = playlist.coverUrl;
+    return Material(
+      color: scheme.onSurface.withValues(alpha: .045),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: cover == null || cover.isEmpty
+                      ? Container(
+                          color: scheme.onSurface.withValues(alpha: .06),
+                          child: Icon(
+                            Icons.queue_music_rounded,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        )
+                      : Image.network(
+                          cover,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: scheme.onSurface.withValues(alpha: .06),
+                            child: Icon(
+                              Icons.queue_music_rounded,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                playlist.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${playlist.songCount} 首 · 本地',
+                maxLines: 1,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 11,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- 本地音乐
+
+class _LocalMusicTab extends StatefulWidget {
+  const _LocalMusicTab({required this.downloads, required this.local});
+
+  final Widget downloads;
+  final Widget local;
+
+  @override
+  State<_LocalMusicTab> createState() => _LocalMusicTabState();
+}
+
+class _LocalMusicTabState extends State<_LocalMusicTab> {
+  // 已下载并进这一段：默认看本地音乐，切一下就看下载好的。
+  static const _labels = ['本地音乐', '已下载'];
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 2, 18, 6),
+          child: GlassChipBar(
+            labels: _labels,
+            selectedIndex: _index,
+            onSelected: (index) => setState(() => _index = index),
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _index,
+            children: [widget.local, widget.downloads],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- 账号卡
+
 /// 账号卡（线框 图3）：左边头像与昵称，右边「登录网易云」实心按钮 +
-/// 「QQ 音乐 · 即将支持」虚线占位。占位按钮只提示，不发任何请求。
+/// 「QQ 音乐 · 即将支持」虚线占位 + 「同步到云端」。
 class _AccountCard extends StatelessWidget {
   const _AccountCard({required this.auth, required this.onLogin});
 
@@ -141,7 +538,7 @@ class _AccountCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  loggedIn ? '已登录网易云 · 收藏与歌单来自云端' : '登录后可导入网易云的喜欢、歌单与云盘',
+                  loggedIn ? '已登录网易云 · 收藏只存在本机' : '未登录也能收藏，收藏会在本机保存',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.bodySmall?.copyWith(
@@ -153,7 +550,7 @@ class _AccountCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          if (!loggedIn)
+          if (!loggedIn) ...[
             FilledButton(
               onPressed: onLogin,
               style: FilledButton.styleFrom(
@@ -166,8 +563,11 @@ class _AccountCard extends StatelessWidget {
               ),
               child: const Text('登录网易云'),
             ),
+            const SizedBox(width: 8),
+          ],
+          _QQPlaceholder(),
           const SizedBox(width: 8),
-          _QQPlaceholder(enabled: loggedIn),
+          _SyncButton(loggedIn: loggedIn),
         ],
       ),
     );
@@ -175,9 +575,7 @@ class _AccountCard extends StatelessWidget {
 }
 
 class _QQPlaceholder extends StatelessWidget {
-  const _QQPlaceholder({required this.enabled});
-
-  final bool enabled;
+  const _QQPlaceholder();
 
   @override
   Widget build(BuildContext context) {
@@ -189,16 +587,48 @@ class _QQPlaceholder extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 34),
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          side: BorderSide(
-            color: scheme.onSurface.withValues(alpha: .18),
-            style: BorderStyle.solid,
-          ),
           textStyle: const TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
           ),
         ),
-        child: const Text('QQ 音乐 · 即将支持'),
+        child: Text(
+          'QQ 音乐 · 即将支持',
+          style: TextStyle(color: scheme.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「同步到云端」：未登录置灰；已登录但目前没有可写的云端口
+/// （网易云的「我喜欢」写接口还没接）——按真实情况说明，不做假成功。
+class _SyncButton extends StatelessWidget {
+  const _SyncButton({required this.loggedIn});
+
+  final bool loggedIn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: loggedIn
+          ? '网易云的「我喜欢」写接口还没接，现在没有可写的云端目标'
+          : '登录后才能同步',
+      child: OutlinedButton.icon(
+        onPressed: () => Toast.info(
+          loggedIn ? '网易云写入接口还没接，暂时无法同步' : '请先登录网易云',
+        ),
+        icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+        label: const Text('同步到云端'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+          textStyle: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     );
   }

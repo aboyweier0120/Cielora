@@ -21,11 +21,15 @@ class LocalLibraryService extends ChangeNotifier {
 
   static const _likedKey = 'local_liked_songs';
   static const _unlikedKey = 'local_unliked_keys';
+  static const _playlistsKey = 'local_playlists';
 
   /// 收藏顺序 = 最近收藏在前。
   final List<Song> _likedSongs = <Song>[];
   final Set<String> _likedKeys = <String>{};
   final Set<String> _unlikedKeys = <String>{};
+
+  /// 本地歌单：顺序 = 创建时间倒序（最新在前）。
+  final List<LocalPlaylist> _playlists = <LocalPlaylist>[];
 
   bool _loaded = false;
   Future<void>? _loading;
@@ -91,6 +95,19 @@ class LocalLibraryService extends ChangeNotifier {
           _unlikedKeys.addAll(list.whereType<String>());
         }
       }
+      final rawPlaylists = prefs.getString(_playlistsKey);
+      if (rawPlaylists != null) {
+        final list = jsonDecode(rawPlaylists);
+        if (list is List) {
+          for (final item in list) {
+            if (item is! Map) continue;
+            final playlist = LocalPlaylist.fromCache(
+              Map<String, dynamic>.from(item),
+            );
+            if (playlist.id.isNotEmpty) _playlists.add(playlist);
+          }
+        }
+      }
     } catch (_) {
       // 存储损坏时退回「空收藏」，不要阻塞启动。
     } finally {
@@ -150,10 +167,149 @@ class LocalLibraryService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final liked = jsonEncode([for (final song in _likedSongs) song.toCache()]);
     final unliked = jsonEncode(_unlikedKeys.toList(growable: false));
+    final playlists = jsonEncode([
+      for (final playlist in _playlists) playlist.toCache(),
+    ]);
     final okLiked = await prefs.setString(_likedKey, liked);
     final okUnliked = await prefs.setString(_unlikedKey, unliked);
-    if (!okLiked || !okUnliked) {
+    final okPlaylists = await prefs.setString(_playlistsKey, playlists);
+    if (!okLiked || !okUnliked || !okPlaylists) {
       throw StateError('无法保存本地收藏');
     }
+  }
+
+  // ---------------- 本地歌单 ----------------
+
+  List<LocalPlaylist> get playlists => List<LocalPlaylist>.unmodifiable(
+    List<LocalPlaylist>.of(_playlists)
+      ..sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs)),
+  );
+
+  LocalPlaylist? playlistById(String id) {
+    for (final playlist in _playlists) {
+      if (playlist.id == id) return playlist;
+    }
+    return null;
+  }
+
+  /// 新建歌单，可同时带入一批歌；同名不合并（用户自己起的名自己认）。
+  Future<LocalPlaylist> createPlaylist(
+    String name, {
+    List<Song> songs = const <Song>[],
+  }) async {
+    await ensureLoaded();
+    final now = DateTime.now();
+    final playlist = LocalPlaylist(
+      id: 'lp_${now.microsecondsSinceEpoch}',
+      name: name.trim().isEmpty ? '未命名歌单' : name.trim(),
+      createdAtMs: now.millisecondsSinceEpoch,
+      songs: <Song>[],
+    );
+    _addSongs(playlist, songs);
+    _playlists.add(playlist);
+    notifyListeners();
+    await _persist();
+    return playlist;
+  }
+
+  /// 往本地歌单里加歌（按「音源 + hash」去重），返回真正新增的条数。
+  Future<int> addSongsToPlaylist(String id, List<Song> songs) async {
+    await ensureLoaded();
+    final playlist = playlistById(id);
+    if (playlist == null) throw StateError('歌单不存在，可能已被删除');
+    final added = _addSongs(playlist, songs);
+    if (added > 0) {
+      notifyListeners();
+      await _persist();
+    }
+    return added;
+  }
+
+  Future<void> removeSongFromPlaylist(String id, Song song) async {
+    await ensureLoaded();
+    final playlist = playlistById(id);
+    if (playlist == null) return;
+    final key = keyOf(song);
+    final before = playlist.songs.length;
+    playlist.songs.removeWhere((item) => keyOf(item) == key);
+    if (playlist.songs.length == before) return;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> renamePlaylist(String id, String name) async {
+    await ensureLoaded();
+    final playlist = playlistById(id);
+    if (playlist == null) return;
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == playlist.name) return;
+    playlist.name = trimmed;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deletePlaylist(String id) async {
+    await ensureLoaded();
+    final before = _playlists.length;
+    _playlists.removeWhere((item) => item.id == id);
+    if (_playlists.length == before) return;
+    notifyListeners();
+    await _persist();
+  }
+
+  int _addSongs(LocalPlaylist playlist, List<Song> songs) {
+    final existing = <String>{for (final song in playlist.songs) keyOf(song)};
+    var added = 0;
+    for (final song in songs) {
+      final key = keyOf(song);
+      if (existing.add(key)) {
+        playlist.songs.add(song);
+        added++;
+      }
+    }
+    return added;
+  }
+}
+
+/// 本地歌单：只存在本机，不写任何云端。
+class LocalPlaylist {
+  LocalPlaylist({
+    required this.id,
+    required this.name,
+    required this.createdAtMs,
+    required this.songs,
+  });
+
+  final String id;
+  String name;
+  final int createdAtMs;
+  final List<Song> songs;
+
+  int get songCount => songs.length;
+
+  String? get coverUrl => songs.isEmpty ? null : songs.first.coverUrl;
+
+  Map<String, dynamic> toCache() => {
+    'id': id,
+    'name': name,
+    'createdAtMs': createdAtMs,
+    'songs': [for (final song in songs) song.toCache()],
+  };
+
+  factory LocalPlaylist.fromCache(Map<String, dynamic> json) {
+    final rawSongs = json['songs'];
+    final songs = <Song>[];
+    if (rawSongs is List) {
+      for (final item in rawSongs) {
+        if (item is! Map) continue;
+        songs.add(Song.fromCache(Map<String, dynamic>.from(item)));
+      }
+    }
+    return LocalPlaylist(
+      id: (json['id'] as String?)?.trim() ?? '',
+      name: (json['name'] as String?)?.trim() ?? '未命名歌单',
+      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+      songs: songs,
+    );
   }
 }

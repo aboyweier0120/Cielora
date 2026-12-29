@@ -167,6 +167,7 @@ class _AppShellState extends State<AppShell>
       PlaylistsHubPage(
         api: widget.api,
         auth: widget.auth,
+        player: widget.player,
         downloads: downloadsPage,
         local: localPage,
       ),

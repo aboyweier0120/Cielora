@@ -9,6 +9,7 @@ import '../../sources/catalog_aggregator.dart';
 import '../../sources/music_source.dart';
 import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
+import '../../services/local_library_service.dart';
 import '../design_tokens.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
@@ -428,8 +429,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
 
   /// 「播放全部」的数字必须和真正入队的数量一致：会员曲目会被跳过，
   /// 只显示总数会让用户以为「点了却少了几首」。
-  String _playAllLabel() {
-    final total = _songs.length;
+  String _playAllLabel() {    final total = _songs.length;
     final playable = _songs.where((s) => !s.needsVip).length;
     if (playable == total) return '播放全部 $total';
     if (playable == 0) return '播放全部（全是会员曲）';
@@ -782,7 +782,26 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             description: item?.collection.description,
             count: _songs.isEmpty ? null : _songs.length,
             actions: _heroActions(),
-            trailing: bucket.multi ? _sourcePicker(bucket) : null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '重新拉取',
+                  iconSize: 18,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
+                  ),
+                  onPressed: _loading ? null : () => _loadCatalog(force: true),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+                if (bucket.multi) ...[
+                  const SizedBox(width: 4),
+                  _sourcePicker(bucket),
+                ],
+              ],
+            ),
           ),
         ),
         ..._songSlivers(),
@@ -854,10 +873,9 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     ];
   }
 
-  /// 头部的三个动作：播放全部 / 随机播放 / 重新拉取。
+  /// 头部的三个动作：播放全部 / 随机播放 / 收藏（整张存进本地歌单）。
   ///
-  /// 「收藏」留给结构期第 3 步的本地收藏层：现在还没有本地歌单存储，
-  /// 挂一个点了没反应的收藏按钮不如先不放。
+  /// 「重新拉取」收进右侧小图标，不再占一颗大按钮。
   List<Widget> _heroActions() {
     final empty = _songs.isEmpty;
     return [
@@ -882,9 +900,9 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
         ),
       ),
       OutlinedButton.icon(
-        onPressed: _loading ? null : () => _loadCatalog(force: true),
-        icon: const Icon(Icons.refresh_rounded, size: 17),
-        label: const Text('重新拉取'),
+        onPressed: empty ? null : _collectCurrentList,
+        icon: const Icon(Icons.favorite_border_rounded, size: 17),
+        label: const Text('收藏'),
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 36),
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -892,6 +910,47 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
         ),
       ),
     ];
+  }
+
+  /// 当前头部标题（收藏歌单的默认命名用）。
+  String _heroTitle() {
+    if (_tab == 0) return _rankBucket?.title ?? '榜单';
+    if (_selectedSheet != null) return _selectedSheet!.title;
+    return _tagBucket?.title ?? '推荐歌单';
+  }
+
+  /// 「收藏」：把当前列表整体存进本地歌单。
+  ///
+  /// 直接以列表标题为名建一个歌单；已经有同名歌单就追加进去。整条流程不弹
+  /// 对话框——带输入框的 AlertDialog 在这台 Windows 上按钮收不到点击（实测
+  /// 复现），所以这里只给 Toast 反馈，重命名/删歌单都在「我的 → 歌单」里做。
+  Future<void> _collectCurrentList() async {
+    final songs = _songs.where((s) => s.hash.trim().isNotEmpty).toList();
+    if (songs.isEmpty) {
+      _toast('这个列表没有可收藏的曲目');
+      return;
+    }
+    final store = LocalLibraryService.instance;
+    final name = _heroTitle();
+    LocalPlaylist? existing;
+    for (final playlist in store.playlists) {
+      if (playlist.name == name) {
+        existing = playlist;
+        break;
+      }
+    }
+    final int added;
+    if (existing == null) {
+      final playlist = await store.createPlaylist(name, songs: songs);
+      added = playlist.songCount;
+    } else {
+      added = await store.addSongsToPlaylist(existing.id, songs);
+    }
+    if (added <= 0) {
+      _toast('「$name」里已经有这些歌了');
+      return;
+    }
+    _toast('已把 $added 首存进「$name」，在「我的 → 歌单」里可见');
   }
 
   /// 随机播放：打乱后整队列续播，不动原列表顺序。
