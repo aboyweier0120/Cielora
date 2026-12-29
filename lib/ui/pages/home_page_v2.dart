@@ -15,6 +15,7 @@ import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/toast.dart';
 import 'source_catalog_page.dart';
+import 'daily_mix_page.dart';
 import '../navigation/content_route.dart';
 
 /// Cielora 首页（按 docs/information-architecture.md 落地）。
@@ -96,16 +97,19 @@ class _HomePageV2State extends State<HomePageV2> {
 
   // ---------------------------------------------------------------- 交互
 
+  /// 首页「每日推荐」卡：落到「今日推荐」这一条真歌单（当天 30 首、进来即开播），
+  /// 不再是「推荐歌单目录」那一墙封面——那一步是「发现」页的事。
   void _openDaily() {
     Navigator.of(context).push(
       contentRoute<void>(
-        title: '每日推荐',
-        builder: (_) => SourceCatalogPage(
-          player: widget.player,
+        title: '今日推荐',
+        builder: (_) => DailyMixPage(
+          api: widget.api,
           auth: widget.auth,
-          title: '每日推荐',
-          initialTab: 1,
+          player: widget.player,
           embedded: true,
+          titleInTopBar: true,
+          autoplay: true,
         ),
       ),
     );
