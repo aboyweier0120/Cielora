@@ -148,19 +148,25 @@ class _AppShellState extends State<AppShell>
       player: widget.player,
       downloads: widget.downloads,
       embedded: true,
+      // 「我的」页里已经有页签表达当前在哪一段，页内不再重复一遍大标题。
+      titleInTopBar: true,
     );
     final localPage = LocalSongsPage(
       player: widget.player,
       localMusic: widget.localMusic,
       auth: widget.auth,
       embedded: true,
+      titleInTopBar: true,
     );
-    // 顺序必须与左栏 tabs 完全一致：0 首页 / 1 发现 / 2 我的（播放列表）
+    // 顺序必须与左栏 tabs 完全一致：0 首页 / 1 发现 / 2 最近播放 / 3 我的
+    // 最近播放已经升成分区一级导航（PRD FR-07.6），「我的」里不再重复挂一份。
     final pages = <Widget>[
       homePage,
       discoverPage,
+      historyPage,
       PlaylistsHubPage(
-        history: historyPage,
+        api: widget.api,
+        auth: widget.auth,
         downloads: downloadsPage,
         local: localPage,
       ),
@@ -1361,6 +1367,7 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
     final tabs = <_RailTab>[
       const _RailTab('首页', Icons.home_outlined, Icons.home_rounded),
       const _RailTab('发现', Icons.explore_outlined, Icons.explore_rounded),
+      const _RailTab('最近播放', Icons.history_outlined, Icons.history_rounded),
       const _RailTab(
         '我的',
         Icons.library_music_outlined,
@@ -1812,6 +1819,13 @@ class _KaBottomDock extends StatelessWidget {
                           isSelected: currentIndex == 1,
                           onTap: () => onTap(1),
                         ),
+                        _KaDockDestination(
+                          icon: Icons.history_outlined,
+                          activeIcon: Icons.history_rounded,
+                          label: '最近',
+                          isSelected: currentIndex == 2,
+                          onTap: () => onTap(2),
+                        ),
                         Expanded(
                           child: _CenterPlayerDisc(
                             player: player,
@@ -1822,8 +1836,8 @@ class _KaBottomDock extends StatelessWidget {
                           icon: Icons.library_music_outlined,
                           activeIcon: Icons.library_music_rounded,
                           label: '我的',
-                          isSelected: currentIndex == 2,
-                          onTap: () => onTap(2),
+                          isSelected: currentIndex == 3,
+                          onTap: () => onTap(3),
                         ),
                       ],
                     ),

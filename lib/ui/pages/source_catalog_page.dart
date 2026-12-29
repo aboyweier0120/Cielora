@@ -522,6 +522,10 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   }
 
   Widget _header() {
+    // 在展示区里打开时，标题已经在外壳顶栏（「← 标题」）上，hero 头部也会
+    // 承担标题与动作：页内不再来一行合规说明，否则多出一条与 hero 之间的空档
+    // （线框 图1 的头部只有封面 + 标题 + 动作三项）。
+    if (widget.embedded) return const SizedBox.shrink();
     final sourceCount = _sources.length;
     return GlassPageHeader(
       title: widget.title,
@@ -766,22 +770,19 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       if (bucket == null) {
         return [const SliverToBoxAdapter(child: _Hint('没有取到榜单，换个音源插件试试'))];
       }
+      final index = _rankSourceIndex.clamp(0, bucket.items.length - 1);
+      final item = bucket.items.isEmpty ? null : bucket.items[index];
       return [
         SliverToBoxAdapter(
-          child: _songsHeader(
-            bucket.title,
-            // 同一张榜单有多家时，在标题下面直接换源：不用退回列表。
-            sourceBar: bucket.multi
-                ? GlassChipBar(
-                    labels: [for (final item in bucket.items) item.sourceName],
-                    selectedIndex: _rankSourceIndex.clamp(
-                      0,
-                      bucket.items.length - 1,
-                    ),
-                    leadingIcon: Icons.swap_horiz_rounded,
-                    onSelected: _selectRankSource,
-                  )
-                : null,
+          child: _heroBlock(
+            kicker: '排行榜',
+            title: bucket.title,
+            coverUrl: item?.collection.coverUrl,
+            sourceName: item?.sourceName,
+            description: item?.collection.description,
+            count: _songs.isEmpty ? null : _songs.length,
+            actions: _heroActions(),
+            trailing: bucket.multi ? _sourcePicker(bucket) : null,
           ),
         ),
         ..._songSlivers(),
@@ -822,62 +823,311 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       ];
     }
 
+    CatalogItem? sheetItem;
+    for (final item in _sheets) {
+      if (item.collection.id == _selectedSheet!.id) {
+        sheetItem = item;
+        break;
+      }
+    }
     return [
       SliverToBoxAdapter(
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: '返回歌单列表',
-              onPressed: () => setState(() {
-                _selectedSheet = null;
-                _songs = const <Song>[];
-                _songsError = null;
-                _hasMore = false;
-                _page = 1;
-              }),
-              icon: const Icon(Icons.arrow_back_rounded),
-            ),
-            Expanded(child: _songsHeader(_selectedSheet!.title)),
-          ],
+        child: _heroBlock(
+          kicker: '推荐歌单',
+          title: _selectedSheet!.title,
+          coverUrl: _selectedSheet!.coverUrl,
+          sourceName: sheetItem?.sourceName,
+          description: _selectedSheet!.description,
+          count: _songs.isEmpty ? null : _songs.length,
+          onBack: () => setState(() {
+            _selectedSheet = null;
+            _songs = const <Song>[];
+            _songsError = null;
+            _hasMore = false;
+            _page = 1;
+          }),
+          backLabel: '全部歌单',
+          actions: _heroActions(),
         ),
       ),
       ..._songSlivers(),
     ];
   }
 
-  Widget _songsHeader(String title, {Widget? sourceBar}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 14, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
+  /// 头部的三个动作：播放全部 / 随机播放 / 重新拉取。
+  ///
+  /// 「收藏」留给结构期第 3 步的本地收藏层：现在还没有本地歌单存储，
+  /// 挂一个点了没反应的收藏按钮不如先不放。
+  List<Widget> _heroActions() {
+    final empty = _songs.isEmpty;
+    return [
+      FilledButton.icon(
+        onPressed: empty ? null : _playAll,
+        icon: const Icon(Icons.play_arrow_rounded, size: 19),
+        label: Text(empty ? '播放全部' : _playAllLabel()),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        ),
+      ),
+      OutlinedButton.icon(
+        onPressed: empty ? null : _shuffleAll,
+        icon: const Icon(Icons.shuffle_rounded, size: 17),
+        label: const Text('随机播放'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+      OutlinedButton.icon(
+        onPressed: _loading ? null : () => _loadCatalog(force: true),
+        icon: const Icon(Icons.refresh_rounded, size: 17),
+        label: const Text('重新拉取'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ];
+  }
+
+  /// 随机播放：打乱后整队列续播，不动原列表顺序。
+  Future<void> _shuffleAll() async {
+    final playable = _songs.where((s) => !s.needsVip).toList(growable: false);
+    if (playable.isEmpty) {
+      _toast('这个列表里都是会员曲目，插件无法取到播放地址');
+      return;
+    }
+    final queue = [...playable]..shuffle();
+    await widget.player.playSong(queue.first, queue: queue);
+  }
+
+  /// 同一份内容在多家的换源下拉：替代原来那一长排音源 chip。
+  Widget _sourcePicker(CatalogBucket bucket) {
+    final scheme = Theme.of(context).colorScheme;
+    final index = _rankSourceIndex.clamp(0, bucket.items.length - 1);
+    final current = bucket.items[index].sourceName;
+    return PopupMenuButton<int>(
+      tooltip: '换音源',
+      position: PopupMenuPosition.under,
+      onSelected: _selectRankSource,
+      itemBuilder: (context) => [
+        for (var i = 0; i < bucket.items.length; i++)
+          PopupMenuItem<int>(
+            value: i,
+            child: Row(
+              children: [
+                Icon(
+                  i == index
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 16,
+                  color: i == index
+                      ? scheme.onSurface
+                      : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    bucket.items[i].sourceName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: scheme.onSurface.withValues(alpha: .12)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.swap_horiz_rounded,
+              size: 15,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '音源 · $current',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.unfold_more_rounded,
+              size: 15,
+              color: scheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 插件给的榜单说明常常是一整段运营文案，头部只留第一句。
+  String _shortDescription(String text) {
+    final cut = text.split(RegExp(r'[。\n]')).first.trim();
+    final clipped = cut.length > 46 ? '${cut.substring(0, 46)}…' : cut;
+    return clipped;
+  }
+
+  /// 三级页头部（线框 图1）：132 封面、大标题、一行元信息、动作按钮。
+  Widget _heroBlock({
+    required String kicker,
+    required String title,
+    required List<Widget> actions,
+    String? coverUrl,
+    String? sourceName,
+    String? description,
+    int? count,
+    Widget? trailing,
+    VoidCallback? onBack,
+    String? backLabel,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final meta = <String>[
+      if (sourceName != null && sourceName.isNotEmpty) sourceName,
+      if (count != null) '$count 首',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 6, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (onBack != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: TextButton.icon(
+                onPressed: onBack,
+                icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                label: Text(backLabel ?? '返回'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              if (_songs.isNotEmpty)
-                FilledButton.icon(
-                  onPressed: _playAll,
-                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                  label: Text(_playAllLabel()),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                  ),
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                child: SizedBox.square(
+                  dimension: 132,
+                  child: coverUrl == null || coverUrl.isEmpty
+                      ? Container(
+                          color: scheme.onSurface.withValues(alpha: .06),
+                          child: Icon(
+                            Icons.queue_music_rounded,
+                            size: 40,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        )
+                      : Image.network(
+                          coverUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: scheme.onSurface.withValues(alpha: .06),
+                            child: Icon(
+                              Icons.queue_music_rounded,
+                              size: 40,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                 ),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kicker,
+                      style: textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.1,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.headlineSmall?.copyWith(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -.4,
+                        height: 1.1,
+                      ),
+                    ),
+                    if (meta.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 7),
+                        child: Text(
+                          meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (description != null && description.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          _shortDescription(description),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            fontSize: 11.5,
+                            height: 1.5,
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: .78,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        for (final action in actions) ...[
+                          action,
+                          const SizedBox(width: 8),
+                        ],
+                        const Spacer(),
+                        if (trailing != null) trailing,
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
-        ),
-        if (sourceBar != null) sourceBar,
-      ],
+        ],
+      ),
     );
   }
 
