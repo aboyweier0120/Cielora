@@ -9,7 +9,7 @@
 ## 0. 一句话现状（2026-12-29）
 
 一套外壳（顶栏 60 / 导航 240-64 / 播放条 84 / 内容区 1096×720）、默认窗口 1336×864、内容区五种页面模板、三个整窗独立页（设置 / 播放 / 登录）；二级页只在内容展示区显示；音源 MusicFree 为主、洛雪 LX 只做取址。
-**PRD §6.3 的 M1 与 M1-5 已完成，当前在结构期尾巴上**（对应下面门禁表）：三级页排版 → 我的页 → 真实数据接入。
+**PRD §6.3 的 M1 与 M1-5 已完成，结构期四步（三级页 / 最近播放+我的页 / 收藏本地化 / 真实音源验收）已全部交付**；搜索侧刚补完「✕ 清空 + 结果快照 + 失败源折叠与降权」，首页热歌/新歌两排已加榜单封面大卡。下一步不再动骨架，进美化期。
 
 ---
 
@@ -57,7 +57,10 @@
 | 二级页 | 标题放常驻顶栏「← 标题」，**页内不再放同名大标题**，最多留一行小字副标题 | `lib/ui/pages/app_shell.dart`、`docs/information-architecture.md` |
 | 搜索快照 | 回车后结果页常驻在内容区 `_LazyIndexedStack` 的**第 5 格**（保活 State 即快照，不另存数据）；点导航栏 = 切页但**保留快照**，搜索条保持「← 词 →」、顶栏问候行让位；点搜索条左侧「←」= 有快照则零请求拉起，在结果页则离开它；**把词删空才销毁快照**并回到空聚焦态；ESC 在结果页 = 保快照退回上一格；快照不自动刷新，只在再按回车或点「→」时刷新 | `lib/ui/pages/app_shell.dart`（`_onSearchBackTap` / `_leaveSearchPage` / `_showSearchSnapshot` / `_destroySearchSnapshot` / `_onSearchTextChanged`）、`lib/ui/widgets/shell_top_bar.dart` |
 | 搜索首屏 | **渐进渲染**：哪个源先回包就先上屏，首屏 ≈ 0.3s（以前等整批 `Future.wait`，被必失败源的 6s 超时拖到 5.5–6s）；选中源靠 `_refineSelection` 只往更靠前改，不会来回跳；「没找到」这类结论必须等这一批源全部回齐才下 | `lib/ui/pages/search_results_view.dart` |
-| 首页三排 | 热歌榜/新歌榜用**排名卡**（名次+歌名+歌手；榜单接口不给专辑图，不摆空封面），推荐歌单用封面卡（跨源去重）；数据由 `HomeFeedService` 聚合各源 `topLists`/`tags`，30 分钟缓存、音源增删自动失效；点歌曲卡直接起播（队列=该排），点歌单卡进二级歌单详情 | `lib/services/home_feed_service.dart`、`lib/ui/pages/home_page_v2.dart` |
+| 首页三排 | 热歌榜/新歌榜 = **左端一张榜单封面大卡（榜单对象自带的 `coverUrl`，0 额外请求）+ 后面排名卡**（名次+歌名+歌手；榜单接口不给逐曲专辑图，所以不摆空封面）；大卡下方只放**单行标题**，与排名卡标题同基线（不要再叠副标题，会和模块副标题重复）。推荐歌单用封面卡（跨源去重）。数据由 `HomeFeedService` 聚合各源 `topLists`/`tags`，30 分钟缓存、音源增删自动失效；点歌曲卡直接起播（队列=该排），点榜单卡/歌单卡进二级页 | `lib/services/home_feed_service.dart`（`hotBoard`/`newBoard`/`_BoardSongs`）、`lib/ui/pages/home_page_v2.dart`（`_ModuleRow.leading`/`_BoardCard`/`_RankCard`） |
+| 搜索清空 | 有词时搜索框内、确认按钮**左侧**给 24×24 圆形 `✕`（`searchClearSize=24`、`searchClearGap=4`），点了 `controller.clear()` + 重新聚焦，**留在搜索态不退出**；快照销毁交给外壳的 `_onSearchTextChanged`（词空即销毁）。搜索态左侧返回箭头同尺寸 24、图标 15，与右侧 `✕` 对称 | `lib/ui/widgets/shell_top_bar.dart`（`_SearchClearButton`/`_clearSearchText`）、`lib/ui/layout/skeleton.dart` |
+| 失败源折叠与降权 | chip 行**只排成功/进行中的源**；末尾依次是「其余 N 个源 · 未搜」和红色「⚠ N 个源失败 ⌄」。失败明细走居中不透明模态（一行一源 + 人话原因 + 胶囊按钮），**不要单占一条横幅**。降权：连败 `demoteAfter=2` 次 → 下一轮不排进第一批（落进「其余」），成功一次清零，模态里「恢复自动搜」手动退出；全部被降权时退回全体，避免一个都搜不了。**点「恢复自动搜」只清零、不立刻重搜**（马上重搜必然再失败一次，等于白点） | `lib/services/search_source_health.dart`、`lib/ui/pages/search_results_view.dart`（`_chipBar`/`_failedChip`/`_showFailures`/`_FailureDialog`/`_runSearch`） |
+| 模态里的可点胶囊 | **用 `GestureDetector(behavior: opaque)` + `MouseRegion`，不要用 `InkWell`**：同一份 UI 在页面里用 InkWell 点得动，放进 `Dialog` 就收不到点击（Windows 实机复现，点了没反应、模态关不掉），换 GestureDetector 才正常 | `lib/ui/pages/search_results_view.dart`（`_FailureDialog._pill`） |
 | 登录页 | 整窗独立页；**网易云是唯一可用入口**，**QQ 音乐只留占位**（显示「即将支持」、点击只提示、不发请求）；酷狗不做；登录只为导入用户自有资产，不做自有账号 | `lib/ui/pages/login_page.dart`、`PRD.md` §3.5 |
 | 列表规范 | 限宽 880 左对齐、行高 56、操作区 hover 才现、时长未知不显示 `--:--`、未知字段留空不写占位符 | `lib/ui/widgets/`、`docs/search-page-wireframe.md` |
 | 视效降级 | 跟随 `MediaQuery.disableAnimationsOf(context)`；设置 → 外观 → 视觉特效关闭时，玻璃模糊退化为纯色底 | `lib/ui/widgets/baked_cover_image.dart`、`lib/ui/widgets/crossfade_artwork.dart` |
