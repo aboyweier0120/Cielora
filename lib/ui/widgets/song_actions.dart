@@ -31,6 +31,7 @@ List<SongSheetAction> buildSongActions({
   VoidCallback? onViewAlbum,
   VoidCallback? onRemove,
   String removeLabel = '从当前列表移除',
+  List<SongSheetAction> extraActions = const [],
 }) {
   final downloader = player.downloadController;
   // 红心只写本地（PRD §4.7）：不登录、任何音源都能收藏。
@@ -115,6 +116,8 @@ List<SongSheetAction> buildSongActions({
         Toast.info('已复制歌名与歌手');
       },
     ),
+    // 各页自己的补充项（如在资源管理器中显示），排在通用项之后。
+    ...extraActions,
     if (onRemove != null)
       SongSheetAction(
         icon: Icons.playlist_remove_rounded,
@@ -141,6 +144,7 @@ Future<void> showSongRowMenu({
   VoidCallback? onViewAlbum,
   VoidCallback? onRemove,
   String removeLabel = '从当前列表移除',
+  List<SongSheetAction> extraActions = const [],
 }) async {
   final actions = buildSongActions(
     context: context,
@@ -153,6 +157,7 @@ Future<void> showSongRowMenu({
     onViewAlbum: onViewAlbum,
     onRemove: onRemove,
     removeLabel: removeLabel,
+    extraActions: extraActions,
   );
   if (actions.isEmpty) return;
 

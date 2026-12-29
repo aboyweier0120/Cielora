@@ -9,6 +9,7 @@ import '../design_tokens.dart';
 import '../navigation/content_route.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
+import '../widgets/song_action_sheets.dart';
 import '../widgets/song_actions.dart';
 import '../widgets/toast.dart';
 import 'local_playlist_page.dart';
@@ -212,19 +213,29 @@ class _PlaylistsTab extends StatefulWidget {
 
 class _PlaylistsTabState extends State<_PlaylistsTab> {
   /// 新建歌单走页内联输入行：不弹带输入框的对话框（那类对话框在这台
-  /// Windows 上按钮收不到点击，实测复现过）。
+  /// Windows 上按钮收不到点击，实测复现过）。重命名同理。
   bool _creating = false;
   final TextEditingController _nameController = TextEditingController();
+
+  String? _renamingId;
+  final TextEditingController _renameController = TextEditingController();
+
+  /// 删除确认也走页内联确认行，不用 AlertDialog：这类弹窗的按钮在这台
+  /// Windows 上实测点不动（遮罩能关，框内按钮没反应），换成页面里的大
+  /// 按钮就没这个问题，而且和新建/重命名是同一套形态。
+  String? _deletingId;
 
   @override
   void dispose() {
     _nameController.dispose();
+    _renameController.dispose();
     super.dispose();
   }
 
   void _startCreate() {
     setState(() {
       _creating = true;
+      _deletingId = null;
       _nameController.clear();
     });
   }
@@ -245,6 +256,200 @@ class _PlaylistsTabState extends State<_PlaylistsTab> {
     Toast.info('已新建歌单「$name」');
   }
 
+  // -------------------------------------------------------------- 歌单卡操作
+
+  /// 歌单卡的四件事：播放全部、加入播放队列（追加）、重命名、删除。
+  ///
+  /// 桌面右键贴着鼠标弹（和歌曲行同一套浮动菜单），窄屏没有右键就走长按 +
+  /// 底部弹层，两条路进的是同一份清单。
+  Future<void> _showPlaylistMenu(
+    LocalPlaylist playlist, {
+    Offset? globalPosition,
+  }) async {
+    final actions = <SongSheetAction>[
+      SongSheetAction(
+        icon: Icons.play_arrow_rounded,
+        title: '播放全部',
+        onTap: () => _playPlaylist(playlist),
+      ),
+      SongSheetAction(
+        icon: Icons.playlist_add_rounded,
+        title: '加入播放队列',
+        onTap: () => _appendPlaylistToQueue(playlist),
+      ),
+      SongSheetAction(
+        icon: Icons.drive_file_rename_outline_rounded,
+        title: '重命名',
+        onTap: () => _startRename(playlist),
+      ),
+      SongSheetAction(
+        icon: Icons.delete_outline_rounded,
+        title: '删除歌单',
+        danger: true,
+        onTap: () => _startDelete(playlist),
+      ),
+    ];
+
+    if (globalPosition != null && songMenuPrefersDesktop(context)) {
+      await showDesktopActionsMenu(
+        context: context,
+        globalPosition: globalPosition,
+        title: playlist.name,
+        subtitle: '${playlist.songCount} 首 · 本地歌单',
+        actions: actions,
+      );
+      return;
+    }
+    await _showPlaylistSheet(playlist, actions);
+  }
+
+  Future<void> _showPlaylistSheet(
+    LocalPlaylist playlist,
+    List<SongSheetAction> actions,
+  ) async {
+    final picked = await showModalBottomSheet<SongSheetAction>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) {
+        final scheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(sheetContext).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      '${playlist.songCount} 首 · 本地歌单',
+                      style: Theme.of(sheetContext).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              for (final action in actions)
+                ListTile(
+                  leading: Icon(
+                    action.icon,
+                    color: action.danger ? scheme.error : null,
+                  ),
+                  title: Text(
+                    action.title,
+                    style: TextStyle(
+                      color: action.danger ? scheme.error : null,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(action),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      await picked.onTap();
+    }
+  }
+
+  void _playPlaylist(LocalPlaylist playlist) {
+    final songs = playlist.songs;
+    if (songs.isEmpty) {
+      Toast.info('「${playlist.name}」里还没有歌');
+      return;
+    }
+    widget.player.playSong(songs.first, queue: songs);
+  }
+
+  /// 「加入播放队列」= 追加到现有队列尾部，不替换正在放的东西。
+  Future<void> _appendPlaylistToQueue(LocalPlaylist playlist) async {
+    final songs = playlist.songs;
+    if (songs.isEmpty) {
+      Toast.info('「${playlist.name}」里还没有歌');
+      return;
+    }
+    var added = 0;
+    for (final song in songs) {
+      if (await widget.player.addToQueue(song)) added++;
+    }
+    if (!mounted) return;
+    if (added == 0) {
+      Toast.info('这些歌都已经在播放队列里了');
+    } else {
+      Toast.success('已追加 $added 首到播放队列');
+    }
+  }
+
+  void _startRename(LocalPlaylist playlist) {
+    setState(() {
+      _creating = false;
+      _deletingId = null;
+      _renamingId = playlist.id;
+      _renameController
+        ..text = playlist.name
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: playlist.name.length,
+        );
+    });
+  }
+
+  void _cancelRename() {
+    setState(() => _renamingId = null);
+  }
+
+  Future<void> _submitRename() async {
+    final id = _renamingId;
+    if (id == null) return;
+    final name = _renameController.text.trim();
+    if (name.isEmpty) {
+      Toast.info('名字不能为空');
+      return;
+    }
+    await LocalLibraryService.instance.renamePlaylist(id, name);
+    if (!mounted) return;
+    setState(() => _renamingId = null);
+    Toast.success('已重命名为「$name」');
+  }
+
+  /// 删除只影响这个歌单，本地音频文件不动——所以是一个页内联的确认行。
+  void _startDelete(LocalPlaylist playlist) {
+    setState(() {
+      _creating = false;
+      _renamingId = null;
+      _deletingId = playlist.id;
+    });
+  }
+
+  void _cancelDelete() {
+    setState(() => _deletingId = null);
+  }
+
+  Future<void> _performDelete(LocalPlaylist playlist) async {
+    await LocalLibraryService.instance.deletePlaylist(playlist.id);
+    if (!mounted) return;
+    setState(() => _deletingId = null);
+    Toast.success('已删除「${playlist.name}」');
+  }
+
+  LocalPlaylist? _playlistById(List<LocalPlaylist> list, String id) {
+    for (final playlist in list) {
+      if (playlist.id == id) return playlist;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -252,6 +457,9 @@ class _PlaylistsTabState extends State<_PlaylistsTab> {
       listenable: LocalLibraryService.instance,
       builder: (context, _) {
         final playlists = LocalLibraryService.instance.playlists;
+        final deleting = _deletingId == null
+            ? null
+            : _playlistById(playlists, _deletingId!);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -310,6 +518,76 @@ class _PlaylistsTabState extends State<_PlaylistsTab> {
                   ],
                 ),
               ),
+            if (_renamingId != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _renameController,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          hintText: '新的歌单名',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onSubmitted: (_) => _submitRename(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _submitRename,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                      ),
+                      child: const Text('保存'),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton(
+                      onPressed: _cancelRename,
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              ),
+            if (deleting != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: scheme.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '删除「${deleting.name}」？里面 ${deleting.songCount} 首只是移出歌单，本地文件不会删除。',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () => _performDelete(deleting),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                        minimumSize: const Size(0, 38),
+                      ),
+                      child: const Text('删除'),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton(
+                      onPressed: _cancelDelete,
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: playlists.isEmpty
                   ? const Center(
@@ -345,6 +623,11 @@ class _PlaylistsTabState extends State<_PlaylistsTab> {
                               ),
                             ),
                           ),
+                          onSecondaryTapDown: (details) => _showPlaylistMenu(
+                            playlist,
+                            globalPosition: details.globalPosition,
+                          ),
+                          onLongPress: () => _showPlaylistMenu(playlist),
                         );
                       },
                     ),
@@ -357,10 +640,21 @@ class _PlaylistsTabState extends State<_PlaylistsTab> {
 }
 
 class _PlaylistTile extends StatelessWidget {
-  const _PlaylistTile({required this.playlist, required this.onTap});
+  const _PlaylistTile({
+    required this.playlist,
+    required this.onTap,
+    this.onSecondaryTapDown,
+    this.onLongPress,
+  });
 
   final LocalPlaylist playlist;
   final VoidCallback onTap;
+
+  /// 右键（桌面）：弹同一份歌单菜单，位置跟指针。
+  final void Function(TapDownDetails details)? onSecondaryTapDown;
+
+  /// 长按（没有右键的触屏）：弹底部弹层。
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -372,6 +666,8 @@ class _PlaylistTile extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: onTap,
+        onSecondaryTapDown: onSecondaryTapDown,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Column(

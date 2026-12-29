@@ -20,6 +20,8 @@ import '../widgets/artwork.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/play_tap_area.dart';
+import '../widgets/song_action_sheets.dart';
+import '../widgets/song_actions.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/status_bar_overlay.dart';
 
@@ -725,6 +727,7 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
                               key: ValueKey(song.id),
                               song: song,
                               player: widget.player,
+                              auth: widget.auth,
                               onTap: () => _playLocalSong(song, filteredSongs),
                             );
                           },
@@ -878,11 +881,30 @@ class _LocalSongTile extends StatelessWidget {
     required this.song,
     required this.player,
     required this.onTap,
+    this.auth,
   });
 
   final Song song;
   final PlayerController player;
   final VoidCallback onTap;
+  final AuthController? auth;
+
+  /// 右键菜单里的「在所在文件夹中显示」：本地歌曲的 id 就是文件路径。
+  Future<void> _revealInFolder() async {
+    final path = song.id;
+    try {
+      if (Platform.isWindows) {
+        await Process.run('explorer', ['/select,', path]);
+      } else if (Platform.isMacOS) {
+        final ok = await MacosSystemService.revealInFinder(path);
+        if (!ok) await Process.run('open', ['-R', path]);
+      } else if (Platform.isLinux) {
+        await Process.run('xdg-open', [File(path).parent.path]);
+      }
+    } catch (error) {
+      Toast.error('打不开所在文件夹：$error');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -910,6 +932,20 @@ class _LocalSongTile extends StatelessWidget {
         return PlayTapTile(
           onPlay: onTap,
           songHash: song.hash,
+          onSecondaryTapDown: (details) => showSongRowMenu(
+            context: context,
+            song: song,
+            player: player,
+            auth: auth,
+            globalPosition: details.globalPosition,
+            extraActions: [
+              SongSheetAction(
+                icon: Icons.folder_open_rounded,
+                title: Platform.isMacOS ? '在访达中显示' : '在所在文件夹中显示',
+                onTap: _revealInFolder,
+              ),
+            ],
+          ),
           builder: (context, hovered, selected) {
             return ListTile(
               tileColor: selected

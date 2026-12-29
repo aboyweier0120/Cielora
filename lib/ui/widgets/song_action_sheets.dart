@@ -34,13 +34,31 @@ Future<void> showDesktopSongContextMenu({
   required Offset globalPosition,
   required Song song,
   required List<SongSheetAction> actions,
+}) {
+  return showDesktopActionsMenu(
+    context: context,
+    globalPosition: globalPosition,
+    title: song.title,
+    subtitle: song.artist,
+    actions: actions,
+  );
+}
+
+/// 「跟着鼠标走」的浮动操作菜单（歌曲行、歌单卡共用一套样式）。
+///
+/// 坐标必须和菜单真正落地的那个 Overlay 对齐。
+///
+/// 外壳把页面放进内层 Navigator，`Overlay.of(context)` 拿到的是**内容区**的
+/// Overlay（原点在导航栏右侧、顶栏下沿），而右键/⋯ 传来的是窗口全局坐标：
+/// 直接塞进去会整体偏 (导航宽, 顶栏高)，表现为菜单从指针右下方 240/60 处冒出。
+/// 所以统一推到根 Overlay（整窗）并按它的 RenderBox 换算，菜单才会贴着指针。
+Future<void> showDesktopActionsMenu({
+  required BuildContext context,
+  required Offset globalPosition,
+  required String title,
+  String? subtitle,
+  required List<SongSheetAction> actions,
 }) async {
-  // 坐标必须和菜单真正落地的那个 Overlay 对齐。
-  //
-  // 外壳把页面放进内层 Navigator，`Overlay.of(context)` 拿到的是**内容区**的
-  // Overlay（原点在导航栏右侧、顶栏下沿），而右键/⋯ 传来的是窗口全局坐标：
-  // 直接塞进去会整体偏 (导航宽, 顶栏高)，表现为菜单从指针右下方 240/60 处冒出。
-  // 所以统一推到根 Overlay（整窗）并按它的 RenderBox 换算，菜单才会贴着指针。
   final overlay =
       Overlay.of(context, rootOverlay: true).context.findRenderObject()
           as RenderBox?;
@@ -60,13 +78,13 @@ Future<void> showDesktopSongContextMenu({
     items: [
       PopupMenuItem<SongSheetAction>(
         enabled: false,
-        height: 36,
+        height: subtitle == null ? 28 : 36,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              song.title,
+              title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -74,14 +92,15 @@ Future<void> showDesktopSongContextMenu({
                 color: colorScheme.onSurface,
               ),
             ),
-            Text(
-              song.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+            if (subtitle != null)
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
           ],
         ),
       ),
