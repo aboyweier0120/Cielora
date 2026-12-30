@@ -22,7 +22,7 @@ void main() {
       final controller = ThemeController();
       await controller.setThemeMode(ThemeMode.dark);
       expect(controller.themeMode, ThemeMode.dark);
-      expect(controller.themeModeLabel, '深色模式');
+      expect(controller.themeModeLabel, '夜间（黑）');
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('theme.mode'), 'dark');
@@ -35,7 +35,7 @@ void main() {
       // 切换浅色模式
       await reloadedController.setThemeMode(ThemeMode.light);
       expect(reloadedController.themeMode, ThemeMode.light);
-      expect(reloadedController.themeModeLabel, '浅色模式');
+      expect(reloadedController.themeModeLabel, '白天（白）');
       expect(prefs.getString('theme.mode'), 'light');
     });
     test('液态玻璃开关默认开启并支持切换与持久化', () async {

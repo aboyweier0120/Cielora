@@ -1,4 +1,4 @@
-package io.github.xweier.sonora
+package io.github.aboyweier0120.cielora
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -28,16 +28,16 @@ class LyricsOverlayService : Service() {
         const val CHANNEL_ID = "kgka_music_hl.lyrics_overlay"
         const val NOTIFICATION_ID = 9001
 
-        const val ACTION_SHOW = "io.github.xweier.sonora.SHOW_LYRICS"
-        const val ACTION_UPDATE_LYRICS = "io.github.xweier.sonora.UPDATE_LYRICS"
-        const val ACTION_UPDATE_PLAY_STATE = "io.github.xweier.sonora.UPDATE_PLAY_STATE"
-        const val ACTION_HIDE = "io.github.xweier.sonora.HIDE_LYRICS"
-        const val ACTION_UPDATE_KARAOKE = "io.github.xweier.sonora.UPDATE_KARAOKE"
-        const val ACTION_UPDATE_SETTINGS = "io.github.xweier.sonora.UPDATE_SETTINGS"
-        const val ACTION_SET_APP_FOREGROUND = "io.github.xweier.sonora.SET_APP_FOREGROUND"
-        const val ACTION_UNLOCK = "io.github.xweier.sonora.UNLOCK_LYRICS"
-        const val ACTION_VISIBILITY_CHANGED = "io.github.xweier.sonora.LYRICS_VISIBILITY_CHANGED"
-        const val ACTION_SETTINGS_CHANGED = "io.github.xweier.sonora.LYRICS_SETTINGS_CHANGED"
+        const val ACTION_SHOW = "io.github.aboyweier0120.cielora.SHOW_LYRICS"
+        const val ACTION_UPDATE_LYRICS = "io.github.aboyweier0120.cielora.UPDATE_LYRICS"
+        const val ACTION_UPDATE_PLAY_STATE = "io.github.aboyweier0120.cielora.UPDATE_PLAY_STATE"
+        const val ACTION_HIDE = "io.github.aboyweier0120.cielora.HIDE_LYRICS"
+        const val ACTION_UPDATE_KARAOKE = "io.github.aboyweier0120.cielora.UPDATE_KARAOKE"
+        const val ACTION_UPDATE_SETTINGS = "io.github.aboyweier0120.cielora.UPDATE_SETTINGS"
+        const val ACTION_SET_APP_FOREGROUND = "io.github.aboyweier0120.cielora.SET_APP_FOREGROUND"
+        const val ACTION_UNLOCK = "io.github.aboyweier0120.cielora.UNLOCK_LYRICS"
+        const val ACTION_VISIBILITY_CHANGED = "io.github.aboyweier0120.cielora.LYRICS_VISIBILITY_CHANGED"
+        const val ACTION_SETTINGS_CHANGED = "io.github.aboyweier0120.cielora.LYRICS_SETTINGS_CHANGED"
 
         const val EXTRA_CURRENT_LYRIC = "current_lyric"
         const val EXTRA_NEXT_LYRIC = "next_lyric"

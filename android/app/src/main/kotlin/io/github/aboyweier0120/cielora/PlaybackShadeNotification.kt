@@ -1,4 +1,4 @@
-package io.github.xweier.sonora
+package io.github.aboyweier0120.cielora
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,7 +25,7 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.ColorUtils
-import io.github.xweier.sonora.widget.BaseMusicWidgetProvider
+import io.github.aboyweier0120.cielora.widget.BaseMusicWidgetProvider
 import com.ryanheise.audioservice.AudioService
 
 /** 分离式控制中心会从通知列表过滤 MediaStyle。沿用原会话，另发静默的普通通知。 */

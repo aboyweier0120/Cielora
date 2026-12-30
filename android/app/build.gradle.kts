@@ -23,7 +23,7 @@ fun hasReleaseSigning(): Boolean = keystorePropertiesFile.exists() &&
     !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
 
 android {
-    namespace = "io.github.xweier.sonora"
+    namespace = "io.github.aboyweier0120.cielora"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
@@ -46,7 +46,7 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         val customPkg = (project.findProperty("customPackageName") as? String)?.trim()
-        applicationId = if (!customPkg.isNullOrEmpty()) customPkg else "io.github.xweier.sonora"
+        applicationId = if (!customPkg.isNullOrEmpty()) customPkg else "io.github.aboyweier0120.cielora"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // 兼容范围：Android 9（API 28）及以上，直接淘汰更老的系统。

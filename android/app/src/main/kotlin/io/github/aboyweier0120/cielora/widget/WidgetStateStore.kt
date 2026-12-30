@@ -1,4 +1,4 @@
-package io.github.xweier.sonora.widget
+package io.github.aboyweier0120.cielora.widget
 
 import android.content.Context
 

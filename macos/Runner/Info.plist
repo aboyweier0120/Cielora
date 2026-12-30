@@ -26,7 +26,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>io.github.xweier.sonora</string>
+			<string>io.github.aboyweier0120.cielora</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>kgka</string>

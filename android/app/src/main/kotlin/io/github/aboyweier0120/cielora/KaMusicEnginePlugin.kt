@@ -1,4 +1,4 @@
-package io.github.xweier.sonora
+package io.github.aboyweier0120.cielora
 
 import android.Manifest
 import android.app.Activity
@@ -33,8 +33,8 @@ import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricHelper
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.SuperLyricWord
-import io.github.xweier.sonora.widget.BaseMusicWidgetProvider
-import io.github.xweier.sonora.widget.WidgetStateStore
+import io.github.aboyweier0120.cielora.widget.BaseMusicWidgetProvider
+import io.github.aboyweier0120.cielora.widget.WidgetStateStore
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding

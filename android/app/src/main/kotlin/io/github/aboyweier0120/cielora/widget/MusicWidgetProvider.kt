@@ -1,4 +1,4 @@
-package io.github.xweier.sonora.widget
+package io.github.aboyweier0120.cielora.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -13,8 +13,8 @@ import android.util.LruCache
 import android.view.KeyEvent
 import android.view.View
 import android.widget.RemoteViews
-import io.github.xweier.sonora.MainActivity
-import io.github.xweier.sonora.R
+import io.github.aboyweier0120.cielora.MainActivity
+import io.github.aboyweier0120.cielora.R
 import com.ryanheise.audioservice.MediaButtonReceiver
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap

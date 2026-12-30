@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'config/app_config.dart';
 import 'l10n/generated/app_localizations.dart';
+import 'services/legacy_data_migration.dart';
 import 'models/music_models.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/download_controller.dart';
@@ -65,6 +66,9 @@ void _installMainThreadWatchdog() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 包标识改名（io.github.xweier -> io.github.aboyweier0120）后，先把旧目录的
+  // shared_preferences / kv_cache 搬一次，再做任何偏好读写。
+  await LegacyDataMigration.runIfNeeded();
   // 桌面端统一走 media_kit（libmpv）：just_audio 负责上层的播放状态/队列，
   // 底层解码交给 libmpv。
   //
@@ -548,7 +552,9 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
           title: AppConfig.appName,
           debugShowCheckedModeBanner: false,
           navigatorKey: Toast.navigatorKey,
-          locale: const Locale('zh', 'CN'),
+          // 只做中文：英文 arb 现挂在 `lib/l10n/app_en.arb.pending`，不参与生成。
+          // 将来真要做英文，把 .pending 改回 .arb 即可，代码不用动。
+          locale: const Locale('zh'),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           scrollBehavior: desktop ? const _AppScrollBehavior() : null,

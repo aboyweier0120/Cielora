@@ -1,4 +1,4 @@
-package io.github.xweier.sonora
+package io.github.aboyweier0120.cielora
 
 import android.content.Intent
 import android.os.Build
