@@ -779,6 +779,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 | `lib/services/sync/sync_backend.dart` | 后端抽象：`read()` / `write(ifMatch)` / `test()`，快照带 `content`/`etag`/`exists`；异常分三类 `SyncAuthException`（账号错）/ `SyncConflictException`（412）/ `SyncFailure`（其余，带人话 message） |
 | `lib/services/sync/webdav_sync_backend.dart` | v1 **唯一**实现（dio）。GET 404 = 远端还没有文件；PUT 带 `If-Match`，412 抛冲突、409 提示目录不存在；`test()` 走 `PROPFIND Depth:0`；错误文案经 `redactedUri` 去掉 userInfo，**不打印凭据** |
 | `lib/services/sync/sync_settings.dart` | `SyncConfig`（serverUrl/username/remotePath 默认 `cielora/sync.json`/deviceName/lastSyncAt/lastResult）存 prefs `sync_config`；密码单独走 `flutter_secure_storage` 的 `cielora.sync.password`，只在使用前读一次 |
+| `lib/services/library_merge.dart` | **合并纯函数**（不碰 IO、不读时间）：收藏/取消收藏/歌单逐条按 `updatedAt` + `deviceId` 比胜负。报告计数三条硬规矩（2026-12-30 A-5 后）：①收藏是"条目级"计数；②**整只歌单的进出只算 1**（新增/删除 1 个歌单，歌单内曲目不再重复计）；③**歌单内单曲的增删要算曲目数**，按"本机可见曲目集合 vs 合并后可见曲目集合"求差，不逐条判墓碑（墓碑可能来自本机自己刚删的，逐条判会算成远端删除） |
 | `lib/services/sync/sync_service.dart` | `prepare()`（读远端 → `mergeLibrary` → 出计划）与 `apply(plan)`：**先写远端（`write(..., ifMatch: plan.remoteEtag, createOnly: !plan.remoteExisted)`），写成功后才 `applyMerged` 落本地**；412 时重 prepare 一次，若重算出来的计划 `removed > 0` 则直接抛 `SyncConflictException`（那份删除用户没确认过，见 ⑤ A-4），第二次仍冲突也抛给界面 |
 | `lib/ui/widgets/sync_actions.dart` | `buildSyncBackend()` + `runSyncFlow()`：未配置 → Toast + 跳设置「同步」；有删除才弹确认（`showChoiceDialog`，**不用 AlertDialog**）；成功后 Toast 报「新增 X · 更新 Y · 删除 Z · 跳过 N」 |
 | `lib/ui/widgets/sync_settings_block.dart` | 设置第 9 分类内容：服务器地址/用户名/密码（不回显，留空不改）/远端路径/设备名 + 保存配置 + 测试连接 + 上次同步 |
@@ -807,12 +808,13 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 - macOS/Linux 实机验证：本机只有 Windows，`keychain-access-groups` 已写进两个 entitlements 但**未在 macOS 上编译验证**。
 - **同步界面文案没接 arb（审计 B-3 要求记账）**：`lib/ui/widgets/sync_settings_block.dart`、同步按钮/预览/报告、设置左栏「同步」这几个字符串目前是**硬编码中文**，没走 `AppLocalizations`。按"i18n 只做中文、`en.arb` 存 `.pending`"的口径这不阻塞发布，但**不要误以为国际化已经做完**——这是待接入项，不是已完成项。
 
-**⑤ 缺陷修复（2026-12-30，按审计《缺陷修复单》A-1 / A-2 / A-4）**
+**⑤ 缺陷修复（2026-12-30，按审计《缺陷修复单》A-1 / A-2 / A-4 / A-5）**
 
 - **A-1 顺序修正**：`sync_service.dart` 的 `apply()` 由"先落本地、后写远端"改为**先写远端、写成功才落本地**。远端 401 / 断网 / 5xx 失败时本地一个字节都不动，因此不需要回滚；412 重新 `prepare()` 也发生在落本地之前，本地仍是干净的。既有单测 `test/sync_failure_paths_test.dart` 守住（写失败 → 本地条目数不变、无新条目）。
 - **A-2 首次上传加条件头**：`sync_backend.dart` 的 `write()` 增加 `createOnly`；`webdav_sync_backend.dart` 在 `createOnly` 时发 `If-None-Match: *`（远端已存在则服务器回 412），文件已存在时仍发 `If-Match`。412 走上层已有的"重 prepare 一次"路径。
 - **A-4 412 重试不再绕过删除确认**：A-1 把写远端提到前面后，412 重 `prepare()` 出来的**第二份计划**可能带删除（另一台设备刚删了歌/歌单）——用户确认过的是第一份，第二份没人看过就直接落本地等于"无声删数据"。现在 `apply()` 在重算后检查 `retry.outcome.removed > 0` 就抛 `SyncConflictException`，界面走已有文案「另一台设备刚同步过，请再点一次同步」；用户再点时 `prepare()` 会走 `hasDeletions` 的预览确认，删除必须在眼前确认过才落。界面与交互零改动。单测：`test/sync_failure_paths_test.dart` 的 `A-4：412 后重算的计划带删除时…`（首次计划 `removed == 0` → 首次写抛 412 → 重读远端含墓碑 → 断言抛冲突、只写 1 次、本地那条还在）；做了变异验证（把守卫注释掉后该用例必红：`Expected: <1> Actual: <2>`，即会写第二次）。
 - **A-3 的前置条件（记给下一轮）**：A-4 修完后 `apply()` 时序又变，将来做墓碑清理时 `syncedUpTo` 只能在"PUT 成功**且** `applyMerged` 成功"之后更新，两个都成功才算这条同步完成。
+- **A-5 歌单内单曲增删会计入计数**：原来 `library_merge.dart` 只对"歌单本身被删"记 `removed++`，**歌单里少一首歌算 0**——后果三条：报告显示「删除 0」而本机实际少了一首；`hasDeletions` 为 false → 删除确认不弹（违反"删除必须预览确认"）；A-4 的守卫看 `removed` 也失明。更静默的一种：歌单级本机赢（`skipped++`）时，里面那首被远端删的仍会落，连"更新"都不报。现在合完歌单内曲目后按**集合差**计入：`removed += 本机可见－合并后可见`、`added += 合并后可见－本机可见`（整只歌单进出仍只算 1，不重复计曲目；歌单本身被删时其曲目不再单独计）。单测：`test/library_merge_test.dart` 第 9/10/11/12 条（远端删曲=removed1、歌单级本机赢+内部删仍 removed1、远端加曲=added1、本机自己删的不算），`test/sync_failure_paths_test.dart` 的 `A-4 补：重算计划里"只有歌单内单曲被删"时…`。变异验证：把两行计数注释掉 → 9/10/11 全部 `Expected: <1> Actual: <0>`、A-4 补测 `Expected: <1> Actual: <2>`（会写第二次），还原即绿。
 - **已知限制（诚实记录）**：若服务器**完全不支持** `If-None-Match`（某些精简 WebDAV），它仍会直接覆盖——这种情况在客户端只能靠"写完读回"发现内容不一致，而读回读到的就是自己写的内容，**无法识别覆盖**。所以"服务器不支持条件头时无并发保护"记为已知限制，不做假装有效的校验。
 - 失败场景证据（实机）：断网一次 + 412 一次，见 §8.12 ⑥。
 

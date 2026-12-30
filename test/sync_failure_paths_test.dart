@@ -216,6 +216,93 @@ void main() {
     );
   });
 
+  test('A-4 补：重算计划里"只有歌单内单曲被删"时，同样必须抛冲突', () async {
+    final local = LocalLibraryService.instance;
+    await local.ensureLoaded();
+
+    const song = Song(
+      id: 'p1',
+      hash: 'pl_keep_1',
+      title: '歌单里的一首',
+      artist: '本机',
+    );
+    final playlist = await local.createPlaylist(
+      'A4 歌单内删除用例',
+      songs: <Song>[song],
+    );
+    expect(local.playlistById(playlist.id), isNotNull);
+
+    final base = local.buildDoc();
+    final minePl = base.playlists.firstWhere((p) => p.id == playlist.id);
+    final futureTs = DateTime.now().millisecondsSinceEpoch + 1000;
+
+    // 第一次读：远端这份歌单比本机旧、里面没有墓碑 → 歌单级本机赢、removed = 0。
+    // 第二次读（412 之后）：歌单级仍然比本机旧（本机赢），但里面那首被远端删了 →
+    // 这正是 A-5 点出的"静默分支"：歌单级 skipped 掩盖了曲目级删除。
+    LibraryDoc remoteDoc({required bool withTombstone}) => LibraryDoc(
+      deviceId: 'dev_remote_0002',
+      updatedAt: 1,
+      liked: base.liked,
+      unliked: base.unliked,
+      playlists: <PlaylistEntry>[
+        PlaylistEntry(
+          id: minePl.id,
+          name: minePl.name,
+          createdAtMs: minePl.createdAtMs,
+          updatedAt: 1,
+          deviceId: 'dev_remote_0002',
+          songs: <SongEntry>[
+            for (final entry in minePl.songs)
+              withTombstone && entry.key == 'kugou|pl_keep_1'
+                  ? entry.copyWith(deleted: true, updatedAt: futureTs)
+                  : entry,
+          ],
+        ),
+      ],
+    );
+
+    var reads = 0;
+    final backend = _StubBackend(
+      onRead: () async {
+        reads++;
+        final doc = remoteDoc(withTombstone: reads > 1);
+        return SyncSnapshot(
+          content: jsonEncode(doc.toSyncJson(exportedAt: futureTs)),
+          etag: '"v$reads"',
+        );
+      },
+      onWrite: (_, {String? ifMatch, bool createOnly = false}) async =>
+          throw const SyncConflictException(),
+    );
+    final service = SyncService(
+      backend: backend,
+      settings: SyncSettingsStore.instance,
+      library: local,
+    );
+
+    final plan = await service.prepare();
+    expect(plan.removed, 0, reason: '第一份计划里歌单内的那首还在，不该报删除');
+    expect(
+      plan.skipped,
+      greaterThan(0),
+      reason: '歌单级是本机赢，第一份计划走的是 skipped 分支',
+    );
+
+    await expectLater(
+      service.apply(plan),
+      throwsA(isA<SyncConflictException>()),
+      reason: '重算后只有歌单内一首被删，也必须抛冲突（A-4 守卫原本对这种情况失明）',
+    );
+    expect(backend.writeCount, 1, reason: '发现要删之后不许再写第二次');
+    expect(
+      local.playlistById(playlist.id)!.songs.any(
+        (item) => LocalLibraryService.keyOf(item) == 'kugou|pl_keep_1',
+      ),
+      isTrue,
+      reason: '未经确认，歌单里的歌不许被删掉',
+    );
+  });
+
   test('A-2：远端不存在时 PUT 带 If-None-Match: *，且不带 If-Match', () async {
     final adapter = _CapturingAdapter(status: 201);
     final dio = _dioWith(adapter);

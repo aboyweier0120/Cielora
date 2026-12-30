@@ -159,6 +159,28 @@ LibraryMergeOutcome mergeLibrary({
     final winner = remoteWins ? theirs : mine;
     final merged = _mergeSongs(winner, remoteWins ? mine.songs : theirs.songs);
     mergedPlaylists.add(merged);
+    // 歌单**里面**的增删也要计数（审计缺陷修复单 A-5）：只统计歌单本身的做法会让
+    // "歌单里少了一首歌"显示成「删除 0」，`hasDeletions` 根本不弹确认，A-4 的守卫
+    // 也看 `removed` 同样失明。
+    //
+    // 计数按**集合差**算（本机可见曲目 vs 合并后可见曲目），不逐条看墓碑：
+    // 墓碑也可能是"本机自己刚删的"，逐条判会把本机自己的删除算成远端删除。
+    // 整只歌单的进出仍然只算 1（新增 1 个歌单 / 删除 1 个歌单），不把里面的歌
+    // 再重复计一遍——曲目差只在"两边都有这个歌单"时才有意义。
+    final mineVisible = <String>{
+      for (final song in mine.songs)
+        if (!mine.deleted && !song.deleted) song.key,
+    };
+    final mergedVisible = <String>{
+      for (final song in merged.songs)
+        if (!merged.deleted && !song.deleted) song.key,
+    };
+    final songsGone = merged.deleted
+        ? 0
+        : mineVisible.difference(mergedVisible).length;
+    final songsFresh = merged.deleted
+        ? 0
+        : mergedVisible.difference(mineVisible).length;
     if (remoteWins) {
       if (merged.deleted && !mine.deleted) {
         removed++;
@@ -168,6 +190,10 @@ LibraryMergeOutcome mergeLibrary({
     } else {
       skipped++;
     }
+    // 歌单级胜负与歌单内的增删是两件事：上面那个 if 决定"歌单本身"怎么记，
+    // 这两行决定"里面的歌"怎么记，互不覆盖。
+    removed += songsGone;
+    added += songsFresh;
   }
 
   return LibraryMergeOutcome(

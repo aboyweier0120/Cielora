@@ -166,4 +166,113 @@ void main() {
     expect(byKey.containsKey('k|b'), isTrue);
     expect(out.merged.updatedAt, 100);
   });
+
+  // ---- A-5：歌单内单曲的增删必须进计数（缺陷修复单 v3）----
+
+  test('9. 歌单内单曲被远端删除：removed=1，且合并结果里那首不可见', () {
+    final out = mergeLibrary(
+      local: _doc(
+        playlists: [
+          _playlist('lp1', 100, songs: [_like('k|a', 10), _like('k|b', 10)]),
+        ],
+      ),
+      remote: _doc(
+        playlists: [
+          _playlist(
+            'lp1',
+            200,
+            device: 'B',
+            songs: [_like('k|a', 10), _like('k|b', 300, device: 'B', deleted: true)],
+          ),
+        ],
+      ),
+      deviceId: 'A',
+    );
+    final visible = {
+      for (final s in out.merged.playlists.single.songs)
+        if (!s.deleted) s.key,
+    };
+    expect(visible, {'k|a'}, reason: '被远端删掉的那首不能出现在可见曲目里');
+    expect(out.removed, 1, reason: '歌单内删掉一首，必须计入删除（原来这里恒为 0）');
+    expect(out.added, 0);
+  });
+
+  test('10. 歌单级本机赢、但里面一首被远端删：仍然 removed=1（防静默分支）', () {
+    final out = mergeLibrary(
+      local: _doc(
+        playlists: [
+          _playlist('lp1', 300, songs: [_like('k|a', 10), _like('k|b', 10)]),
+        ],
+      ),
+      remote: _doc(
+        playlists: [
+          _playlist(
+            'lp1',
+            100,
+            device: 'B',
+            songs: [_like('k|a', 10), _like('k|b', 999, device: 'B', deleted: true)],
+          ),
+        ],
+      ),
+      deviceId: 'A',
+    );
+    // 歌单本身是本机的（名字/时间戳没被远端改），所以只记 skipped；
+    // 但里面的 k|b 被远端删了，这次必须报出来，不能纯静默。
+    expect(out.skipped, 1);
+    expect(out.removed, 1, reason: '歌单级本机赢不代表里面的删除可以不算');
+  });
+
+  test('11. 歌单内远端新增一首：added=1', () {
+    final out = mergeLibrary(
+      local: _doc(
+        playlists: [
+          _playlist('lp1', 300, songs: [_like('k|a', 10)]),
+        ],
+      ),
+      remote: _doc(
+        playlists: [
+          _playlist(
+            'lp1',
+            100,
+            device: 'B',
+            songs: [_like('k|a', 10), _like('k|c', 200, device: 'B')],
+          ),
+        ],
+      ),
+      deviceId: 'A',
+    );
+    expect(out.added, 1, reason: '歌单里多出来的那首要计入新增');
+    expect(out.removed, 0);
+  });
+
+  test('12. 本机自己删的那首不能被算成远端删除（集合差口径）', () {
+    final out = mergeLibrary(
+      local: _doc(
+        playlists: [
+          _playlist(
+            'lp1',
+            300,
+            songs: [_like('k|a', 10), _like('k|b', 400, deleted: true)],
+          ),
+        ],
+      ),
+      remote: _doc(
+        playlists: [
+          _playlist(
+            'lp1',
+            100,
+            device: 'B',
+            songs: [_like('k|a', 10), _like('k|b', 10, device: 'B')],
+          ),
+        ],
+      ),
+      deviceId: 'A',
+    );
+    expect(
+      out.removed,
+      0,
+      reason: '墓碑是本机自己留的，按集合差算本机可见集合里本来就没有它，不该记删除',
+    );
+    expect(out.added, 0);
+  });
 }
