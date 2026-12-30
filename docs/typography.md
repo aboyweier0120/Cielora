@@ -1,59 +1,73 @@
 # 字体方案与合规说明
 
-> 结论先说：当前只用 **Inter**（SIL Open Font License 1.1）承载拉丁字母与数字，中文交给系统字体回退。
-> 应用里 **没有** 任何商业字体，也没有「不可商用」字体，免费发布、开源、商用分发都不侵权。
+> 结论先说：界面字体现由两套**开源字体**随包分发 ——
+> 拉丁/数字用 **Inter**，中文用 **未来荧黑 Glow Sans SC**，两者都是 **SIL Open Font License 1.1**。
+> 可免费商用、可嵌入、可修改、可子集、不可撤销、无署名义务；应用里没有任何商业字体或厂商自有许可字体，
+> 开源发布、四端分发、上架应用商店都不构成侵权。
 
 ## 1. 现状
 
 | 项目 | 内容 |
 | --- | --- |
-| 打包字体 | Inter 400 / 500 / 600 / 700 / 800 / 900（6 个 .ttf，合计约 2.5 MB） |
-| 字体许可 | SIL Open Font License 1.1（可免费商用、可嵌入、可修改、可再分发；仅禁止单独售卖字体本体） |
-| 许可证文件 | `lib/assets/fonts/LICENSE_Inter.txt`，并随安装包以 `LicenseRegistry` 之外的纯文本形式保留在仓库 |
-| 中文 | 不打包，走系统字体（见下方回退链） |
-| 回退链 | `Microsoft YaHei UI` → `Microsoft YaHei` → `PingFang SC` → `Hiragino Sans GB` → `Noto Sans CJK SC` → `Noto Sans SC` → `Source Han Sans SC` → `WenQuanYi Micro Hei` → `sans-serif` |
-| 代码位置 | `lib/ui/app_theme.dart` 的 `AppTheme.fontFamily` / `AppTheme.fontFamilyFallback`；`pubspec.yaml` 的 `flutter: fonts:` |
+| 拉丁/数字 | Inter 400 / 500 / 600 / 700 / 800 / 900（6 个 .ttf，约 2.4 MB） |
+| 中文 | 未来荧黑 Glow Sans SC Normal 400 / 500 / 700（3 个 .otf，约 26 MB） |
+| 字体许可 | 均为 SIL Open Font License 1.1（仅禁止单独售卖字体本体） |
+| 许可证文件 | `lib/assets/fonts/LICENSE_Inter.txt`、`lib/assets/fonts/LICENSE_GlowSans.txt`，同时作为 asset 打进安装包 |
+| 字体栈 | `lib/ui/app_theme.dart` 的 `AppTheme.fontFamily`（`GlowSansSC`）+ `AppTheme.fontFamilyFallback` |
+| 声明位置 | `pubspec.yaml` 的 `flutter: fonts:`（同一 family 下按 `weight` 挂三档） |
 
-为什么中文不打包：一套可用字重的中文字体动辄 8 MB/字重，四字重就是 30 MB+，对一个免费软件的分发包和更新流量都不划算；
-而「拉丁/数字打包 + 中文用系统字体」在视觉上几乎看不出差别，因为界面里的中文主要由系统字体承担，读者本来就熟悉它的字形。
+### 为什么现在把中文也打包进来
 
-## 2. 已移除的字体
+上一版是「拉丁打包 + 中文吃系统字体」，省体积，但四端字形各不相同：Windows 是微软雅黑、macOS 是苹方、
+Android 是 Roboto + Noto CJK，同一套 UI 在四个平台上是四种性格。中文占界面文字量的九成以上，
+所以「观感统一」这件事实际上完全由中文字体决定。用户看过六款候选的真实渲染对比后拍板走 Glow Sans SC：
+几何、开口大、字面略窄，最接近苹方的克制感，且是 OFL——可以随便改、随便裁，没有厂商许可那些附加条件。
 
-底座仓库原先自带 **HarmonyOS Sans SC** 四个字重（约 32 MB）。核查其 `LICENSE_HarmonyOS_Sans.txt` 后确认：
+### 字重只有三档，界面上不要写 600 / 800
 
-- 允许免费商用、允许随软件打包分发，**但要求「在软件中显著声明使用了 HarmonyOS Sans」**；
-- **禁止对字体做任何修改**（也就是说不能裁剪子集）；
-- 字体本体不得单独再分发或售卖。
+荧黑打包了三档静态字重：**400 Regular / 500 Medium / 700 Bold**。代码里原先有 `w600` 与 `w800` 各若干处，
+已统一收敛（`w600 → w500`、`w800 → w700`）。原因不是审美，是渲染质量：
 
-它不算「侵权」，但属于**厂商自有许可**，不是开源许可，且体积大、不能裁剪。为了不让人怀疑「免费软件用了谁的商业字体」，
-本次把它从 `pubspec.yaml` 中摘掉（文件仍留在 `lib/assets/fonts/` 未删除，想切回可直接挂回去）。
+- Flutter 找不到匹配字重时，会**用 400 档做几何加粗**（fake bold / 合成粗体）去凑；
+- 合成加粗在中文字形上表现为笔画糊边、字腔糊死，14px 附近尤其明显（微软雅黑时代已经踩过一次）；
+- 三档覆盖了界面全部层级：正文 400、标签与次级 500、标题与强调 700。再多一档也换不来可读的差异。
 
-## 3. 可选的「不侵权」字体清单
+若要新增字重，**必须同时**在 `pubspec.yaml` 里挂新的 asset + weight，不能只改代码里的数字。
 
-全部为 SIL OFL 或同等宽松许可，可免费商用、可随软件打包、可裁剪子集。
+## 2. 评估过但没采用的字体
 
-| 字体 | 许可 | 中文 | 体积（单字重） | 气质 | 适合度 |
-| --- | --- | --- | --- | --- | --- |
-| **Inter**（当前在用） | OFL 1.1 | 无 | ~0.4 MB | 中性、几何、数字极清楚（时长/码率/音质全靠它） | ★★★★★ 拉丁/数字首选 |
-| **思源黑体 / Noto Sans SC** | OFL 1.1 | 有 | ~9 MB（可裁到 2–3 MB） | 现代无衬线，与液态玻璃很搭 | ★★★★☆ 想要「中文也统一」时选它 |
-| **思源宋体 / Noto Serif SC** | OFL 1.1 | 有 | ~10 MB | 偏文艺、书卷气 | ★★☆☆☆ 做歌词/专辑文案可用，界面不合适 |
-| **霞鹜文楷 LXGW WenKai** | OFL 1.1 | 有 | ~10 MB | 手写楷味、亲和 | ★★☆☆☆ 界面偏软，适合「歌词页」单点使用 |
-| **MiSans** | 小米自有许可（免费商用） | 有 | ~10 MB | 小米系统味，干净 | ★★★☆☆ 可商用但同 HarmonyOS 一样是厂商许可 |
-| **得意黑 Smiley Sans** | OFL 1.1 | 有 | ~2 MB | 斜切、有设计感，标题字 | ★★★☆☆ 只建议 Title 用，正文不适合 |
-| **Maple Mono / JetBrains Mono** | OFL 1.1 | 无 | ~0.2 MB | 等宽、技术感 | ★★★★☆ 若要显示时间码/码率可做 secondary |
-| **HarmonyOS Sans SC** | 华为自有许可 | 有 | ~8 MB/字重 | 中性现代 | ★★☆☆☆ 免费商用但不可修改、需显著声明 |
+| 字体 | 许可 | 结论 |
+| --- | --- | --- |
+| HarmonyOS Sans SC | 华为自有许可：可商用可嵌入，**禁止修改（＝禁止子集）**、需显著声明、**可撤销** | 不用。文件仍在 `lib/assets/fonts/` 但被 `.gitignore` 排除（`HarmonyOS_Sans_SC_*.ttf`），未进包 |
+| MiSans | 小米自有许可：免费商用，**禁止修改** | 不用。同为厂商许可，且 6.2 MB/档 |
+| 阿里巴巴普惠体 3.0 | 阿里自有许可：免费商用，**禁止仿制/转换/反编译/拆分（＝禁子集）** | 不用。24 MB 且不可裁剪 |
+| 思源黑体 / Noto Sans SC | OFL 1.1 | 技术上完全可用，但用户明确不喜欢其字形（偏硬、字面偏宽），已排除 |
+| 思源宋体 / Noto Serif SC | OFL 1.1 | 界面不合适，仅可考虑做歌词/专辑文案的单点装饰 |
+| 霞鹜文楷 LXGW WenKai | OFL 1.1 | 手写楷味，界面偏软，仅适合歌词页 |
+| 苹方 PingFang SC / SF Pro | Apple 专有，仅允许为 Apple 平台设计开发使用 | **侵权，不可打包**。这正是要找替身的原因 |
 
-### 想换中文（示例）
+判断标准只有一条：**能不能改**。厂商「免费商用」通常附带不可修改条款，而中文字体进包几乎必然要做子集裁剪（26 MB → 8 MB），
+不能改就等于不能裁，四端体积没法接受；OFL 则明确允许修改与再分发。
 
-1. 下载 Noto Sans SC 的 `Regular/Medium/Bold` 三个 `.ttf`，放到 `lib/assets/fonts/`；
-2. `pubspec.yaml` 里新增 `family: NotoSansSC` 及三个 `asset` + `weight`；
-3. `lib/ui/app_theme.dart` 把 `fontFamily` 改成 `'NotoSansSC'`，`fontFamilyFallback` 里删掉已经打包的那一项；
-4. `flutter build windows --release` 重新出包（体积会增加约 25–30 MB）。
+## 3. 体积与后续优化
 
-如果只想让中文更统一又不想增重，可保留当前方案，把 Windows 的「微软雅黑」换成系统自带的其他字体做对照，
-但**不建议**为了统一去打包任何厂商自有许可字体——这才是「免费软件被质疑侵权」的高发点。
+当前中文三档合计约 **26 MB**（每档 8.7 MB，已含简体常用字 + 拉丁 + 假名）。这与「四端分发」是当前唯一的体积代价。
 
-## 4. 一句话回答「现在会不会侵权」
+后续若要瘦身，走 OFL 允许的子集：
 
-不会。当前分发的字体只有 Inter（OFL 1.1，明确允许商用与嵌入），其余字形来自用户自己系统里的字体，
+1. 用 `fonttools subset` 保留 GB2312 一级/二级 + 常用标点 + 拉丁区，三档各可压到 2.5–3.5 MB；
+2. 子集之外的生僻字由 `fontFamilyFallback` 回落系统字体（`Microsoft YaHei UI` / `PingFang SC` / `Noto Sans CJK SC` …），不会出现豆腐块；
+3. 代价是极生僻字（多见于小众歌名、人名）字形与其余文字略有差异。是否接受这一步，等体积真正成为问题时再定。
+
+## 4. 想换字体怎么做
+
+1. 下载新字体的 `Regular / Medium / Bold` 三个文件（**先确认许可是 OFL 或允许修改**），放进 `lib/assets/fonts/`；
+2. `pubspec.yaml` 的 `flutter: fonts:` 下新增一个 family，三档分别挂 `weight: 400 / 500 / 700`；
+3. `lib/ui/app_theme.dart` 把 `fontFamily` 改成新 family 名，`fontFamilyFallback` 保留系统字体兜底；
+4. 许可证文件放进 `lib/assets/fonts/` 并加进 `assets:` 列表；
+5. `flutter build windows --release` 重新出包验收（注意检查大标题的负字距是否还合适，不同字体字面宽度差别很大）。
+
+## 5. 一句话回答「现在会不会侵权」
+
+不会。分发的只有 Inter 与未来荧黑，均为 OFL 1.1，明确允许商用、嵌入、修改与再分发；其余字形来自用户自己系统里的字体，
 软件不再分发它们，也不存在「随包分发商业字体」的问题。

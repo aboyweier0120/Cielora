@@ -110,12 +110,16 @@ class AppTheme {
     blurSigma: 22,
   );
 
-  /// 全局界面字体：拉丁字母与数字随应用打包（Inter，OFL-1.1），中文交给系统字体回退。
-  /// 这样既不引入任何商业字体授权风险，也不会为中日韩字形塞进十几 MB 的字体文件。
-  static const fontFamily = 'Inter';
+  /// 全局界面字体：拉丁与中文都随应用打包。
+  /// - 拉丁/数字：Inter（OFL-1.1）
+  /// - 中文：未来荧黑 Glow Sans SC（OFL-1.1，三档静态字重 400/500/700）
+  /// 两者都是 OFL，可商用、可修改、可子集、不可撤销、无需署名，
+  /// 这样三端字形一致，不再各吃一套系统字体。
+  static const fontFamily = 'GlowSansSC';
 
-  /// 中文字形回退链：Windows / macOS / Linux / Android / iOS 依次尝试，均随系统提供。
+  /// 缺字与极少数符号的兜底链：子集之外的生僻字回落系统字体，避免出现豆腐块。
   static const fontFamilyFallback = <String>[
+    'Inter',
     'Microsoft YaHei UI', // Windows
     'Microsoft YaHei',
     'PingFang SC', // macOS / iOS
@@ -185,14 +189,14 @@ class AppTheme {
           labelSmall: const TextStyle(
             fontSize: 10,
             height: 1.2,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             letterSpacing: .2,
           ),
           bodySmall: const TextStyle(fontSize: 12, height: 1.4),
           labelMedium: const TextStyle(
             fontSize: 12,
             height: 1.35,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
           bodyMedium: const TextStyle(fontSize: 14, height: 1.45),
           labelLarge: const TextStyle(
@@ -214,25 +218,25 @@ class AppTheme {
           titleLarge: const TextStyle(
             fontSize: 21,
             height: 1.3,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: -.2,
           ),
           headlineSmall: const TextStyle(
             fontSize: 24,
             height: 1.2,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: -.4,
           ),
           headlineMedium: const TextStyle(
             fontSize: 30,
             height: 1.14,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: -.6,
           ),
           displaySmall: const TextStyle(
             fontSize: 34,
             height: 1.08,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: -.8,
           ),
         )
@@ -255,7 +259,7 @@ class AppTheme {
         titleSpacing: 20,
         titleTextStyle: textTheme.titleLarge?.copyWith(
           color: scheme.onSurface,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
         ),
         iconTheme: IconThemeData(color: scheme.onSurface, size: 22),
         systemOverlayStyle: SystemUiOverlayStyle(
@@ -424,7 +428,7 @@ class AppTheme {
         labelTextStyle: WidgetStatePropertyAll(
           textTheme.labelSmall?.copyWith(
             color: scheme.onSurface,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ),

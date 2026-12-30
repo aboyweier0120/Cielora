@@ -1,7 +1,7 @@
 name: cielora
 description: "Cielora — 插件驱动的跨平台在线音乐播放器"
 publish_to: 'none'
-version: 0.2.9+11
+version: 0.2.10+12
 
 environment:
   sdk: ^3.11.5
@@ -62,9 +62,9 @@ flutter:
     - update.md
     - lib/assets/logo_app.png
     - lib/assets/fonts/LICENSE_Inter.txt
+    - lib/assets/fonts/LICENSE_GlowSans.txt
   fonts:
     # 拉丁/数字：Inter（SIL Open Font License 1.1，可自由商用、可嵌入、可修改）
-    # 中文/日韩：不打包，交给系统字体回退（详见 docs/typography.md）
     - family: Inter
       fonts:
         - asset: lib/assets/fonts/Inter-Regular.ttf
@@ -79,3 +79,14 @@ flutter:
           weight: 800
         - asset: lib/assets/fonts/Inter-Black.ttf
           weight: 900
+    # 中文：未来荧黑 Glow Sans SC（SIL Open Font License 1.1，可商用、可修改、可子集）
+    #   三档静态字重：Regular 400 / Medium 500 / Bold 700。界面上不出现 600 与 800，
+    #   避免引擎去"合成粗体"——中文合成加粗会发糊（详见 docs/typography.md）。
+    - family: GlowSansSC
+      fonts:
+        - asset: lib/assets/fonts/GlowSansSC-Regular.otf
+          weight: 400
+        - asset: lib/assets/fonts/GlowSansSC-Medium.otf
+          weight: 500
+        - asset: lib/assets/fonts/GlowSansSC-Bold.otf
+          weight: 700

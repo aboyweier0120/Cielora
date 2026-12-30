@@ -1025,3 +1025,23 @@ v1 只 WebDAV 一个实现；用户现有配置不动，不换端点、不新增
 | 已发生的变化 | 插件给的官方海报不再作为主图，只在轮换池为空时兜底；因此「KUWO BOARD 热歌榜」那张带大字的图不会再盖住我们自己画的白字 |
 | 实测 | 把本机五条记录的日期从 `2026-12-30` 改成 `2026-12-29` 后重启：应用按 12-30 重算并写回，`daily / roam / hot / new` **四条 URL 全部换新**（`familiar` 未变——收藏只有 4 首，牌堆只有 4 张，允许撞同一张）；`flutter test +681 ~36 -0`、`analyze 0 error / 15 warning`、`build windows EXIT=0` |
 | 已知取舍 | 池子只有 8 张推荐歌单封面时，隔天撞图是必然的（4 槽位 / 8 张牌，两天共 8 次抽取）。要彻底不撞只能扩大池或引入第二来源，本轮不做 |
+
+## 8.20 · 全局中文字体换为「未来荧黑 Glow Sans SC」并随包分发（2026-12-30 用户拍板）
+
+上一版只打包拉丁 Inter，中文吃系统字体，结果 Windows 是雅黑、macOS 是苹方、Android 是 Noto，同一套 UI 在四端是四种性格，
+而界面文字九成是中文，"观感统一"实际完全由中文字体决定。用户在看过六款候选的**真实渲染对比图**与两版真界面预览后拍板荧黑。
+
+| 项 | 口径 |
+|:---|:---|
+| 字体 | 未来荧黑 Glow Sans SC Normal，三档静态字重 **400 Regular / 500 Medium / 700 Bold** |
+| 许可 | SIL OFL 1.1：可商用、可嵌入、可修改、可子集、不可撤销、无署名义务。与 Inter 同许可，`.gitignore` 里只排除了鸿蒙字体（`HarmonyOS_Sans_SC_*.ttf`） |
+| 落盘 | `lib/assets/fonts/GlowSansSC-{Regular,Medium,Bold}.otf`（各约 8.7 MB）+ `LICENSE_GlowSans.txt`（也进 `assets:` 列表，随包分发） |
+| 声明 | `pubspec.yaml` 里同一 `family: GlowSansSC` 下挂三档 `weight`；Flutter 的 `fontFamilyFallback` **不支持按字重选档**，所以"真多档"只能打包声明，不能靠系统字体拼 |
+| 字体栈 | `AppTheme.fontFamily = 'GlowSansSC'`；fallback 首位留 `Inter`，其后仍是 Windows/macOS/Linux/Android/iOS 系统字体，仅供子集外的生僻字兜底 |
+| 字重收敛 | 全工程原先有 `w600`×3、`w800`×5（全在 `app_theme.dart` 的 TextTheme 里），已改为 `w600 → w500`、`w800 → w700`。原因不是审美：Flutter 找不到匹配字重时会**用 400 档做几何加粗**，中文合成粗体表现为笔画糊边、字腔糊死，14 px 附近尤其明显（雅黑时代踩过） |
+| 层级 | 正文 400 / 标签与次级 500 / 标题与强调 700；三档已覆盖界面全部层级，再增档换不来可读差异 |
+| 体积代价 | 中文三档 26 MB，Windows 出包总量 **81.5 MB**（此前约 55 MB）。后续可走 OFL 允许的子集裁到 2.5–3.5 MB/档，缺字由 fallback 兜底 |
+| 实测 | `build\...\Release\data\flutter_assets\lib\assets\fonts\` 下三个 otf 齐全、`FontManifest.json` 登记 `family: GlowSansSC` 三档 weight；`flutter analyze` **0 error / 15 warning**；`flutter test +680 ~36 -1`（唯一失败项 `audio_route_monitor_test` 的"两设备连续移除合并"并行时序 flaky，**单独复跑两次 17 个全过**，与字体无关）；`build windows EXIT=0 87.8 s`；实机截图 `shots/h1_home_dark.png`、`shots/h2_settings.png` |
+| 观感结论 | 首页三卡标题与榜单白字变实（真 Bold，不再是合成）；设置页 14 px 中文不再糊；整体比雅黑略窄、字面偏小，属荧黑特性 |
+| 连带待议 | ①榜单封面标题的 6 版线稿里用户推荐「01 竖排条幅」，但那是用**思源宋 900** 渲染的，思源已否，宋体替代需重议；②荧黑自带的拉丁字形会覆盖 Inter（时间码、`04:24` 这类数字想用 Inter 需单点指定 `fontFamily`）；③是否做子集瘦身，等体积真成问题时再定 |
+| 文档 | `docs/typography.md` 已按新口径重写（含"为什么只有三档""评估过但没采用的六款字体""换字体五步"） |

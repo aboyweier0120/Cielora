@@ -71,3 +71,6 @@ lib/assets/fonts/HarmonyOS_Sans_SC_*.ttf
 
 # 本机验收截图，不进仓库
 shots/
+
+# 字体调研工作区（原始 zip / 九档 otf / 渲染脚本），不进仓库
+_fontkit/
