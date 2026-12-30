@@ -3,6 +3,7 @@ import 'dart:math' show min;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/download_controller.dart';
@@ -66,6 +67,11 @@ class _HomePageV2State extends State<HomePageV2> {
   /// 三排的真实内容（聚合各源榜单与推荐歌单，点播时才去要地址）。
   HomeFeed? _feed;
 
+  /// 三张播放卡的**当天**封面（见 [_resolveCardCovers]）：跨天重算，当天复用。
+  String? _dailyCover;
+  String? _roamCover;
+  String? _familiarCover;
+
   bool get _feedReady => _feed != null && !_feed!.isEmpty;
 
   // ---- 一屏布局的关键尺寸（改这里就能整体缩放首页）----
@@ -126,9 +132,17 @@ class _HomePageV2State extends State<HomePageV2> {
   /// 冷启动时首页可能早于插件就绪，第一趟拿空就直接认输会让首页一直是
   /// 「待接入」，所以空结果最多再补三次（空结果不进缓存）。
   void _loadFeed({bool force = false}) {
-    HomeFeedService.instance.load(force: force).then((feed) {
+    HomeFeedService.instance.load(force: force).then((feed) async {
       if (!mounted) return;
-      setState(() => _feed = feed);
+      // 卡面封面跟着 feed 一起算好再 setState，避免先闪一帧兜底渐变。
+      final covers = await _resolveCardCovers(feed);
+      if (!mounted) return;
+      setState(() {
+        _feed = feed;
+        _dailyCover = covers.$1;
+        _roamCover = covers.$2;
+        _familiarCover = covers.$3;
+      });
       if (feed.isEmpty && _feedRetry < 3) {
         _feedRetry++;
         Future.delayed(const Duration(seconds: 2), () {
@@ -265,38 +279,125 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
-  /// 取前 [max] 首**有封面**的歌的封面 URL（去重），给播放卡的拼贴用。
+  /// 收藏歌曲的封面池（去重、保序）。
   ///
   /// 只取封面、不取歌曲本身：卡面只需要"内容的取样"，不需要把整批队列
   /// 提前装进 widget，避免首页随收藏数量一起变重。
-  static List<String> _coversOf(List<Song> songs, int max) {
+  static List<String> _songCoverPool(Iterable<Song> songs) {
     final urls = <String>[];
     for (final song in songs) {
       final url = song.coverUrl?.trim() ?? '';
       if (url.isEmpty || urls.contains(url)) continue;
       urls.add(url);
-      if (urls.length >= max) break;
     }
     return urls;
   }
 
-  /// 从榜单 / 歌单这类 CatalogItem 里取封面（去重，最多 [max] 张）。
+  /// 榜单 / 歌单这类 CatalogItem 的封面池（去重、保序）。
   ///
   /// 为什么卡面不直接用 Song.coverUrl：各源榜单返回的曲目大多不带封面
-  /// （列表里那些音符占位图就是证据），拿它拼贴只会拼出几块灰底；
+  /// （列表里那些音符占位图就是证据），拿它当卡面只会得到灰底；
   /// 榜单与歌单本身是有封面的，语义上也正好是「这张卡代表的那批内容」。
-  static List<String> _collectionCovers(
-    Iterable<CatalogItem?> items,
-    int max,
-  ) {
+  static List<String> _collectionCoverPool(Iterable<CatalogItem?> items) {
     final urls = <String>[];
     for (final item in items) {
       final url = item?.collection.coverUrl?.trim() ?? '';
       if (url.isEmpty || urls.contains(url)) continue;
       urls.add(url);
-      if (urls.length >= max) break;
     }
     return urls;
+  }
+
+  /// 当天的日期键，格式 `2026-12-30`。
+  ///
+  /// 卡面按天轮换靠它做种子：**同一天内恒定**（不会切一次页换一张图），
+  /// 跨天自然换一张——这正好就是「每日」应有的含义，且不联网、不动缓存。
+  static String _dayKey() {
+    final now = DateTime.now();
+    final month = now.month.toString().padLeft(2, '0');
+    final day = now.day.toString().padLeft(2, '0');
+    return '${now.year}-$month-$day';
+  }
+
+  /// FNV-1a 32 位散列。
+  ///
+  /// 不直接用 `String.hashCode`：Dart 的字符串 hashCode 不保证跨进程稳定，
+  /// 那样会出现"重启后同一天换了一张图"的抖动。
+  static int _seedHash(String value) {
+    var hash = 0x811c9dc5;
+    for (final unit in value.codeUnits) {
+      hash = (hash ^ unit) & 0xFFFFFFFF;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return hash & 0x7FFFFFFF;
+  }
+
+  /// 在长为 [length] 的池里按「[salt] + 当天日期」挑一个下标，池空返回 -1。
+  static int _dayPick(int length, String salt) =>
+      length <= 0 ? -1 : _seedHash('$salt|${_dayKey()}') % length;
+
+  /// 解析三张播放卡的**当天**封面。
+  ///
+  /// 为什么不能只在 build 里按日期算索引：推荐歌单池是每次启动现拉的
+  /// （`CatalogCache` 只有 30 分钟内存缓存、不落盘），池的组成和顺序每次都
+  /// 可能不同，同一个日期算出来的下标就会落到不同的图上——用户会看到
+  /// "同一天重启一次，卡面就换一张"。
+  ///
+  /// 所以这里把「日期 + 选中的 url」写进 prefs（键 `home-card-cover.<slot>`）：
+  /// **当天复用、跨天重算**。这样"一天一张图"是真的成立，且不受音源抖动影响。
+  /// 只写三个短字符串、一天最多写一次，不碰本地库那份大 JSON。
+  Future<(String?, String?, String?)> _resolveCardCovers(HomeFeed feed) async {
+    final day = _dayKey();
+    final sheetPool = _collectionCoverPool(feed.sheets);
+    final likedPool = _songCoverPool(LocalLibraryService.instance.likedSongs);
+
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // prefs 挂了不影响首页：退化成"本次运行内按日期算一张"。
+      prefs = null;
+    }
+
+    final daily = _stickyCover(prefs, 'daily', sheetPool, day);
+    // 漫游避开每日那张：在"去掉每日"的池子里另挑，池只剩一张时允许复用。
+    final roamPool = daily == null
+        ? sheetPool
+        : <String>[
+            for (final url in sheetPool)
+              if (url != daily) url,
+          ];
+    final roam = _stickyCover(
+      prefs,
+      'roam',
+      roamPool.isEmpty ? sheetPool : roamPool,
+      day,
+    );
+    final familiar = _stickyCover(prefs, 'familiar', likedPool, day);
+    return (daily, roam, familiar);
+  }
+
+  /// 取某张卡的当日封面：当天已存过就直接用，否则按日期种子挑一张并存下来。
+  static String? _stickyCover(
+    SharedPreferences? prefs,
+    String slot,
+    List<String> pool,
+    String day,
+  ) {
+    final key = 'home-card-cover.$slot';
+    final saved = prefs?.getString(key);
+    if (saved != null) {
+      final sep = saved.indexOf('|');
+      if (sep > 0 && saved.substring(0, sep) == day) {
+        final url = saved.substring(sep + 1).trim();
+        if (url.isNotEmpty) return url;
+      }
+    }
+    final index = _dayPick(pool.length, slot);
+    if (index < 0) return null;
+    final url = pool[index];
+    prefs?.setString(key, '$day|$url');
+    return url;
   }
 
   // ---------------------------------------------------------------- 版面
@@ -316,14 +417,18 @@ class _HomePageV2State extends State<HomePageV2> {
     final hotSongs = _feed?.hotSongs ?? const <Song>[];
     final newSongs = _feed?.newSongs ?? const <Song>[];
     final likedCount = LocalLibraryService.instance.likedCount;
-    final sheets = _feed?.sheets ?? const <CatalogItem>[];
-    // 卡面拼贴的素材：一律取**推荐歌单纯封面**。
-    // 不用榜单封面（排行卡封面自带「热歌榜」大字，拼进卡面会和卡内标题打架）；
-    // 也不用曲目封面（各源曲目大多不带封面，拼出来是灰块）。
-    final dailyCovers = _collectionCovers(sheets, 3);
-    final roamCovers = sheets.length > 3
-        ? _collectionCovers(sheets.skip(3), 3)
-        : _collectionCovers(sheets.reversed, 3);
+    // 卡面素材：三张卡各取**一张**封面铺满（单图才有"一张剧照"的味道，
+    // 多图拼接会变成相册缩略），按**当天日期**从池里轮换并落盘锁定：
+    // 同一天内恒定（含重启），跨天换一张。取图逻辑见 `_resolveCardCovers`。
+    final dailyCovers = _dailyCover == null
+        ? const <String>[]
+        : <String>[_dailyCover!];
+    final roamCovers = _roamCover == null
+        ? const <String>[]
+        : <String>[_roamCover!];
+    final familiarCovers = _familiarCover == null
+        ? const <String>[]
+        : <String>[_familiarCover!];
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -374,10 +479,7 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF4F6555),
                   Color(0xFF7F9179),
                 ],
-                coverUrls: _coversOf(
-                  LocalLibraryService.instance.likedSongs,
-                  4,
-                ),
+                coverUrls: familiarCovers,
                 onTap: _startFamiliar,
                 onPlay: _startFamiliar,
               ),
@@ -589,7 +691,14 @@ class _PlayCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              // 右侧多留 52：右下角那颗圆钮（视觉 34 + 右边距 10）会盖住底部
+              // 两行文字，熟歌卡那行「从 N 首收藏里抽几首 · 扩到 30 首」曾被压住。
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                52,
+                AppSpacing.lg,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -648,13 +757,20 @@ class _PlayCard extends StatelessWidget {
   }
 }
 
-// ================================================ 播放卡卡面（封面拼贴 + 暗罩）
+// ================================================ 播放卡卡面（单图铺满 + 暗罩）
 
 /// 三张播放卡的卡面。
 ///
-/// 底层永远是兜底渐变（图还没下完时不会白闪），上面按 `coverUrls` 均分铺成
-/// 一条竖条墙，再叠一层卡的主色相（alpha .30）把几张大头贴统一到同一个调子，
-/// 最后由卡片自身那层自上而下的黑色渐变负责文字可读性。
+/// 2026-12-30 二次调整（用户口径）：**单张封面铺满**，不做多图拼接。
+/// 拼接版有两个硬毛病：① 多图在卡里会被切成各自一条，像"相册缩略"，
+/// 比不上单图满铺的那种"一张剧照"的味道；② 横向 `Row` 里的 `Image` 只受
+/// `Expanded` 约束宽度、不吃高度，图按自身比例摆放，卡上下就会露出兜底
+/// 渐变色条（用户看到的那圈廉价色边就是这个）。所以这里直接
+/// `Positioned.fill` + `BoxFit.cover`，保证图真的铺满整张卡。
+///
+/// 层次：兜底渐变（图没下完/挂了时不白闪）→ 单图铺满 →
+/// 卡主色相的薄暗罩（alpha .30，统一三张卡的调子）→
+/// 卡片自身那层自上而下的黑罩（负责白色文字可读性）。
 class _PlayCardBackdrop extends StatelessWidget {
   const _PlayCardBackdrop({required this.colors, required this.coverUrls});
 
@@ -663,10 +779,13 @@ class _PlayCardBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final urls = <String>[
-      for (final u in coverUrls)
-        if (u.trim().isNotEmpty) u.trim(),
-    ].take(4).toList(growable: false);
+    String? url;
+    for (final raw in coverUrls) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      url = trimmed;
+      break;
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -679,25 +798,22 @@ class _PlayCardBackdrop extends StatelessWidget {
             ),
           ),
         ),
-        if (urls.isNotEmpty)
-          Row(
-            children: [
-              for (final url in urls)
-                Expanded(
-                  child: Image.network(
-                    url,
-                    fit: BoxFit.cover,
-                    filterQuality: FilterQuality.low,
-                    // 单张封面挂了不能把整张卡变成灰块，直接露出下面的兜底渐变。
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-            ],
+        if (url != null)
+          Positioned.fill(
+            child: Image.network(
+              url,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.low,
+              // 封面挂了不能把整张卡变成灰块，露出下面的兜底渐变即可。
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
           ),
-        if (urls.isNotEmpty)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.first.withValues(alpha: .30),
+        if (url != null)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.first.withValues(alpha: .30),
+              ),
             ),
           ),
       ],
