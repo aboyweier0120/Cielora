@@ -8,5 +8,10 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- 跨设备同步密码存 flutter_secure_storage（Keychain），与 Release.entitlements 保持一致 -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)io.github.aboyweier0120.cielora</string>
+	</array>
 </dict>
 </plist>

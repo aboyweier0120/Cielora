@@ -131,7 +131,9 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
   Future<void> _importAudioFiles({List<String>? droppedPaths}) async {
     var paths = droppedPaths;
     if (paths == null) {
-      final picked = await FilePicker.pickFiles(
+      // file_picker 11.x 返回 FilePickerResult?（12.x 直接返回 List<PlatformFile>），
+      // 这里统一摊成文件列表，后续逻辑与版本无关。
+      final picked = (await FilePicker.pickFiles(
         dialogTitle: '导入音频文件',
         allowMultiple: true,
         type: FileType.custom,
@@ -148,7 +150,9 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
           'aiff',
           'aif',
         ],
-      );
+      ))
+          ?.files ??
+          const <PlatformFile>[];
       paths = picked.map((file) => file.path).whereType<String>().toList();
     }
     if (paths.isEmpty) return;

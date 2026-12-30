@@ -32,10 +32,11 @@ class PlatformFileDialog {
         title: dialogTitle,
       );
     }
+    // file_picker 11.x 的 saveFile 没有 mimeType 参数（12.x 才有），
+    // 本机因 flutter_secure_storage 与 win32 版本约束只能停在 11.x，这里不再传。
     final uri = await FilePicker.saveFile(
       fileName: fileName,
       bytes: bytes,
-      mimeType: mimeType,
       dialogTitle: dialogTitle,
     );
     return uri?.toString();

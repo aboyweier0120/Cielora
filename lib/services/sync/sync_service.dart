@@ -1,0 +1,141 @@
+import 'dart:convert';
+
+import '../../models/library_doc.dart';
+import '../library_merge.dart';
+import '../local_library_service.dart';
+import 'sync_backend.dart';
+import 'sync_settings.dart';
+
+/// 跨设备同步的执行流程（任务书 §7 批 4 的核心）。
+///
+/// 两步走，**不许合成一步**：
+///   1. [prepare]：读远端 → 合并 → 出"待应用"的计划（含新增/更新/删除/跳过计数）；
+///   2. [apply]：用户确认过预览之后，才把结果应用回本地并写回远端。
+///
+/// 为什么必须拆：合并结果里可能带"删除"（别的设备删了歌/删了歌单），
+/// 不预览就落地等于让远程数据直接删本地数据，用户会认为"我的收藏丢了"。
+class SyncService {
+  SyncService({
+    required this.backend,
+    required this.settings,
+    LocalLibraryService? library,
+  }) : library = library ?? LocalLibraryService.instance;
+
+  final SyncBackend backend;
+  final SyncSettingsStore settings;
+  final LocalLibraryService library;
+
+  /// 读远端 + 合并，产出计划。远端没有文件时按"空文档"合并（等于全量上传本地）。
+  Future<SyncPlan> prepare() async {
+    await library.ensureLoaded();
+    await settings.ensureLoaded();
+    final local = library.buildDoc();
+    final snapshot = await backend.read();
+    final remote = _decodeRemote(snapshot);
+    final outcome = mergeLibrary(
+      local: local,
+      remote: remote,
+      deviceId: local.deviceId,
+    );
+    return SyncPlan(
+      outcome: outcome,
+      remoteEtag: snapshot.etag,
+      remoteExisted: snapshot.exists,
+    );
+  }
+
+  /// 应用计划：先落本地，再写远端；写时用 [SyncPlan.remoteEtag] 做 `If-Match`。
+  ///
+  /// 412（别的设备在这中间同步过）→ 重新 prepare 一次再写；第二次仍冲突就
+  /// 如实抛 [SyncConflictException]，交给界面提示"另一台设备刚同步过，请再点一次"。
+  Future<SyncReport> apply(SyncPlan plan) async {
+    var current = plan;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await library.applyMerged(current.outcome.merged);
+      final payload = current.outcome.merged.toSyncJson(
+        exportedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      try {
+        await backend.write(_encode(payload), ifMatch: current.remoteEtag);
+        final report = SyncReport(
+          added: current.outcome.added,
+          updated: current.outcome.updated,
+          removed: current.outcome.removed,
+          skipped: current.outcome.skipped,
+        );
+        await settings.save(
+          settings.config.value.copyWith(
+            lastSyncAt: DateTime.now().millisecondsSinceEpoch,
+            lastResult: report.summary,
+          ),
+        );
+        return report;
+      } on SyncConflictException {
+        if (attempt == 1) rethrow;
+        // 远端被别的设备改过：重新读一次、再合并一次，然后重写。
+        current = await prepare();
+      }
+    }
+    throw const SyncConflictException();
+  }
+
+  LibraryDoc _decodeRemote(SyncSnapshot snapshot) {
+    if (!snapshot.exists) {
+      return LibraryDoc(deviceId: '', updatedAt: 0);
+    }
+    final doc = LibraryDoc.tryDecode(snapshot.content);
+    if (doc == null) {
+      throw const SyncFailure(
+        '远端文件不是 Cielora 的同步文件，或内容已损坏；为了不覆盖它，本次同步已停止',
+      );
+    }
+    return doc;
+  }
+
+  String _encode(Map<String, dynamic> payload) {
+    // 统一由 LibraryDoc 负责序列化，避免"本地一份、同步一份"两套字段。
+    return jsonEncode(payload);
+  }
+}
+
+/// 待应用的计划（预览用）。
+class SyncPlan {
+  const SyncPlan({
+    required this.outcome,
+    required this.remoteEtag,
+    required this.remoteExisted,
+  });
+
+  final LibraryMergeOutcome outcome;
+  final String? remoteEtag;
+  final bool remoteExisted;
+
+  int get added => outcome.added;
+  int get updated => outcome.updated;
+  int get removed => outcome.removed;
+  int get skipped => outcome.skipped;
+
+  /// 有删除才需要用户在预览里点一次确认。
+  bool get hasDeletions => removed > 0;
+
+  String get summary => '新增 $added · 更新 $updated · 删除 $removed · 跳过 $skipped';
+}
+
+/// 同步结果。
+class SyncReport {
+  const SyncReport({
+    required this.added,
+    required this.updated,
+    required this.removed,
+    required this.skipped,
+  });
+
+  final int added;
+  final int updated;
+  final int removed;
+  final int skipped;
+
+  String get summary => '新增 $added · 更新 $updated · 删除 $removed · 跳过 $skipped';
+
+  bool get changedAnything => added + updated + removed > 0;
+}

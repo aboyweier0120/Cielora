@@ -11,6 +11,7 @@ import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/song_action_sheets.dart';
 import '../widgets/song_actions.dart';
+import '../widgets/sync_actions.dart';
 import '../widgets/toast.dart';
 import 'local_playlist_page.dart';
 import 'login_page.dart';
@@ -897,25 +898,26 @@ class _QQPlaceholder extends StatelessWidget {
   }
 }
 
-/// 「同步到云端」：未登录置灰；已登录但目前没有可写的云端口
-/// （网易云的「我喜欢」写接口还没接）——按真实情况说明，不做假成功。
+/// 「同步到我的设备」：跨设备同步本地收藏与歌单（v1 走 WebDAV）。
+///
+/// 口径（2026-12-30 拍板，审计早前"删掉这个按钮/改名从网易云导入"两说**作废**）：
+/// - 搬的是**本机的收藏与本地歌单**，跟网易云/QQ 账号无关，所以未登录也能点；
+/// - 只要没配置过同步，点它就跳设置「同步」，不弹"请先登录"；
+/// - 真正执行在 [runSyncFlow]：读远端 → 合并 → 有删除先预览 → 应用 → 出计数报告。
 class _SyncButton extends StatelessWidget {
   const _SyncButton({required this.loggedIn});
 
+  /// 保留这个参数只为让账号卡布局和"未登录"文案对齐；同步本身不依赖登录。
   final bool loggedIn;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: loggedIn
-          ? '网易云的「我喜欢」写接口还没接，现在没有可写的云端目标'
-          : '登录后才能同步',
+      message: '在你的设备间同步收藏与歌单',
       child: OutlinedButton.icon(
-        onPressed: () => Toast.info(
-          loggedIn ? '网易云写入接口还没接，暂时无法同步' : '请先登录网易云',
-        ),
-        icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-        label: const Text('同步到云端'),
+        onPressed: () => runSyncFlow(context),
+        icon: const Icon(Icons.sync_rounded, size: 16),
+        label: const Text('同步到我的设备'),
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 34),
           padding: const EdgeInsets.symmetric(horizontal: 12),

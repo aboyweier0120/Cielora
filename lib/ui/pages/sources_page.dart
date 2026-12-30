@@ -576,10 +576,13 @@ class _SourcesPageState extends State<SourcesPage> {
 
   Future<bool> _pickFile({SourceType? forcedType}) async {
     try {
-      final picked = await FilePicker.pickFiles(
+      // file_picker 11.x 返回 FilePickerResult?，摊平成文件列表再用。
+      final picked = (await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const <String>['js', 'json', 'txt'],
-      );
+      ))
+              ?.files ??
+          const <PlatformFile>[];
       if (picked.isEmpty) return false;
       final file = picked.first;
       if (file.path == null) {
@@ -737,10 +740,12 @@ class _SourcesPageState extends State<SourcesPage> {
 
   Future<bool> _pickAutoFile() async {
     try {
-      final picked = await FilePicker.pickFiles(
+      final picked = (await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const <String>['js', 'json', 'txt'],
-      );
+      ))
+              ?.files ??
+          const <PlatformFile>[];
       if (picked.isEmpty) return false;
       final file = picked.first;
       if (file.path == null) {
@@ -1627,10 +1632,12 @@ class _SourcesPageState extends State<SourcesPage> {
   /// 选一个本地的洛雪脚本文件并导入。
   Future<void> _pickLxFile() async {
     try {
-      final picked = await FilePicker.pickFiles(
+      final picked = (await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const <String>['js', 'txt'],
-      );
+      ))
+              ?.files ??
+          const <PlatformFile>[];
       if (picked.isEmpty) return;
       final path = picked.first.path;
       if (path == null) {

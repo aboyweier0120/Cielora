@@ -299,7 +299,7 @@
 | FR-07.5 | 导出 / 导入：整包导出收藏+歌单+历史为单文件，可跨设备导入（见 §4.16） | P1 | 待开发 |
 | FR-07.6 | 入口位置：**「最近播放」是一级导航第四格**（2026-12-28 已定四格：首页 / 发现 / 最近播放 / 我的）；收藏、自建歌单、本地音乐收在「我的」页分段，**同一内容不在两处重复入口** | P0 | **已完成**（2026-12-29）：底栏四格 `app_shell.dart`（首页 0 / 发现 1 / 最近 2 / 我的 3）+ 中央唱片键；我的页三段。注意 `app_shell.dart` 里 `2026-12-28 之前` 的历史注释仍写「三项」，以代码为准 |
 | FR-07.7 | 播放历史保留上限，超出自动裁剪，页面不做分页 | P1 | **已完成（2026-12-30）**：上限常量 `playback_history_service.dart:21 maxRecords`，`record()` 裁剪、页面 `_limit` 直接取该常量、副标题由常量派生。**上限实测定为 500**：Q1 原定 1000，但 `tool/history_cost_probe.dart` 实测 1000 条 ≈ **24.5ms**、500 条 ≈ **18.5ms**，都超 16ms，且主因是 shared_preferences 每次 `setString` 重写整个 prefs 文件（2663889B），与条数无关 → 按"超时就退回 500"的约定退回 500。**页面不做分页、首屏给全量**（原"首屏 200 + 加载更多"方案作废：`getHistory` 本来就整份解码后 `take(limit)`，省不到性能，反而引入三类边界 bug）。后续待拍板：把历史搬出 prefs 到独立 JSON 文件，才能真正把写入压到 16ms 以下（见 §8.11 ④） |
-| FR-07.8 | 跨设备同步（原「同步到云端」）：本地收藏/歌单在多台自己的设备之间同步，**不写任何音乐平台** | P0 | **进行中（2026-12-30 批 1 完成）**：按钮文案改「同步到我的设备」；本地库已升级 v2 结构（`local_library_v2`，带 `schemaVersion`/`deviceId`/每条 `updatedAt`+`deleted`），为 merge 与 WebDAV 打底。只读云端、不做任何回写接口 |
+| FR-07.8 | 跨设备同步（原「同步到云端」）：本地收藏/歌单在多台自己的设备之间同步，**不写任何音乐平台** | P0 | **已完成（2026-12-30 批 1–4 全部落地）**：按钮文案「同步到我的设备」；本地库 v2（`local_library_v2`，`schemaVersion`/`deviceId`/每条 `updatedAt`+`deleted`）；merge 纯函数 + 8 条单测；`SyncBackend` + WebDAV（v1 唯一实现，`If-Match` 防覆盖）；设置第 9 分类「同步」；有删除才弹预览确认。**实机端到端已通**（远端新增 → 本地合并「新增 1」，再点两次收敛到「更新 0」）。**没有**任何回写网易云/QQ 的能力、不存第三方 cookie/token、无后台/定时/启动即同步。墓碑 90 天清理仍未做，见 §8.12 ④ |
 
 ### 4.8 本地音乐
 
@@ -766,7 +766,52 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 
   结论两条：① 按约定把上限从 1000 退回 **500**（`maxRecords = 500`），页面与文案自动跟随；② **500 也不达标**，因为主因是 `shared_preferences` 在 Windows 每次 `setString` 都重写整个 prefs 文件（现役 2663889B），与历史条数无关——要真正达标必须把播放历史搬出 prefs 到独立 JSON 文件（只重写约 300–600KB），**这一项不在任务书 4 批范围内，等拍板**。
 - `record()` 已加 `Stopwatch` 日志 `[History] record <us> len=<n> cap=<上限>` 与静态量 `PlaybackHistoryService.lastWriteMicroseconds`，真机切歌即可在日志里看到真实单次耗时。
-- 同步端到端：批 3/4 具备条件后，远端新增 → 本地合并至少实测一遍。
+- 同步端到端（**已实测，2026-12-30**）：见下方 §8.12。
+
+### 8.12 跨设备同步落地（批 3 + 批 4，2026-12-30）
+
+**① 代码位置**
+
+| 文件 | 职责 |
+|:---|:---|
+| `lib/services/sync/sync_backend.dart` | 后端抽象：`read()` / `write(ifMatch)` / `test()`，快照带 `content`/`etag`/`exists`；异常分三类 `SyncAuthException`（账号错）/ `SyncConflictException`（412）/ `SyncFailure`（其余，带人话 message） |
+| `lib/services/sync/webdav_sync_backend.dart` | v1 **唯一**实现（dio）。GET 404 = 远端还没有文件；PUT 带 `If-Match`，412 抛冲突、409 提示目录不存在；`test()` 走 `PROPFIND Depth:0`；错误文案经 `redactedUri` 去掉 userInfo，**不打印凭据** |
+| `lib/services/sync/sync_settings.dart` | `SyncConfig`（serverUrl/username/remotePath 默认 `cielora/sync.json`/deviceName/lastSyncAt/lastResult）存 prefs `sync_config`；密码单独走 `flutter_secure_storage` 的 `cielora.sync.password`，只在使用前读一次 |
+| `lib/services/sync/sync_service.dart` | `prepare()`（读远端 → `mergeLibrary` → 出计划）与 `apply(plan)`（先 `applyMerged` 落本地 → 再写远端；412 时重 prepare 一次，第二次仍冲突就抛给界面） |
+| `lib/ui/widgets/sync_actions.dart` | `buildSyncBackend()` + `runSyncFlow()`：未配置 → Toast + 跳设置「同步」；有删除才弹确认（`showChoiceDialog`，**不用 AlertDialog**）；成功后 Toast 报「新增 X · 更新 Y · 删除 Z · 跳过 N」 |
+| `lib/ui/widgets/sync_settings_block.dart` | 设置第 9 分类内容：服务器地址/用户名/密码（不回显，留空不改）/远端路径/设备名 + 保存配置 + 测试连接 + 上次同步 |
+| `lib/ui/settings_section.dart`、`settings_page.dart` | 枚举加 `sync`（storage 之后、diagnostics 之前）；`app_zh.arb` 加 `settingsSync` |
+| `lib/ui/pages/playlists_hub_page.dart` | 我的页按钮文案改「同步到我的设备」（`Icons.sync_rounded`），未配置时点它自己跳设置 |
+
+**② 与任务书的两处偏差（如实记录）**
+
+- **依赖降级**：本机 VS 没装 ATL（缺 `atlstr.h`），`flutter_secure_storage` 的 Windows 原生实现编不过；而 `file_picker 12.x`（`win32 ^6`）与 `flutter_secure_storage 9.x`（`win32 ^5`）依赖冲突。取舍：`flutter_secure_storage 9.2.4` + `file_picker 11.0.3`，并在仓库内保留一份**只改 ATL 依赖、不改逻辑**的 `packages/flutter_secure_storage_windows`（§8.13）。代价：`platform_file_dialog.dart` / `local_songs_page.dart` / `sources_page.dart` 三处按 11.x API 摊平 `?.files`（12.x 才有的 `mimeType` 参数不再传），代码里已就地写明回退条件。
+- **修了一处同步不收敛的实现缺陷**：合并结果要求"胜出条目保留自己的 `deviceId`"，但 `buildDoc()` 原来一律写本机号，于是远端那份永远旧设备号、本地永远新设备号，`updatedAt` 相同落到比 `deviceId` → 远端每轮都"胜出"，明明没改动也报「更新 1」。已在 `local_library_service.dart` 增加 `_likedDev/_unlikedDev/_playlistDev/_songDev` 四张来源表，`_adoptDoc` 记录、`buildDoc` 回吐、`toggle`/`_addSongs`/`_touchPlaylist` 写本机号；回归用例 `test/library_sync_idempotent_test.dart`（2 条）守住。
+
+**③ 实测（2026-12-30，Windows release + 本机假 WebDAV）**
+
+- 假服务：`tool/fake_webdav.dart`（GET/PUT/PROPFIND，校验 `If-Match`，不匹配回 412），种子文件 = 本地库 + 一首本地不存在的「远端新增测试曲」。
+- 首次同步：服务端日志 `GET → PUT(If-Match "v1") → stored 55225 bytes, etag v2`；界面 Toast「同步完成：**新增 1 · 更新 0 · 删除 0 · 跳过 4**」；我的页收藏由 4 首变 5 首，第 5 首是「远端新增测试曲」。
+- 修复前连点：第二次仍是「更新 1」（即上面那条缺陷）；修复后连点两次：**「新增 0 · 更新 0 · 删除 0 · 跳过 7」**，收敛。
+- 「测试连接」：`PROPFIND` 通过 → Toast「连接正常」+ 结果行「连接正常：http://127.0.0.1:18081/cielora/sync.json」（不带凭据）。
+- 设置「同步」页实机可见：地址/账号/密码（占位「只存本机加密存储」）/远端路径/设备名 + 保存配置 + 测试连接 + 「上次同步 12-30 16:55 · 新增 1 · 更新 0 · 删除 0 · 跳过 4」。
+- 截图：`shots/b3_mine.png`、`b3_sync_toast.png`、`b3_sync_settings.png`、`b3_test_conn.png`、`b3_sync_idem2.png`（修复前）、`b3_sync_fix2.png`（修复后收敛）。
+
+**④ 仍未做（明确列出）**
+
+- **墓碑 90 天清理**：本轮只做到"墓碑写、随同步传播"，**清理步骤没写**（任务书要求"清理放同步成功后、不在启动时清"，得先有"该条曾成功同步过一次"的标记，本轮没有这个标记，硬清会删掉还没传播出去的删除）。→ 未做。
+- **后台/定时/启动即同步**：按禁止清单**没有做**，只有用户点按钮才跑。
+- **第二个 SyncBackend**（S3/坚果云专用等）：按口径 v1 只一个实现，没做。
+- macOS/Linux 实机验证：本机只有 Windows，`keychain-access-groups` 已写进两个 entitlements 但**未在 macOS 上编译验证**。
+
+### 8.13 本机构建坑与仓库补丁（2026-12-30）
+
+| 坑 | 现象 | 处置（已入库） |
+|:---|:---|:---|
+| 插件符号链接创建失败 | `flutter pub get`/`build` 报 `Failed to create a link at ...\.plugin_symlinks\<plugin> ... errno=2`，报错插件名每轮变一个，实际链接存在、手工再建报 "path already exists"；每次运行只推进一个插件 | `tool/fix_plugin_links.ps1`：按 `.flutter-plugins-dependencies` 给 windows/linux/macos/ios 四平台预建 **junction**（`mklink /J`，不需要管理员）。`pub get` 之后再跑一次，`build` 才能穿过链接阶段 |
+| `mpv-dev-*.7z` 完整性校验失败 | `flutter clean` 清掉 `build/` 后重新编，CMake 用 `file(DOWNLOAD)` 拉 GitHub 只有 0 字节 → `Integrity check failed` | 用代理手动落包到 `build/windows/x64/mpv-dev-x86_64-20230924-git-652a1dd.7z`（MD5 `cd738e16e2a19626d7cfa48801524f8c`），`curl.exe -L --ssl-no-revoke --proxy http://127.0.0.1:7890`；`--ssl-no-revoke` 是本机 schannel 吊销检查离线导致的必需参数 |
+| `CMakeCache` 的 install 前缀被写成 `C:/Program Files/cielora` | 编译通过但 `INSTALL.vcxproj` 失败：`file cannot create directory: C:/Program Files/cielora` | 把 `build/windows/x64/CMakeCache.txt` 里的 `CMAKE_INSTALL_PREFIX` 改回 `D:/dev/Cielora/build/windows/x64/runner/Release` 再编 |
+| 无 ATL | `flutter_secure_storage_windows_plugin.cpp: atlstr.h 找不到` | 仓库内补丁版 `packages/flutter_secure_storage_windows`（仅把 `CA2W`/`CW2A` 换成 `MultiByteToWideChar`/`WideCharToMultiByte`），根 `pubspec.yaml` 用 `dependency_overrides` 指过去，细节见该目录 `PATCH-NOTES.md` |
 
 ---
 

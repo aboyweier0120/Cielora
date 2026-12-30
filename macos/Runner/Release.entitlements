@@ -3,5 +3,12 @@
 <plist version="1.0">
 <dict>
 	<!-- 独立分发（Ad-hoc 签名 / DMG）不启用 App Sandbox，确保自定义下载目录、~/Music 本地扫描与访达定位跨重启持续生效 -->
+	<!-- 跨设备同步的密码存 flutter_secure_storage（Keychain）。即使当前未开沙盒，
+	     这条 keychain-access-groups 也要在，否则一旦将来开沙盒或换签名方式，
+	     Keychain 条目会读不回来（密码等于丢了）。 -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)io.github.aboyweier0120.cielora</string>
+	</array>
 </dict>
 </plist>

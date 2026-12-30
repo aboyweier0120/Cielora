@@ -1,7 +1,7 @@
 name: cielora
 description: "Cielora — 插件驱动的跨平台在线音乐播放器"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.11.5
@@ -26,9 +26,10 @@ dependencies:
   connectivity_plus: ^7.3.1
   url_launcher: ^6.3.2
   dio: ^5.7.0
+  flutter_secure_storage: ^9.2.2
   path_provider: ^2.1.5
   image_picker: ^1.1.2
-  file_picker: ^12.0.0
+  file_picker: ^11.0.3
   flutter_lyric: ^3.0.7
   permission_handler: ^13.0.1
   lpinyin: ^2.0.3
@@ -39,6 +40,12 @@ dependencies:
   quickjs_engine: ^0.3.0
   pointycastle: ^4.0.0
   media_kit_libs_windows_audio: ^1.0.9
+
+# 本机 Visual Studio 没装 ATL（缺 atlstr.h），flutter_secure_storage_windows 的官方原生实现编不过。
+# 这里用仓库内 packages/ 的补丁版：把 CA2W / CW2A 换成 Win32 转换 API，其余逻辑不动（见该目录 README 的「本仓库改动」）。
+dependency_overrides:
+  flutter_secure_storage_windows:
+    path: packages/flutter_secure_storage_windows
 
 dev_dependencies:
   shared_preferences_platform_interface: ^2.4.2

@@ -12,6 +12,7 @@ enum SettingsSection {
   appearance,
   local,
   storage,
+  sync,
   diagnostics,
   about,
 }

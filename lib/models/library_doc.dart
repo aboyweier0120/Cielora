@@ -18,8 +18,19 @@ const int kLibrarySchemaVersion = 1;
 /// 同步文件里 `app` 字段的固定值，用于识别"这是 Cielora 的同步文件"。
 const String kLibraryAppTag = 'cielora';
 
+/// 收藏 / 取消收藏 / 歌单内歌曲共用的条目接口。
+///
+/// 合并（`lib/services/library_merge.dart`）只关心这四项元信息，
+/// 不关心 `song` 内容，所以抽一个接口让三类条目共用同一套比较规则。
+abstract class LibraryEntry {
+  String get key;
+  int get updatedAt;
+  String get deviceId;
+  bool get deleted;
+}
+
 /// 收藏 / 取消收藏 / 歌单内歌曲共用的条目。
-class SongEntry {
+class SongEntry implements LibraryEntry {
   SongEntry({
     required this.key,
     required this.updatedAt,
@@ -68,7 +79,7 @@ class SongEntry {
 }
 
 /// 取消过收藏的 key（没有歌曲内容，只有 key 与元信息）。
-class KeyEntry {
+class KeyEntry implements LibraryEntry {
   KeyEntry({
     required this.key,
     required this.updatedAt,

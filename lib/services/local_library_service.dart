@@ -50,6 +50,15 @@ class LocalLibraryService extends ChangeNotifier {
   /// 歌单内歌曲的更新时间：playlistId -> (key -> updatedAt)。
   final Map<String, Map<String, int>> _songAt = <String, Map<String, int>>{};
 
+  /// 条目"最后是谁改的"：同步合并要求胜出条目保留自己的 deviceId，
+  /// 否则同一台机器每次 `buildDoc()` 都把它改成本机号，另一台设备就会
+  /// 每轮同步都把它算成"更新"，形成永远收敛不了的假更新。
+  final Map<String, String> _likedDev = <String, String>{};
+  final Map<String, String> _unlikedDev = <String, String>{};
+  final Map<String, String> _playlistDev = <String, String>{};
+  final Map<String, Map<String, String>> _songDev =
+      <String, Map<String, String>>{};
+
   /// 墓碑：已删除的歌单 / 歌单内已移除的歌。
   final List<PlaylistEntry> _deletedPlaylists = <PlaylistEntry>[];
   final Map<String, List<SongEntry>> _songTombs = <String, List<SongEntry>>{};
@@ -209,12 +218,16 @@ class LocalLibraryService extends ChangeNotifier {
       if (_likedKeys.add(key)) {
         _likedSongs.add(song);
         _likedAt[key] = entry.updatedAt;
+        _likedDev[key] = entry.deviceId;
       }
     }
 
     for (final entry in doc.unliked) {
       if (entry.deleted) continue;
-      if (_unlikedKeys.add(entry.key)) _unlikedAt[entry.key] = entry.updatedAt;
+      if (_unlikedKeys.add(entry.key)) {
+        _unlikedAt[entry.key] = entry.updatedAt;
+        _unlikedDev[entry.key] = entry.deviceId;
+      }
     }
 
     for (final entry in doc.playlists) {
@@ -224,6 +237,7 @@ class LocalLibraryService extends ChangeNotifier {
       }
       final songs = <Song>[];
       final at = <String, int>{};
+      final dev = <String, String>{};
       final tombs = <SongEntry>[];
       for (final songEntry in entry.songs) {
         if (songEntry.deleted) {
@@ -234,8 +248,9 @@ class LocalLibraryService extends ChangeNotifier {
         final song = Song.fromCache(songEntry.song!);
         if (song.hash.isEmpty && song.id.isEmpty) continue;
         songs.add(song);
-        at[songEntry.key.isEmpty ? keyOf(song) : songEntry.key] =
-            songEntry.updatedAt;
+        final songKey = songEntry.key.isEmpty ? keyOf(song) : songEntry.key;
+        at[songKey] = songEntry.updatedAt;
+        dev[songKey] = songEntry.deviceId;
       }
       _playlists.add(
         LocalPlaylist(
@@ -246,7 +261,9 @@ class LocalLibraryService extends ChangeNotifier {
         ),
       );
       _playlistAt[entry.id] = entry.updatedAt;
+      _playlistDev[entry.id] = entry.deviceId;
       _songAt[entry.id] = at;
+      _songDev[entry.id] = dev;
       if (tombs.isNotEmpty) _songTombs[entry.id] = tombs;
     }
   }
@@ -265,7 +282,7 @@ class LocalLibraryService extends ChangeNotifier {
         SongEntry(
           key: keyOf(song),
           updatedAt: _likedAt[keyOf(song)] ?? now,
-          deviceId: _deviceId,
+          deviceId: _likedDev[keyOf(song)] ?? _deviceId,
           song: song.toCache(),
         ),
     ];
@@ -274,7 +291,7 @@ class LocalLibraryService extends ChangeNotifier {
         KeyEntry(
           key: key,
           updatedAt: _unlikedAt[key] ?? now,
-          deviceId: _deviceId,
+          deviceId: _unlikedDev[key] ?? _deviceId,
         ),
     ];
     final playlists = <PlaylistEntry>[
@@ -284,7 +301,7 @@ class LocalLibraryService extends ChangeNotifier {
           name: playlist.name,
           createdAtMs: playlist.createdAtMs,
           updatedAt: _playlistAt[playlist.id] ?? playlist.createdAtMs,
-          deviceId: _deviceId,
+          deviceId: _playlistDev[playlist.id] ?? _deviceId,
           songs: <SongEntry>[
             for (final song in playlist.songs)
               SongEntry(
@@ -292,7 +309,8 @@ class LocalLibraryService extends ChangeNotifier {
                 updatedAt:
                     _songAt[playlist.id]?[keyOf(song)] ??
                     playlist.createdAtMs,
-                deviceId: _deviceId,
+                deviceId:
+                    _songDev[playlist.id]?[keyOf(song)] ?? _deviceId,
                 song: song.toCache(),
               ),
             ...?_songTombs[playlist.id],
@@ -320,13 +338,19 @@ class LocalLibraryService extends ChangeNotifier {
       _likedSongs.insert(0, song);
       _likedKeys.add(key);
       _likedAt[key] = now;
-      if (_unlikedKeys.remove(key)) _unlikedAt.remove(key);
+      _likedDev[key] = _deviceId;
+      if (_unlikedKeys.remove(key)) {
+        _unlikedAt.remove(key);
+        _unlikedDev.remove(key);
+      }
     } else {
       _likedSongs.removeWhere((item) => keyOf(item) == key);
       _likedKeys.remove(key);
       _likedAt.remove(key);
+      _likedDev.remove(key);
       _unlikedKeys.add(key);
       _unlikedAt[key] = now;
+      _unlikedDev[key] = _deviceId;
     }
     notifyListeners();
     try {
@@ -336,17 +360,48 @@ class LocalLibraryService extends ChangeNotifier {
       if (liked) {
         _likedKeys.remove(key);
         _likedAt.remove(key);
+        _likedDev.remove(key);
         _likedSongs.removeWhere((item) => keyOf(item) == key);
       } else {
         _likedKeys.add(key);
         _likedAt[key] = now;
+        _likedDev[key] = _deviceId;
         _unlikedKeys.remove(key);
         _unlikedAt.remove(key);
+        _unlikedDev.remove(key);
       }
       notifyListeners();
       rethrow;
     }
     return liked;
+  }
+
+  /// 把合并结果整体应用回本地库（批 2 的 `applyMerged`）。
+  ///
+  /// 只在用户确认过预览之后调用；内部是"整体替换内存 → 落盘"，
+  /// 不做增量写，避免合并结果与内存状态出现半更新。
+  Future<void> applyMerged(LibraryDoc doc) async {
+    await ensureLoaded();
+    _likedSongs.clear();
+    _likedKeys.clear();
+    _unlikedKeys.clear();
+    _playlists.clear();
+    _likedAt.clear();
+    _unlikedAt.clear();
+    _playlistAt.clear();
+    _songAt.clear();
+    _likedDev.clear();
+    _unlikedDev.clear();
+    _playlistDev.clear();
+    _songDev.clear();
+    _deletedPlaylists.clear();
+    _songTombs.clear();
+    if (doc.deviceId.isNotEmpty && _deviceId.isEmpty) {
+      _deviceId = doc.deviceId;
+    }
+    _adoptDoc(doc);
+    notifyListeners();
+    await _persist();
   }
 
   Future<void> _persist() {
@@ -413,6 +468,7 @@ class LocalLibraryService extends ChangeNotifier {
     _addSongs(playlist, songs);
     _playlists.add(playlist);
     _playlistAt[playlist.id] = now.millisecondsSinceEpoch;
+    _playlistDev[playlist.id] = _deviceId;
     notifyListeners();
     await _persist();
     return playlist;
@@ -470,6 +526,8 @@ class LocalLibraryService extends ChangeNotifier {
     _playlists.remove(playlist);
     _playlistAt.remove(id);
     _songAt.remove(id);
+    _playlistDev.remove(id);
+    _songDev.remove(id);
     final tombs = _songTombs.remove(id);
     _deletedPlaylists.add(
       PlaylistEntry(
@@ -490,12 +548,14 @@ class LocalLibraryService extends ChangeNotifier {
     final existing = <String>{for (final song in playlist.songs) keyOf(song)};
     final now = DateTime.now().millisecondsSinceEpoch;
     final at = _songAt.putIfAbsent(playlist.id, () => <String, int>{});
+    final dev = _songDev.putIfAbsent(playlist.id, () => <String, String>{});
     var added = 0;
     for (final song in songs) {
       final key = keyOf(song);
       if (existing.add(key)) {
         playlist.songs.add(song);
         at[key] = now;
+        dev[key] = _deviceId;
         added++;
       }
     }
@@ -504,6 +564,7 @@ class LocalLibraryService extends ChangeNotifier {
 
   void _touchPlaylist(LocalPlaylist playlist) {
     _playlistAt[playlist.id] = DateTime.now().millisecondsSinceEpoch;
+    _playlistDev[playlist.id] = _deviceId;
   }
 
   void _tombstoneSong(String playlistId, String key, Song song) {
@@ -518,6 +579,7 @@ class LocalLibraryService extends ChangeNotifier {
       ),
     );
     _songAt[playlistId]?.remove(key);
+    _songDev[playlistId]?.remove(key);
   }
 }
 

@@ -163,6 +163,12 @@ abstract class AppLocalizations {
   /// **'存储'**
   String get settingsStorage;
 
+  /// No description provided for @settingsSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步'**
+  String get settingsSync;
+
   /// No description provided for @settingsDiagnostics.
   ///
   /// In zh, this message translates to:

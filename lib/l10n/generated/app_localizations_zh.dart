@@ -45,6 +45,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsStorage => '存储';
 
   @override
+  String get settingsSync => '同步';
+
+  @override
   String get settingsDiagnostics => '诊断';
 
   @override

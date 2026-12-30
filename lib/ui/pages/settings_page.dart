@@ -27,6 +27,7 @@ import '../adaptive_layout.dart';
 import '../widgets/desktop_player_bar.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/settings_tiles.dart';
+import '../widgets/sync_settings_block.dart';
 import '../widgets/window_controls.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
@@ -103,6 +104,11 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       (id: SettingsSection.local, label: t.settingsDownload, icon: Icons.download_outlined),
       (id: SettingsSection.storage, label: t.settingsStorage, icon: Icons.storage_outlined),
+      (
+        id: SettingsSection.sync,
+        label: t.settingsSync,
+        icon: Icons.sync_rounded,
+      ),
       (
         id: SettingsSection.diagnostics,
         label: t.settingsDiagnostics,
@@ -252,6 +258,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _localSectionChildren(context);
       case SettingsSection.storage:
         return _storageSectionChildren(context);
+      case SettingsSection.sync:
+        return const [SyncSettingsBlock()];
       case SettingsSection.diagnostics:
         return _diagnosticsSectionChildren(context);
       case SettingsSection.about:
