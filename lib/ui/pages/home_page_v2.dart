@@ -1,4 +1,4 @@
-import 'dart:math';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
@@ -13,9 +13,10 @@ import '../../models/music_models.dart';
 import '../../services/app_events.dart';
 import '../../services/cache_service.dart';
 import '../../services/daily_mix_service.dart';
+import '../../services/familiar_mix_service.dart';
 import '../../services/home_feed_service.dart';
+import '../../services/local_library_service.dart';
 import '../../services/music_api.dart';
-import '../../services/playback_history_service.dart';
 import '../../sources/catalog_aggregator.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
@@ -35,8 +36,8 @@ import '../navigation/content_route.dart';
 /// 3. 热歌榜整行、**横向可滑**；新歌榜与推荐歌单各占半栏、各自横向可滑。
 ///    行尾露半张卡告诉用户「还有更多」，翻页箭头放在标题行右侧，不遮挡卡片。
 ///
-/// 这一版仍是版面骨架：熟歌模式已接本地播放历史真开播，其余两张与三个模块的
-/// 取数留到「音源打通」阶段接入。
+/// 这一版仍是版面骨架：熟歌模式已按「收藏池 + 歌手/专辑扩相似」真开播，私人漫游
+/// 与三个模块的取数留到后续阶段接入。
 class HomePageV2 extends StatefulWidget {
   const HomePageV2({
     super.key,
@@ -62,9 +63,6 @@ class HomePageV2 extends StatefulWidget {
 }
 
 class _HomePageV2State extends State<HomePageV2> {
-  List<Song> _history = const <Song>[];
-  bool _loadingHistory = true;
-
   /// 三排的真实内容（聚合各源榜单与推荐歌单，点播时才去要地址）。
   HomeFeed? _feed;
 
@@ -95,17 +93,21 @@ class _HomePageV2State extends State<HomePageV2> {
   @override
   void initState() {
     super.initState();
-    PlaybackHistoryService.revision.addListener(_reloadHistory);
     AppEvents.sourceStatusRevision.addListener(_onSourcesChanged);
-    _reloadHistory();
+    // 收藏数要在卡片副标题上实时反映（点红心后回首页不该还是旧文案）。
+    LocalLibraryService.instance.addListener(_onLibraryChanged);
     _loadFeed();
   }
 
   @override
   void dispose() {
-    PlaybackHistoryService.revision.removeListener(_reloadHistory);
     AppEvents.sourceStatusRevision.removeListener(_onSourcesChanged);
+    LocalLibraryService.instance.removeListener(_onLibraryChanged);
     super.dispose();
+  }
+
+  void _onLibraryChanged() {
+    if (mounted) setState(() {});
   }
 
   /// 音源增删/启停后重取三排：旧榜单可能来自已经关掉的插件。
@@ -133,16 +135,6 @@ class _HomePageV2State extends State<HomePageV2> {
           if (mounted && !_feedReady) _loadFeed(force: true);
         });
       }
-    });
-  }
-
-  void _reloadHistory() {
-    PlaybackHistoryService().getHistory(limit: 80).then((songs) {
-      if (!mounted) return;
-      setState(() {
-        _history = songs;
-        _loadingHistory = false;
-      });
     });
   }
 
@@ -207,19 +199,39 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
-  void _startFamiliar() {
-    if (_loadingHistory) {
-      Toast.info('正在读取播放记录…');
+  bool _familiarPending = false;
+
+  /// 熟歌卡（用户 2026-12-29 定口径、2026-12-30 重写）：
+  /// **收藏是唯一来源**，不再拿播放历史凑数。从整个收藏里随机抽 N 首（N∈[1,15]，
+  /// 抽到收藏总数就等于全入列）当种子，剩下的位置按歌手 / 专辑扩相似补齐到 30 首。
+  Future<void> _startFamiliar() async {
+    if (_familiarPending) return;
+    final likedCount = LocalLibraryService.instance.likedCount;
+    if (likedCount == 0) {
+      Toast.info('还没有收藏。先去把喜欢的歌点个心，熟歌模式才凑得动');
       return;
     }
-    if (_history.isEmpty) {
-      Toast.info('还没有播放记录，先听几首歌再来');
-      return;
+    _familiarPending = true;
+    Toast.info('正在凑熟歌…');
+    try {
+      final mix = await FamiliarMixService.build();
+      if (!mounted) return;
+      if (mix.isEmpty) {
+        Toast.info(mix.hint ?? '熟歌模式这次没凑出歌单');
+        return;
+      }
+      final queue = mix.songs;
+      widget.player.playSong(queue.first, queue: queue);
+      Toast.success(
+        mix.hint == null
+            ? '熟歌模式：收藏 ${mix.seedCount} 首 + 相似 ${queue.length - mix.seedCount} 首'
+            : mix.hint!,
+      );
+    } catch (e) {
+      if (mounted) Toast.info('熟歌模式取不到：$e');
+    } finally {
+      _familiarPending = false;
     }
-    final pool = List<Song>.from(_history)..shuffle(Random());
-    final queue = pool.take(30).toList(growable: false);
-    widget.player.playSong(queue.first, queue: queue);
-    Toast.success('熟歌模式：${queue.length} 首');
   }
 
   void _startRoam() {
@@ -269,6 +281,7 @@ class _HomePageV2State extends State<HomePageV2> {
     final compact = bp == SkeletonBreakpoint.compact;
     final hotSongs = _feed?.hotSongs ?? const <Song>[];
     final newSongs = _feed?.newSongs ?? const <Song>[];
+    final likedCount = LocalLibraryService.instance.likedCount;
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -309,7 +322,9 @@ class _HomePageV2State extends State<HomePageV2> {
                 icon: Icons.history_rounded,
                 label: '熟歌',
                 title: '熟歌模式',
-                caption: _history.isEmpty ? '先听几首歌再来' : '只放你听过的和收藏的',
+                caption: likedCount == 0
+                    ? '先收藏几首喜欢的歌'
+                    : '从 $likedCount 首收藏里抽几首 · 扩到 30 首',
                 colors: const [
                   Color(0xFF2D3B33),
                   Color(0xFF4F6555),
