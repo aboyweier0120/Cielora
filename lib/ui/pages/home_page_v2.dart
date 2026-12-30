@@ -265,6 +265,40 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
+  /// 取前 [max] 首**有封面**的歌的封面 URL（去重），给播放卡的拼贴用。
+  ///
+  /// 只取封面、不取歌曲本身：卡面只需要"内容的取样"，不需要把整批队列
+  /// 提前装进 widget，避免首页随收藏数量一起变重。
+  static List<String> _coversOf(List<Song> songs, int max) {
+    final urls = <String>[];
+    for (final song in songs) {
+      final url = song.coverUrl?.trim() ?? '';
+      if (url.isEmpty || urls.contains(url)) continue;
+      urls.add(url);
+      if (urls.length >= max) break;
+    }
+    return urls;
+  }
+
+  /// 从榜单 / 歌单这类 CatalogItem 里取封面（去重，最多 [max] 张）。
+  ///
+  /// 为什么卡面不直接用 Song.coverUrl：各源榜单返回的曲目大多不带封面
+  /// （列表里那些音符占位图就是证据），拿它拼贴只会拼出几块灰底；
+  /// 榜单与歌单本身是有封面的，语义上也正好是「这张卡代表的那批内容」。
+  static List<String> _collectionCovers(
+    Iterable<CatalogItem?> items,
+    int max,
+  ) {
+    final urls = <String>[];
+    for (final item in items) {
+      final url = item?.collection.coverUrl?.trim() ?? '';
+      if (url.isEmpty || urls.contains(url)) continue;
+      urls.add(url);
+      if (urls.length >= max) break;
+    }
+    return urls;
+  }
+
   // ---------------------------------------------------------------- 版面
 
   @override
@@ -282,6 +316,14 @@ class _HomePageV2State extends State<HomePageV2> {
     final hotSongs = _feed?.hotSongs ?? const <Song>[];
     final newSongs = _feed?.newSongs ?? const <Song>[];
     final likedCount = LocalLibraryService.instance.likedCount;
+    final sheets = _feed?.sheets ?? const <CatalogItem>[];
+    // 卡面拼贴的素材：一律取**推荐歌单纯封面**。
+    // 不用榜单封面（排行卡封面自带「热歌榜」大字，拼进卡面会和卡内标题打架）；
+    // 也不用曲目封面（各源曲目大多不带封面，拼出来是灰块）。
+    final dailyCovers = _collectionCovers(sheets, 3);
+    final roamCovers = sheets.length > 3
+        ? _collectionCovers(sheets.skip(3), 3)
+        : _collectionCovers(sheets.reversed, 3);
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -302,6 +344,7 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF5B6F8C),
                   Color(0xFF8B9DB5),
                 ],
+                coverUrls: dailyCovers,
                 onTap: _openDaily,
                 onPlay: _playDaily,
               ),
@@ -315,6 +358,7 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF6B4A63),
                   Color(0xFF9A7288),
                 ],
+                coverUrls: roamCovers,
                 onTap: _startRoam,
                 onPlay: _startRoam,
               ),
@@ -330,6 +374,10 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF4F6555),
                   Color(0xFF7F9179),
                 ],
+                coverUrls: _coversOf(
+                  LocalLibraryService.instance.likedSongs,
+                  4,
+                ),
                 onTap: _startFamiliar,
                 onPlay: _startFamiliar,
               ),
@@ -434,6 +482,7 @@ class _PlayCardData {
     required this.title,
     required this.caption,
     required this.colors,
+    this.coverUrls = const <String>[],
     required this.onTap,
     required this.onPlay,
   });
@@ -445,7 +494,18 @@ class _PlayCardData {
 
   final String title;
   final String caption;
+
+  /// 卡面兜底色。拼贴图没取到（无封面 / 全部加载失败）时退回这组渐变，
+  /// 保证卡片永远不是一块空白。
   final List<Color> colors;
+
+  /// 卡面拼贴用的封面 URL（1–4 张）。
+  ///
+  /// 2026-12-30（甲）：三张播放卡原来是纯色渐变，和下面热歌榜/新歌榜的
+  /// 真实封面放在一起显得"廉价"。改成用**该卡将要播放的那批内容的封面**
+  /// 拼成一条竖条墙，再压一层同色相的暗罩统一色调 —— 卡的语义没变，
+  /// 只是卡面从"色块"变成"内容的取样"。
+  final List<String> coverUrls;
 
   /// 点卡身：进页面，**不**起播（用户 2026-12-29 定稿）。
   final VoidCallback onTap;
@@ -514,14 +574,9 @@ class _PlayCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: data.colors,
-                ),
-              ),
+            _PlayCardBackdrop(
+              colors: data.colors,
+              coverUrls: data.coverUrls,
             ),
             const DecoratedBox(
               decoration: BoxDecoration(
@@ -589,6 +644,63 @@ class _PlayCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ================================================ 播放卡卡面（封面拼贴 + 暗罩）
+
+/// 三张播放卡的卡面。
+///
+/// 底层永远是兜底渐变（图还没下完时不会白闪），上面按 `coverUrls` 均分铺成
+/// 一条竖条墙，再叠一层卡的主色相（alpha .30）把几张大头贴统一到同一个调子，
+/// 最后由卡片自身那层自上而下的黑色渐变负责文字可读性。
+class _PlayCardBackdrop extends StatelessWidget {
+  const _PlayCardBackdrop({required this.colors, required this.coverUrls});
+
+  final List<Color> colors;
+  final List<String> coverUrls;
+
+  @override
+  Widget build(BuildContext context) {
+    final urls = <String>[
+      for (final u in coverUrls)
+        if (u.trim().isNotEmpty) u.trim(),
+    ].take(4).toList(growable: false);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: colors,
+            ),
+          ),
+        ),
+        if (urls.isNotEmpty)
+          Row(
+            children: [
+              for (final url in urls)
+                Expanded(
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.low,
+                    // 单张封面挂了不能把整张卡变成灰块，直接露出下面的兜底渐变。
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+            ],
+          ),
+        if (urls.isNotEmpty)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.first.withValues(alpha: .30),
+            ),
+          ),
+      ],
     );
   }
 }
