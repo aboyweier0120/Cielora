@@ -10,6 +10,7 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
+import '../../services/playback_history_service.dart';
 import 'artist_detail_page.dart';
 import '../navigation/content_route.dart';
 
@@ -41,7 +42,9 @@ class PlaybackHistoryPage extends StatefulWidget {
 
 class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
   Future<List<Song>>? _future;
-  final _limit = 200;
+
+  /// 页面上限与存储上限同一个常量（1000），不做分页、首屏给全量。
+  final _limit = PlaybackHistoryService.maxRecords;
 
   @override
   void initState() {
@@ -146,7 +149,8 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
                 // 内层路由的标题归外壳顶栏（「← 最近播放」），页内只留副标题 + 操作。
                 showTitle: !widget.titleInTopBar,
                 showBack: widget.titleInTopBar ? false : null,
-                subtitle: '按时间倒序排，最多 200 首',
+                subtitle:
+                    '按时间倒序排，最多 ${PlaybackHistoryService.maxRecords} 首',
                 count: loading ? null : songs.length,
                 actions: [
                   IconButton(

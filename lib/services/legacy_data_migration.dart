@@ -32,40 +32,66 @@ class LegacyDataMigration {
   /// 搬迁完成后写在新目录里的标记文件，避免每次启动重复复制。
   static const String markerFileName = '.legacy-data-migrated';
 
+  /// macOS 侧的旧 Bundle ID：macOS 的 Application Support 目录名就是 Bundle ID，
+  /// 改名前后一共出现过这两个（先 Sonora 包，再 Cielora 包），都试一遍，
+  /// 不存在的自然跳过。
+  static const List<String> legacyMacBundleIds = <String>[
+    'io.github.xweier.sonora',
+    'io.github.xweier.cielora',
+  ];
+
   /// 是否真的跑过一次搬迁（供诊断页/日志展示）。
   static bool migratedThisRun = false;
 
   static Future<void> runIfNeeded() async {
-    // 只有 Windows 的目录名跟着 CompanyName 走；其它端没有存量用户，
-    // 也没有旧目录，直接跳过，免得在 macOS/iOS 上误判。
-    if (kIsWeb || !Platform.isWindows) return;
+    // Windows：目录名跟着 Runner.rc 的 CompanyName 走（%APPDATA%\公司\产品）。
+    // macOS：目录名就是 Bundle ID（Application Support/Bundle ID）。
+    // 其它端（linux 未发布、iOS 沙盒、Web 无 FS）没有存量旧目录，直接跳过。
+    if (kIsWeb || (!Platform.isWindows && !Platform.isMacOS)) return;
 
     try {
       final supportDir = await getApplicationSupportDirectory();
       final newDir = supportDir.path;
-      final roaming = Directory(newDir).parent.parent.path;
-      final oldDir = '$roaming\\$legacyCompany\\$productName';
-
-      final marker = File('$newDir\\$markerFileName');
+      final marker = File(_join(newDir, markerFileName));
       if (marker.existsSync()) return;
 
-      final old = Directory(oldDir);
-      if (!old.existsSync()) return;
+      final candidates = <String>[
+        if (Platform.isWindows)
+          _join(
+            Directory(newDir).parent.parent.path,
+            legacyCompany,
+            productName,
+          ),
+        if (Platform.isMacOS)
+          for (final bundleId in legacyMacBundleIds)
+            _join(Directory(newDir).parent.path, bundleId),
+      ];
 
-      // 新目录已经有 prefs 说明用户已经在新版本里用过并产生了数据，
-      // 这时候再复制会把老状态覆盖回来，只补不覆盖即可。
-      final copied = await _copyTree(old, Directory(newDir));
-      await marker.writeAsString(
-        'from=$oldDir\nat=${DateTime.now().toIso8601String()}\nfiles=$copied\n',
-      );
-      migratedThisRun = true;
-      debugPrint(
-        '[Cielora][migration] 已从 $oldDir 搬迁 $copied 个文件到 $newDir',
-      );
+      for (final oldDir in candidates) {
+        final old = Directory(oldDir);
+        if (!old.existsSync()) continue;
+        // 只补不覆盖：新目录已有 prefs 时不会把老状态覆盖回来。
+        final copied = await _copyTree(old, Directory(newDir));
+        await marker.writeAsString(
+          'from=$oldDir\nat=${DateTime.now().toIso8601String()}\n'
+          'files=$copied\n',
+        );
+        migratedThisRun = true;
+        debugPrint(
+          '[Cielora][migration] 已从 $oldDir 搬迁 $copied 个文件到 $newDir',
+        );
+        return;
+      }
     } catch (error) {
       // 搬迁失败不能拦住启动：最坏情况只是看不到老数据。
       debugPrint('[Cielora][migration] 数据搬迁失败：$error');
     }
+  }
+
+  static String _join(String base, [String? a, String? b]) {
+    final sep = Platform.pathSeparator;
+    final parts = <String>[base, if (a != null) a, if (b != null) b];
+    return parts.join(sep);
   }
 
   /// 递归复制，`只补不覆盖`：目标已存在的文件保持原样。
@@ -76,7 +102,7 @@ class LegacyDataMigration {
       final name = entity.uri.pathSegments.isEmpty
           ? entity.path.split(Platform.pathSeparator).last
           : entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
-      final target = '${to.path}\\$name';
+      final target = _join(to.path, name);
       if (entity is Directory) {
         count += await _copyTree(entity, Directory(target));
       } else if (entity is File) {

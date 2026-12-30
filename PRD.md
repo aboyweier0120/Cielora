@@ -298,8 +298,8 @@
 | FR-07.4 | 数据存**本地**（不上云、不同步），格式为本地数据库或结构化文件 | P0 | **已完成**（2026-12-29）：历史、收藏、本地歌单、本地音乐四项全部落 `shared_preferences` + JSON 串行写队列，不再依赖云端 |
 | FR-07.5 | 导出 / 导入：整包导出收藏+歌单+历史为单文件，可跨设备导入（见 §4.16） | P1 | 待开发 |
 | FR-07.6 | 入口位置：**「最近播放」是一级导航第四格**（2026-12-28 已定四格：首页 / 发现 / 最近播放 / 我的）；收藏、自建歌单、本地音乐收在「我的」页分段，**同一内容不在两处重复入口** | P0 | **已完成**（2026-12-29）：底栏四格 `app_shell.dart`（首页 0 / 发现 1 / 最近 2 / 我的 3）+ 中央唱片键；我的页三段。注意 `app_shell.dart` 里 `2026-12-28 之前` 的历史注释仍写「三项」，以代码为准 |
-| FR-07.7 | 播放历史保留上限（如最近 1000 条），超出自动裁剪 | P1 | **部分完成**：`playback_history_service.dart:14 _maxRecords = 500` 已有上限 + 写入即裁剪，**上限值是 500，与本文档口径 1000 不符**（待定：改 500→1000 或本文档改 500） |
-| FR-07.8 | **手动同步到云端**：本地收藏单向追加到网易云「我喜欢」，只在用户点按钮时执行，只增不删，结果汇总展示 | P0 | **部分完成**（2026-12-29）：按钮已在「我的 → 账号卡」就位并置灰说明；网易云「我喜欢」写接口未接（等真实写入通道） |
+| FR-07.7 | 播放历史保留上限，超出自动裁剪，页面不做分页 | P1 | **已完成（2026-12-30）**：上限常量 `playback_history_service.dart:21 maxRecords`，`record()` 裁剪、页面 `_limit` 直接取该常量、副标题由常量派生。**上限实测定为 500**：Q1 原定 1000，但 `tool/history_cost_probe.dart` 实测 1000 条 ≈ **24.5ms**、500 条 ≈ **18.5ms**，都超 16ms，且主因是 shared_preferences 每次 `setString` 重写整个 prefs 文件（2663889B），与条数无关 → 按"超时就退回 500"的约定退回 500。**页面不做分页、首屏给全量**（原"首屏 200 + 加载更多"方案作废：`getHistory` 本来就整份解码后 `take(limit)`，省不到性能，反而引入三类边界 bug）。后续待拍板：把历史搬出 prefs 到独立 JSON 文件，才能真正把写入压到 16ms 以下（见 §8.11 ④） |
+| FR-07.8 | 跨设备同步（原「同步到云端」）：本地收藏/歌单在多台自己的设备之间同步，**不写任何音乐平台** | P0 | **进行中（2026-12-30 批 1 完成）**：按钮文案改「同步到我的设备」；本地库已升级 v2 结构（`local_library_v2`，带 `schemaVersion`/`deviceId`/每条 `updatedAt`+`deleted`），为 merge 与 WebDAV 打底。只读云端、不做任何回写接口 |
 
 ### 4.8 本地音乐
 
@@ -713,7 +713,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 
 | # | 问题 | 证据 | 处置口径 |
 |:---|:---|:---|:---|
-| 1 | 播放历史三套数：存 500 / 页面只读 200 / PRD 写 1000；**第 201–500 条存在但界面永远看不到，且没有"加载更多"** | `lib/services/playback_history_service.dart:14`（`_maxRecords = 500`）、`:66`（超限 `sublist(0, 500)`）；`lib/ui/pages/playback_history_page.dart:44`（`_limit = 200`）、`:149`（副标题硬编码「最多 200 首」）；`PRD.md:301` FR-07.7 | 收口到一个常量：上限 **1000**、首屏 **200**、底部「加载更多 200」，副标题文案由常量派生 |
+| 1 | 播放历史三套数：存 500 / 页面只读 200 / PRD 写 1000；**第 201–500 条存在但界面永远看不到，且没有"加载更多"** | `lib/services/playback_history_service.dart:14`（`_maxRecords = 500`）、`:66`（超限 `sublist(0, 500)`）；`lib/ui/pages/playback_history_page.dart:44`（`_limit = 200`）、`:149`（副标题硬编码「最多 200 首」）；`PRD.md:301` FR-07.7 | **已收口（2026-12-30）**：三处（存储 / 页面 / 文案）统一到 `PlaybackHistoryService.maxRecords` 一个常量，**页面不分页、首屏全量**；常量值经实测定为 **500**（1000 条 24.5ms、500 条 18.5ms，均超 16ms，主因是整份 prefs 重写而非条数）。落地见 §8.11 |
 | 2 | 本地收藏/歌单是裸 key 存储，无 `schemaVersion`；刚做完数据目录搬迁，风险升高 | `lib/services/local_library_service.dart:22-24`（`local_liked_songs` / `local_unliked_keys` / `local_playlists`） | 写入格式包一层 `{schemaVersion, items}`；读时按版本分发迁移；解析失败**只读不覆盖**并在界面提示"数据格式过旧" |
 | 3 | 没有整包导出/导入（只有歌单级 `playlist_export.dart` / `playlist_import_service.dart`），换端/换包名只能靠手工 | 同上文件清单 | 新增 `data_export_service.dart`，与 #2 共用同一 `schemaVersion` 常量；导出内容含收藏 / 歌单 / 历史 / 设置 |
 | 4 | 三个入口死链（登录 / 导入歌单 / 歌单写入导出） | `lib/config/app_config.dart:58-63` 抛 `StateError`；`hasBuiltinApi` 仅在 `app_config.dart` 内部使用（:24、:58），UI 不引用 | **不修 `apiUri`**（那会破坏空壳合规）。按产品口径二选一：A 接插件通道（多数 MusicFree 插件无写接口，可能长期无解）／**B 未登录态收起入口 + 一句说明**（改动面最小） |
@@ -721,6 +721,53 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 **④ 保留但降级的事项**：无障碍（`Semantics` 仅 22 处）、裸色 274 / 裸时长 141、5 个巨文件 —— 统一放进美化期按页收口，不为拆而拆，不单开一轮。
 
 **⑤ 流程补强（已写入纠偏指令 v2）**：开场报 HEAD；每条带 `文件:行` 或复现路径；P0 必须可复现，不可复现降 P2 并注明；UI 结论区分桌面/移动；不改架构只给增量；结尾三段（P0 ≤ 3 / 按投入产出排期 / 已核对无问题）；**所有数字附命令**；**引用对方结论附原句**；冲突先报不开工。
+
+### 8.11 本地库 v2 与跨设备同步（2026-12-30，批 1 落地）
+
+审计端《跨设备同步任务书 v1》§7 把工作切成 4 批，**不许跳批**：批 1 本地库 v2 结构 → 批 2 merge 纯函数 + 8 单测 → 批 3 SyncBackend + WebDAV → 批 4 按钮改名 + 预览 + 报告。本节记录批 1 的落地口径。
+
+**① 存储结构（唯一写入目标 `local_library_v2`）**
+
+```json
+{"schemaVersion":1,"deviceId":"dev_xxx","updatedAt":1735000000000,
+ "liked":[{"key":"kugou|hash","updatedAt":1735000000000,"deviceId":"dev_xxx","song":{...}}],
+ "unliked":[{"key":"kugou|hash","updatedAt":...,"deviceId":...}],
+ "playlists":[{"id":"lp_xxx","name":"...","createdAtMs":...,"updatedAt":...,"deviceId":...,
+   "songs":[{"key":"...","updatedAt":...,"deviceId":...,"song":{...}}]}]}
+```
+
+- 结构定义放在 `lib/models/library_doc.dart`（`LibraryDoc` / `SongEntry` / `KeyEntry` / `PlaylistEntry`），**同步文件与本地库同构**——同步文件就是同一个类多序列化出 `app` + `exportedAt` 两个字段（`toSyncJson()`），不写两套结构。
+- `key` 复用 `LocalLibraryService.keyOf()`（`local_library_service.dart:71`，规则 `音源|hash小写`，hash 空则 `音源|id:xx`）。
+- `deviceId` 首次生成后写进文档（`dev_<毫秒36进制>_<随机>`），合并时用来打破"时间戳完全相同"的平局。
+- **删除写墓碑**（`deleted: true`）而不是把条目抹掉：否则另一台设备同步上来会把删掉的歌带回来。墓碑保留 **90 天**，且只在"该条曾成功同步过一次"之后才允许清；清理放在同步成功后的维护步骤里，**不在启动时清**。
+- 旧三个裸 key（`local_liked_songs` / `local_unliked_keys` / `local_playlists`）**只读迁移、保留不删、不再写**：读不到 v2 就读旧 key 转成 v2 立刻落盘。解析失败按"没有 v2 数据"处理，不覆盖用户数据。
+- 对外 API 与迁移前**完全一致**（`likedSongs` / `toggle` / `playlists` / `createPlaylist` / `addSongsToPlaylist` / `removeSongFromPlaylist` / `renamePlaylist` / `deletePlaylist` / `keyOf` …），界面层零改动。
+
+**② 同批清掉的三条旧债**
+
+| 项 | 处置 |
+|:---|:---|
+| `lib/ui/pages/library_page.dart`（1708 行死页面，`lib/` 零引用、被两个测试保命） | **已删除**；删前确认 `lib/` 内零引用、无 `RouteSettings`/字符串路由深链。原测它的两个用例改测 `PlaylistsHubPage` + `LocalLibraryService`（`test/library_batch_delete_test.dart`）；`test/playlist_download_lifecycle_test.dart` 里那条"云端歌单批量删除"用例测的是随页面消失的能力，**已删除并就地写明原因** |
+| 「建歌单」接错线 | 随文件删除消失：界面只剩本地路径 `LocalLibraryService.createPlaylist`。云端路径（`auth_controller.createPlaylist → music_api:1326 → app_config:58` 必抛「未配置内置接口」）已无入口；`addSongToPlaylist` 的"非酷狗源直接抛错"作为**已知限制**留在 §8.3 |
+| 历史三套数 | 收口到 1000 + 不分页，见 FR-07.7 / §8.10 第 1 条 |
+
+**③ 数据目录迁移扩到 macOS（P0-2 的二选一，选"加分支"）**
+
+`lib/services/legacy_data_migration.dart` 原来只有 `Platform.isWindows` 分支。现补齐：Windows 按 `%APPDATA%\公司\产品` 推旧目录；macOS 按 Bundle ID 推旧目录（`Application Support/io.github.xweier.sonora`、`.../io.github.xweier.cielora` 两个都试，不存在就跳过）；路径拼接改用 `Platform.pathSeparator`。三端共用同一套"只补不覆盖 + 写 `.legacy-data-migrated` 标记 + 不删旧目录"。
+
+**④ 待实测（不许"看代码觉得对"）**
+
+- 历史写入耗时（**已实测，结论=退回 500**）：探针 `tool/history_cost_probe.dart`（`dart run tool\history_cost_probe.dart 1000|500`）按 `Song.toCache` 真实字段造负载，100 次采样取中位数/p95：
+
+  | 条目 | payload | decode | encode | 整份 prefs 重写 | 合计估算 | 判定 |
+  |:--|--:|--:|--:|--:|--:|:--|
+  | 1000 | 611891B | 6.2ms | 4.6ms | 13.6ms | **24.5ms** | >16ms |
+  | 500 | 305891B | 3.2ms | 2.2ms | 13.1ms | **18.5ms** | >16ms |
+
+  结论两条：① 按约定把上限从 1000 退回 **500**（`maxRecords = 500`），页面与文案自动跟随；② **500 也不达标**，因为主因是 `shared_preferences` 在 Windows 每次 `setString` 都重写整个 prefs 文件（现役 2663889B），与历史条数无关——要真正达标必须把播放历史搬出 prefs 到独立 JSON 文件（只重写约 300–600KB），**这一项不在任务书 4 批范围内，等拍板**。
+- `record()` 已加 `Stopwatch` 日志 `[History] record <us> len=<n> cap=<上限>` 与静态量 `PlaybackHistoryService.lastWriteMicroseconds`，真机切歌即可在日志里看到真实单次耗时。
+- 同步端到端：批 3/4 具备条件后，远端新增 → 本地合并至少实测一遍。
+
 ---
 
 ## 9. 在 macOS 上继续开发

@@ -125,7 +125,7 @@
 
 ### 4.2 歌单排序、导出与分享
 
-- **排序**：[我的页](../../lib/ui/pages/library_page.dart)支持按默认、名称（[PinyinUtils](../../lib/core/pinyin_utils.dart) 拼音排序）、歌曲数降序排序；[歌单详情页](../../lib/ui/pages/playlist_detail_page.dart)支持页内筛选与按默认/歌名/歌手/专辑排序。
+- **排序**：[我的页](../../lib/ui/pages/playlists_hub_page.dart)的「歌单」页按本地歌单创建时间倒序排列（`LocalLibraryService.playlists`）；[歌单详情页](../../lib/ui/pages/playlist_detail_page.dart)支持页内筛选与按默认/歌名/歌手/专辑排序。2026-12-30 起原 `library_page.dart`（含按名称/歌曲数排序的旧版我的页）已删除，`PinyinUtils` 排序不再有界面入口，等列表页线稿拍板后再定归属。
 - **导出 TXT**：拉取完整曲目列表后保存 UTF-8 TSV（`\r\n` 换行），表头为 `序号\t歌名\t歌手\t时长`，文件名清洗非法字符并截断至 60 字符（`歌单 - <标题>.txt`）。
 - **复制分享**：将标题、副标题、曲数与 `序号. 歌名 - 歌手` 清单复制到剪贴板。
 

@@ -13,7 +13,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:cielora/controllers/auth_controller.dart';
 import 'package:cielora/controllers/download_controller.dart';
-import 'package:cielora/controllers/local_music_controller.dart';
 import 'package:cielora/controllers/player_controller.dart';
 import 'package:cielora/controllers/theme_controller.dart';
 import 'package:cielora/core/api_client.dart';
@@ -22,7 +21,6 @@ import 'package:cielora/services/cache_service.dart';
 import 'package:cielora/services/download_recovery.dart';
 import 'package:cielora/services/download_service.dart';
 import 'package:cielora/services/music_api.dart';
-import 'package:cielora/ui/pages/library_page.dart';
 import 'package:cielora/ui/pages/playlist_detail_page.dart';
 import 'package:cielora/ui/widgets/toast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,67 +178,10 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('我的歌单批量删除首项失败、末项成功，逐项统计并保留失败歌单', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(430, 1100);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final theme = ThemeController();
-    final api = _Api();
-    final auth = AuthController(api, CacheService(store: NoDiskStore()))
-      ..session = const LoginSession(userId: '7', token: 'test-token')
-      ..playlists = [
-        for (final id in ['12', '13'])
-          PlaylistSummary(
-            id: 'G$id',
-            listId: id,
-            title: '自建$id',
-            sourceGlobalId: 'G$id',
-            type: 0,
-          ),
-      ];
-    final transfers = _Transfers();
-    final downloads = DownloadController(transfers, api);
-    final player = _Player(downloads);
-    final local = LocalMusicController();
-    addTearDown(() {
-      local.dispose();
-      player.dispose();
-      downloads.dispose();
-      transfers.dispose();
-      auth.dispose();
-      theme.dispose();
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: Toast.navigatorKey,
-        home: Scaffold(
-          body: LibraryPage(
-            api: api,
-            auth: auth,
-            player: player,
-            theme: theme,
-            downloads: downloads,
-            localMusic: local,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.longPress(find.text('自建12'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('自建13'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('已删除 1 个歌单，另有 1 个未确认删除'), findsOneWidget);
-    expect(find.text('自建12'), findsOneWidget);
-    expect(find.text('自建13'), findsNothing);
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pumpAndSettle();
-  });
+  // 2026-12-30 删除：原「我的歌单批量删除首项失败、末项成功」用例测的是
+  // 那段"云端歌单批量删除 + 逐项统计"的能力随页面一起消失，现在「我的 → 歌单」
+  // 只管理本地歌单，删除走 LocalLibraryService.deletePlaylist（单条），
+  // 相关数据行为由 test/library_batch_delete_test.dart 覆盖。
 
   for (final fail in [false, true]) {
     test('DL-01 取消后解析${fail ? "异常" : "成功"}，取消有独立计数且不重传', () async {

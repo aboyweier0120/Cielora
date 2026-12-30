@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/music_models.dart';
@@ -11,7 +11,24 @@ import '../models/music_models.dart';
 /// 同一首歌重复播放时会移动到列表头部，最多保留 [_maxRecords] 条。
 class PlaybackHistoryService {
   static const _key = 'playback_history';
-  static const _maxRecords = 500;
+
+  /// 保留上限（2026-12-30 实测后定稿）。
+  ///
+  /// Q1 原本定 1000，并要求"超过 16ms 就退回 500"。实测（`tool/history_cost_probe.dart`，
+  /// 负载按 `Song.toCache` 真实字段构造，含 coverUrl / artists[].avatarUrl）：
+  ///   1000 条 → payload 611891B，decode 6.2ms + encode 4.6ms + 整份 prefs 重写 13.6ms
+  ///   ≈ **24.5ms**；500 条 → payload 305891B，3.2 + 2.2 + 13.1 ≈ **18.5ms**。
+  /// 两个都超 16ms，且**主因是 Windows 的 shared_preferences 每次 setString 都重写
+  /// 整个 prefs 文件（现役 2663889B）**，跟历史存多少条基本无关。
+  /// 所以按规则退回 500，同时把"历史搬到独立 JSON 文件、绕开整份 prefs 重写"
+  /// 作为下一轮待拍板项（见 PRD §8.11 ④）。
+  static const int maxRecords = 500;
+
+  /// 用来兼容旧代码里对上限的内部引用。
+  static const int _maxRecords = maxRecords;
+
+  /// 最近一次写入耗时（微秒），供实机验证与诊断页读取。
+  static int lastWriteMicroseconds = 0;
 
   /// 历史记录真正写入或清空后递增，供「最近」卡片等观察者同步封面，
   /// 避免在点播刚发起（尚未起播/尚未落盘）时提前读取旧历史或误读失败曲目。
@@ -41,9 +58,14 @@ class PlaybackHistoryService {
   }
 
   /// 记录一次播放：按 hash 忽略大小写去重后插入到头部，超出上限时截断。
+  ///
+  /// 每切一首歌都会整份 decode → 去重 → 插入 → 整份 encode → 覆写 key，
+  /// 所以这里打一次耗时日志：Q1 的验收要求"上限 1000 时写入 ≤16ms"，
+  /// 超出就要退回 500 并同步改文档与页面文案。
   Future<void> record(Song song) {
     final normalizedHash = song.hash.trim().toLowerCase();
     if (normalizedHash.isEmpty) return Future<void>.value();
+    final stopwatch = Stopwatch()..start();
     return _enqueueWrite(() async {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_key);
@@ -75,6 +97,12 @@ class PlaybackHistoryService {
           .where((s) => s.hash.isNotEmpty)
           .toList(growable: false);
       revision.value++;
+      stopwatch.stop();
+      lastWriteMicroseconds = stopwatch.elapsedMicroseconds;
+      debugPrint(
+        '[History] record ${lastWriteMicroseconds}us '
+        'len=${list.length} cap=$_maxRecords',
+      );
     });
   }
 
