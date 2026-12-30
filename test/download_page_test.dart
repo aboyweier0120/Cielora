@@ -100,6 +100,8 @@ class _RelinkController extends DownloadController {
 }
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   testWidgets('恢复旧下载需要确认，取消和扫描结果变化均不修改关联', (tester) async {
     SharedPreferences.setMockInitialValues({});
     ThemeController();

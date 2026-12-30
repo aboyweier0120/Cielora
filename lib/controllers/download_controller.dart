@@ -124,6 +124,11 @@ class DownloadController extends ChangeNotifier {
   bool _downloadEnabled = false;
   bool get downloadEnabled => _downloadEnabled;
 
+  /// 测试用：下载总开关默认关闭（合规口径），但下载引擎本身的用例需要能直接入队。
+  /// 只允许测试代码置位，生产代码不要碰。
+  @visibleForTesting
+  static bool debugAssumeDownloadsEnabled = false;
+
   Future<void> setDownloadEnabled(bool enabled) async {
     if (_downloadEnabled == enabled) return;
     _downloadEnabled = enabled;
@@ -621,7 +626,7 @@ class DownloadController extends ChangeNotifier {
   /// 总开关关闭时不入队、不报错——入口在 UI 层已隐藏，这里只兜一层底。
   Future<void> download(Song song, AudioQuality quality) async {
     if (song.source == SongSource.local) return;
-    if (!_downloadEnabled) {
+    if (!_downloadEnabled && !debugAssumeDownloadsEnabled) {
       debugPrint('[Cielora] Download skipped: master switch is off.');
       return;
     }
@@ -636,7 +641,7 @@ class DownloadController extends ChangeNotifier {
     List<Song> songs,
     AudioQuality quality,
   ) async {
-    if (!_downloadEnabled) {
+    if (!_downloadEnabled && !debugAssumeDownloadsEnabled) {
       debugPrint('[Cielora] Batch download skipped: master switch is off.');
       return BatchDownloadResult(
         enqueued: 0,

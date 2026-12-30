@@ -25,6 +25,8 @@ import 'support/no_disk_store.dart';
 import 'support/silent_audio_player.dart';
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() => SharedPreferences.setMockInitialValues({}));

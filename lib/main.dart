@@ -4,13 +4,13 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'config/app_config.dart';
+import 'l10n/generated/app_localizations.dart';
 import 'models/music_models.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/download_controller.dart';
@@ -549,8 +549,8 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
           debugShowCheckedModeBanner: false,
           navigatorKey: Toast.navigatorKey,
           locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
           scrollBehavior: desktop ? const _AppScrollBehavior() : null,
           themeMode: _theme.themeMode,
           theme: _cachedLightTheme,

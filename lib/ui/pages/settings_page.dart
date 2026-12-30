@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:permission_handler/permission_handler.dart';
+import '../../l10n/generated/app_localizations.dart';
 import '../../services/platform_file_dialog.dart';
 import '../../services/window_bridge.dart';
 import '../layout/skeleton.dart';
@@ -79,25 +80,37 @@ class _SettingsPageState extends State<SettingsPage> {
   CacheService? get cache => widget.cache;
   DownloadController? get downloads => widget.downloads;
 
-  static const List<({SettingsSection id, String label, IconData icon})>
-  _sections = [
-    (id: SettingsSection.source, label: '音源', icon: Icons.hub_rounded),
-    (
-      id: SettingsSection.play,
-      label: '播放',
-      icon: Icons.play_circle_outline_rounded,
-    ),
-    (id: SettingsSection.lyric, label: '歌词', icon: Icons.lyrics_outlined),
-    (id: SettingsSection.appearance, label: '外观', icon: Icons.palette_outlined),
-    (id: SettingsSection.local, label: '下载', icon: Icons.download_outlined),
-    (id: SettingsSection.storage, label: '存储', icon: Icons.storage_outlined),
-    (
-      id: SettingsSection.diagnostics,
-      label: '诊断',
-      icon: Icons.troubleshoot_rounded,
-    ),
-    (id: SettingsSection.about, label: '关于', icon: Icons.info_outline_rounded),
-  ];
+  /// 八个一级分类。文案走 AppLocalizations，所以在 didChangeDependencies 里
+  /// 按当前语言重建，避免语言切换后左侧分类名还是旧语言。
+  List<({SettingsSection id, String label, IconData icon})> _sections = const [];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final t = AppLocalizations.of(context);
+    _sections = <({SettingsSection id, String label, IconData icon})>[
+      (id: SettingsSection.source, label: t.settingsSource, icon: Icons.hub_rounded),
+      (
+        id: SettingsSection.play,
+        label: t.settingsPlay,
+        icon: Icons.play_circle_outline_rounded,
+      ),
+      (id: SettingsSection.lyric, label: t.settingsLyric, icon: Icons.lyrics_outlined),
+      (
+        id: SettingsSection.appearance,
+        label: t.settingsAppearance,
+        icon: Icons.palette_outlined,
+      ),
+      (id: SettingsSection.local, label: t.settingsDownload, icon: Icons.download_outlined),
+      (id: SettingsSection.storage, label: t.settingsStorage, icon: Icons.storage_outlined),
+      (
+        id: SettingsSection.diagnostics,
+        label: t.settingsDiagnostics,
+        icon: Icons.troubleshoot_rounded,
+      ),
+      (id: SettingsSection.about, label: t.settingsAbout, icon: Icons.info_outline_rounded),
+    ];
+  }
 
   SettingsSection _section = SettingsSection.source;
 

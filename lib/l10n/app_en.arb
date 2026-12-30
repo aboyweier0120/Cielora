@@ -1,0 +1,21 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "Cielora",
+
+  "navHome": "Home",
+  "navDiscover": "Discover",
+  "navRecent": "Recently played",
+  "navMine": "Mine",
+
+  "searchHint": "Search songs, artists, playlists",
+
+  "settingsSource": "Sources",
+  "settingsPlay": "Playback",
+  "settingsLyric": "Lyrics",
+  "settingsAppearance": "Appearance",
+  "settingsDownload": "Downloads",
+  "settingsStorage": "Storage",
+  "settingsDiagnostics": "Diagnostics",
+  "settingsAbout": "About"
+}

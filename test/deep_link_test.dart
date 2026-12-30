@@ -21,7 +21,7 @@ import 'package:cielora/services/music_api.dart';
 import 'package:cielora/services/music_audio_handler.dart';
 import 'package:cielora/ui/pages/app_shell.dart';
 import 'package:cielora/ui/pages/player_page.dart';
-import 'package:cielora/ui/pages/search_page.dart';
+import 'package:cielora/ui/pages/search_results_view.dart';
 import 'package:cielora/ui/widgets/toast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -87,6 +87,8 @@ class _FavoriteAuth extends Fake implements AuthController {
 }
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   testWidgets('手机冷启动搜索等待登录，打开结果页只搜索一次，不自动播放', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(420, 900);
@@ -134,12 +136,12 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(SearchPage), findsNothing);
+    expect(find.byType(SearchResultsView), findsNothing);
     auth.session = const LoginSession(token: 'test');
     await auth.restore();
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
-    expect(find.byType(SearchPage), findsOneWidget);
+    expect(find.byType(SearchResultsView), findsOneWidget);
     expect(find.text('雨'), findsWidgets);
     expect(queries, ['雨']);
     expect(AppEvents.pendingSearch.value, isNull);
@@ -249,7 +251,7 @@ void main() {
         AppEvents.requestSearch('');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byType(SearchPage), findsOneWidget);
+        expect(find.byType(SearchResultsView), findsOneWidget);
       }
 
       player.restoreFromServerQueue(const [song]);
@@ -266,7 +268,7 @@ void main() {
       await tester.pump();
       expect(find.byType(PlayerPage), findsNothing);
       if (fromSearch) {
-        expect(find.byType(SearchPage), findsOneWidget);
+        expect(find.byType(SearchResultsView), findsOneWidget);
       } else {
         expect(find.byType(AppShell), findsOneWidget);
         final route = ModalRoute.of(tester.element(find.byType(AppShell)))!;

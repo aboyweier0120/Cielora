@@ -12,6 +12,7 @@ import '../settings_section.dart';
 
 import 'package:flutter/services.dart';
 
+import '../../l10n/generated/app_localizations.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/download_controller.dart';
 import '../../controllers/player_controller.dart';
@@ -1487,12 +1488,13 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
   Widget build(BuildContext context) {
     final isMac = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
     final collapsed = _collapsed;
+    final t = AppLocalizations.of(context);
     final tabs = <_RailTab>[
-      const _RailTab('首页', Icons.home_outlined, Icons.home_rounded),
-      const _RailTab('发现', Icons.explore_outlined, Icons.explore_rounded),
-      const _RailTab('最近播放', Icons.history_outlined, Icons.history_rounded),
-      const _RailTab(
-        '我的',
+      _RailTab(t.navHome, Icons.home_outlined, Icons.home_rounded),
+      _RailTab(t.navDiscover, Icons.explore_outlined, Icons.explore_rounded),
+      _RailTab(t.navRecent, Icons.history_outlined, Icons.history_rounded),
+      _RailTab(
+        t.navMine,
         Icons.library_music_outlined,
         Icons.library_music_rounded,
       ),
@@ -1932,21 +1934,21 @@ class _KaBottomDock extends StatelessWidget {
                         _KaDockDestination(
                           icon: Icons.home_outlined,
                           activeIcon: Icons.home_rounded,
-                          label: '首页',
+                          label: AppLocalizations.of(context).navHome,
                           isSelected: currentIndex == 0,
                           onTap: () => onTap(0),
                         ),
                         _KaDockDestination(
                           icon: Icons.explore_outlined,
                           activeIcon: Icons.explore_rounded,
-                          label: '发现',
+                          label: AppLocalizations.of(context).navDiscover,
                           isSelected: currentIndex == 1,
                           onTap: () => onTap(1),
                         ),
                         _KaDockDestination(
                           icon: Icons.history_outlined,
                           activeIcon: Icons.history_rounded,
-                          label: '最近',
+                          label: AppLocalizations.of(context).navRecent,
                           isSelected: currentIndex == 2,
                           onTap: () => onTap(2),
                         ),
@@ -1959,7 +1961,7 @@ class _KaBottomDock extends StatelessWidget {
                         _KaDockDestination(
                           icon: Icons.library_music_outlined,
                           activeIcon: Icons.library_music_rounded,
-                          label: '我的',
+                          label: AppLocalizations.of(context).navMine,
                           isSelected: currentIndex == 3,
                           onTap: () => onTap(3),
                         ),

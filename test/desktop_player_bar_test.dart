@@ -15,7 +15,7 @@ import 'package:cielora/services/app_events.dart';
 import 'package:cielora/services/deep_link_service.dart';
 import 'package:cielora/services/download_service.dart';
 import 'package:cielora/ui/pages/app_shell.dart';
-import 'package:cielora/ui/pages/search_page.dart';
+import 'package:cielora/ui/pages/search_results_view.dart';
 import 'package:cielora/controllers/auth_controller.dart';
 import 'package:cielora/controllers/local_music_controller.dart';
 import 'package:cielora/controllers/player_controller.dart';
@@ -119,6 +119,8 @@ class _FakeHandler extends Fake implements MusicAudioHandler {
 }
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
@@ -142,7 +144,6 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final theme = ThemeController();
-        await theme.setCarModeEnabled(false);
         addTearDown(theme.dispose);
         final client = ApiClient(
           client: MockClient((_) async => http.Response('{}', 200)),
@@ -206,7 +207,7 @@ void main() {
           AppEvents.requestSearch('');
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
-          expect(find.byType(SearchPage), findsOneWidget);
+          expect(find.byType(SearchResultsView), findsOneWidget);
           for (final size in [const Size(1080, 720), const Size(840, 580)]) {
             tester.view.physicalSize = size;
             await tester.pump();
@@ -244,7 +245,7 @@ void main() {
         expect(showCount, 1);
         expect(AppEvents.hasPendingOpenPlayer, isFalse);
         expect(find.byType(PlayerPage), findsOneWidget);
-        expect(find.byType(SearchPage), findsNothing);
+        expect(find.byType(SearchResultsView), findsNothing);
         if (!cold) {
           await open();
           await tester.pump();
@@ -270,7 +271,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump();
         expect(find.byType(PlayerPage), findsNothing);
-        expect(find.byType(SearchPage), cold ? findsNothing : findsOneWidget);
+        expect(find.byType(SearchResultsView), cold ? findsNothing : findsOneWidget);
         if (cold) {
           expect(find.byType(DesktopPlayerBar), findsOneWidget);
           // 从底栏再次打开，动画中途按 Esc 也要从当前位置连续收回。
@@ -572,7 +573,6 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         final theme = ThemeController();
-        await theme.setCarModeEnabled(false); // 明确关闭车机模式，验证普通 Mac 默认配置
         addTearDown(theme.dispose);
 
         final api = MusicApi(ApiClient());

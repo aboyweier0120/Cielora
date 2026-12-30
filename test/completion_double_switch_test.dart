@@ -196,6 +196,7 @@ class _Api extends Fake implements MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) async => PlayUrl(

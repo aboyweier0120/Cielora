@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/generated/app_localizations.dart';
 import '../../services/window_bridge.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
@@ -356,7 +357,7 @@ class _ShellTopBarState extends State<ShellTopBar> {
                     isDense: true,
                     border: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
-                    hintText: _focused ? '' : '搜索歌曲、歌手、歌单',
+                    hintText: _focused ? '' : AppLocalizations.of(context).searchHint,
                     hintStyle: textTheme.bodyMedium?.copyWith(
                       fontSize: 13,
                       color: scheme.onSurfaceVariant,

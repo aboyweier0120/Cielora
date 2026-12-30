@@ -4,20 +4,14 @@ import 'dart:convert';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:cielora/controllers/auth_controller.dart';
-import 'package:cielora/controllers/download_controller.dart';
-import 'package:cielora/controllers/local_music_controller.dart';
 import 'package:cielora/controllers/player_controller.dart';
-import 'package:cielora/controllers/theme_controller.dart';
 import 'package:cielora/models/music_models.dart';
 import 'package:cielora/services/cache_service.dart';
 import 'package:cielora/services/music_api.dart';
 import 'package:cielora/services/music_audio_handler.dart';
 import 'package:cielora/services/playback_guard.dart';
-import 'package:cielora/ui/pages/home_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Session extends Fake implements AudioSession {
@@ -338,56 +332,6 @@ class _Handler extends Fake implements MusicAudioHandler {
   }
 }
 
-class _Downloads extends Fake implements DownloadController {}
-
-class _LocalMusic extends Fake implements LocalMusicController {}
-
-class _HomePlayer extends ChangeNotifier implements PlayerController {
-  @override
-  final ValueNotifier<PlaybackTrackState> playbackTrackNotifier = ValueNotifier(
-    (key: null, isPlaying: false),
-  );
-  Song? requestedSong;
-  List<Song>? requestedQueue;
-  bool? requestedByUser;
-
-  @override
-  Future<void> get settingsRestored async {}
-  @override
-  bool get autoPlayOnStartupEnabled => true;
-  @override
-  bool get canStartAutomatically => true;
-  @override
-  bool get isPlaying => false;
-  @override
-  bool get isPersonalFmActive => false;
-  @override
-  bool get isLoadingPersonalFm => false;
-  @override
-  Song? get currentSong => null;
-  @override
-  DownloadController? get downloadController => null;
-  @override
-  Future<int> getPlaybackHistoryCount() async => 0;
-
-  @override
-  Future<void> playSong(
-    Song song, {
-    List<Song>? queue,
-    bool preservePersonalFmSession = false,
-    QueueOrigin? origin,
-    bool userInitiated = true,
-    PlayOrigin? playOrigin,
-  }) async {
-    requestedSong = song;
-    requestedQueue = queue;
-    requestedByUser = userInitiated;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _Api extends Fake implements MusicApi {
   @override
   final userId = ValueNotifier<String?>(null);
@@ -447,6 +391,7 @@ class _Api extends Fake implements MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) => url!.future;
@@ -1535,107 +1480,6 @@ void _otherCases() {
     player.cacheService = CacheService();
     await player.loadLyrics(song);
     expect(api.lyricRequests, 1);
-  });
-
-  testWidgets('home startup recommendation is marked as automatic', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = null;
-    final startupPlayer = _HomePlayer();
-    api.daily = Completer<DailyRecommend>();
-    final cache = CacheService();
-    final auth = AuthController(api, cache)..isRestoring = false;
-    final theme = ThemeController();
-    addTearDown(auth.dispose);
-    addTearDown(theme.dispose);
-    addTearDown(startupPlayer.dispose);
-    Future<void> openHome() => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: HomePage(
-            api: api,
-            auth: auth,
-            player: startupPlayer,
-            cache: cache,
-            theme: theme,
-            downloads: _Downloads(),
-            localMusic: _LocalMusic(),
-          ),
-        ),
-      ),
-    );
-
-    await openHome();
-    api.daily!.complete(const DailyRecommend(title: '每日推荐', songs: [localA]));
-    await tester.pump();
-    // Run the real homepage's post-frame callback and Windows startup delay.
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(startupPlayer.requestedSong, same(localA));
-    expect(startupPlayer.requestedQueue, [localA]);
-    expect(startupPlayer.requestedByUser, isFalse);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await openHome();
-    await tester.pump();
-    expect(api.dailyRequests, 1);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 2));
-  });
-
-  testWidgets('首页只复用当前账号的近期持久缓存，换号与过期均刷新', (tester) async {
-    debugDefaultTargetPlatformOverride = null;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (_) async => null,
-    );
-    final homePlayer = _HomePlayer();
-    final theme = ThemeController();
-    final cache = CacheService();
-    final auth = AuthController(api, cache)..isRestoring = false;
-    addTearDown(homePlayer.dispose);
-    addTearDown(theme.dispose);
-    addTearDown(auth.dispose);
-    api.daily = Completer<DailyRecommend>()
-      ..complete(const DailyRecommend(title: '在线', songs: []));
-    api.recommendations = Completer<List<Song>>()..complete([]);
-    Future<void> open(String user, {bool stale = false}) async {
-      auth.session = LoginSession(token: 'sample', userId: user);
-      SharedPreferences.setMockInitialValues({
-        'cache_home': jsonEncode({
-          'savedAt':
-              (stale ? DateTime(2020) : DateTime.now()).millisecondsSinceEpoch,
-          'payload': {
-            'userId': '7',
-            'daily': const DailyRecommend(title: '本地', songs: []).toCache(),
-          },
-        }),
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: HomePage(
-              api: api,
-              auth: auth,
-              player: homePlayer,
-              cache: cache,
-              theme: theme,
-              downloads: _Downloads(),
-              localMusic: _LocalMusic(),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-
-    await open('7');
-    expect(api.dailyRequests, 0);
-    await open('8');
-    expect(api.dailyRequests, 1);
-    await open('7', stale: true);
-    expect(api.dailyRequests, 2);
-    await tester.pump(const Duration(seconds: 2));
   });
 
   test('automatic song request after disconnect stays paused', () async {

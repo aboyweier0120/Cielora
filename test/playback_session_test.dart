@@ -26,6 +26,7 @@ class _PlaybackApi extends MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.high,
     bool hashOnly = false,
   }) async =>

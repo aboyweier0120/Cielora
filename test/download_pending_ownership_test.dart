@@ -32,6 +32,7 @@ class _ControlledApi extends MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) async =>
@@ -185,6 +186,7 @@ class _HttpApi extends MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) async => PlayUrl(url: audioUrl, hash: song.hash);
@@ -244,6 +246,8 @@ Future<List<int>> _replaceSameSizeAndMtime(File target) async {
 }
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const song = Song(id: 's1', hash: 'pending_song', title: '测试曲', artist: '歌手');

@@ -94,6 +94,7 @@ class _TransportFailureApi extends MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) async {
@@ -283,6 +284,8 @@ class _BufferedNoiseAudioPlayer extends ControllableAudioPlayer {
 }
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const songA = Song(

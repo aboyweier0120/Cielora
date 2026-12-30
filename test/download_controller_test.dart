@@ -40,6 +40,7 @@ class _DownloadApi extends MusicApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) async => PlayUrl(url: 'https://example.com/audio', hash: song.hash);
@@ -78,6 +79,7 @@ class _GatedApi extends _DownloadApi {
   @override
   Future<PlayUrl> songUrl(
     Song song, {
+      bool Function()? cancelled,
     AudioQuality quality = AudioQuality.standard,
     bool hashOnly = false,
   }) async {
@@ -182,6 +184,8 @@ class _PendingCache extends _CacheService {
 }
 
 void main() {
+  // 下载引擎用例：总开关在合规口径下默认关闭，这里显式放开。
+  DownloadController.debugAssumeDownloadsEnabled = true;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('批量入队不等写标签，解析最多四路、标签最多三路，取消等待项不发布', () async {

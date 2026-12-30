@@ -13,7 +13,6 @@ import 'package:cielora/services/playback_state_store.dart';
 import 'package:cielora/ui/app_theme.dart';
 import 'package:cielora/ui/pages/player_page.dart';
 import 'package:cielora/ui/pages/playlist_detail_page.dart';
-import 'package:cielora/ui/widgets/car_left_player_panel.dart';
 import 'package:cielora/ui/widgets/player_queue_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -86,47 +85,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   }
-
-  testWidgets('车机清空待播保留当前暂停歌曲，不重新请求播放', (tester) async {
-    setScreen(tester);
-    tester.view.physicalSize = const Size(1152, 700);
-    await initializePlayer();
-    const current = Song(
-      id: 'current',
-      hash: '/missing/queue-test.mp3',
-      title: '当前曲',
-      artist: '歌手',
-      source: SongSource.local,
-    );
-    player.restoreFromServerQueue([current, songs[1]]);
-    await player.addToQueue(songs[2]);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CarLeftPlayerPanel(
-            player: player,
-            auth: auth,
-            onOpenPlayer: () {},
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final serial = player.playRequestSerial;
-    await tester.tap(find.byIcon(Icons.queue_music_rounded));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('清空'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '清空'));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(player.playRequestSerial, serial);
-    expect(player.isPlaying, isFalse);
-    expect(player.currentSong, same(current));
-    expect(player.queue, [current]);
-    expect(player.pendingSongs, isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
 
   testWidgets('恢复私人 FM 时禁用模式切换，清空后恢复原模式', (tester) async {
     setScreen(tester);

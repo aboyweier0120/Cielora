@@ -78,7 +78,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final theme = ThemeController();
-    await theme.setCarModeEnabled(carMode);
     final client = ApiClient();
     final api = MusicApi(client);
     final auth = AuthController(api, CacheService());

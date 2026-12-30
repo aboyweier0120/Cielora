@@ -652,7 +652,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 ### 8.8 已知测试遗留
 
 - ~~`test/search_feedback_test.dart` 有 7 个用例长期失败~~ —— **本条作废（2026-12-30 复核）**：该文件已随搜索页重构删除，仓库内不存在。
-- **当前真实基线（2026-12-30）**：`flutter analyze` = lib 0 error、**test 32 error**（引用已删除的 `car_left_player_panel.dart` / `search_page.dart`、`songUrl` 缺 `cancelled` 参数等），因此 `flutter test` 整体编译不过；仓库**没有** `.github/workflows`，CI 不在跑。清理进度见 §8.9。
+- **当前真实基线（2026-12-30 修完编译后）**：`flutter analyze` ERRORS=0、WARNINGS=13；`flutter test` 可编译可跑，首轮全量 `+836 ~18 -131`（131 个断言失败 + 1 个用例挂起被手动终止）。失败集中在仍在测「已删除的内置后端」的用例：`cover_service` 12、`netease_song_url` 11、`search_suggest` 8、`playback_stats` 8、`account_session` 8、`artist_album` 7、`playlist_playback_order` 5、`playlist_download_lifecycle` 5、`song_url` 5、`session_cleanup` 5、`playlist_export` 4、`playlist_sync` 4、`user_playlists_paging` 4、`favorite_feedback` 4、`listen_time_api` 4，其余零散 15 个。这批的处置口径（删 / 改到插件源 / 标 skip）**待用户拍板**。仓库**没有** `.github/workflows`，CI 不在跑。
 
 ### 8.9 工程债清理记录（2026-12-30）
 
@@ -661,10 +661,10 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 | 项 | 内容 | 状态 |
 |:---|:---|:---|
 | ① | 文档状态位纠偏（`docs/ai-brief.md` 结构期第 4 步 / FR-07.1·2·4·6·7·8 / §4.13 / §8.7 / 本节 / `docs/information-architecture.md` 移动端一节） | ✅ 2026-12-30 |
-| ② | 下载合规：设置里加「下载总开关（默认关）+ 首次开启页内联免责确认」，关闭态拦住所有下载入口 | ⏳ 本轮内完成 |
-| ③ | 删死代码：`lib/ui/pages/home_page.dart`(1753 行)、`lib/ui/pages/radio_page.dart`(635 行)，并把引用它们的测试改到 `home_page_v2.dart` | ⏳ 本轮内完成 |
-| ④ | 修 test 32 个编译错误，让 `flutter test` 能真正跑起来 | ⏳ 本轮内完成 |
-| ⑤ | i18n 骨架：`lib/l10n` + `app_zh.arb`/`app_en.arb` + `l10n.yaml` + `flutter gen-l10n`，只接外壳一层文案（导航四项 / 问候 / 搜索提示 / 播放条 / 设置 8 个分类名） | ⏳ 本轮内完成 |
+| ② | 下载合规：设置里加「下载总开关（默认关）+ 首次开启页内联免责确认」，关闭态拦住所有下载入口（行菜单/批量下载/hero 下载/失败重试） | ✅ 2026-12-30（提交 `bf36c0a`） |
+| ③ | 删死代码：`lib/ui/pages/home_page.dart`(1753 行)、`lib/ui/pages/radio_page.dart`(635 行)；`home_page` 只被 `audio_interruption_test.dart` 引用，故删掉该文件里两个依赖它的用例与三个 Fake 类，没有改到 `home_page_v2.dart` | ✅ 2026-12-30 |
+| ④ | 修 test 32 个编译错误，让 `flutter test` 能真正跑起来 | ✅ 2026-12-30（test 编译错误 0，全量可跑：`+836 -131 ~18`，见 §8.8 遗留） |
+| ⑤ | i18n 骨架：`lib/l10n` + `app_zh.arb`/`app_en.arb` + `l10n.yaml` + `flutter gen-l10n`，只接外壳一层文案。**实际接线：桌面左栏四项 + 移动底栏四项 + 顶栏搜索提示 + 设置 8 个分类名 + `MaterialApp` 换用 `AppLocalizations` 的 delegates/supportedLocales**；播放条、问候语仍是硬编码中文（后续按页扩） | ✅ 2026-12-30（骨架完成） |
 
 **包标识（Q-01）**：2026-12-30 用户确认"已经定了"，故**沿用现状 `io.github.xweier.sonora`**，不在公开文档里讨论改名；将来真换（例如 `io.github.aboyweier0120.cielora`）必须一次性改 `android/app/build.gradle.kts`、`ios/Runner.xcodeproj`、`linux/CMakeLists.txt`、`windows/runner`，并附数据目录迁移说明，不能只改一半。
 

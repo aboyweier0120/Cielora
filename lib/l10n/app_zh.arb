@@ -1,0 +1,24 @@
+{
+  "@@locale": "zh",
+
+  "appTitle": "Cielora",
+  "@appTitle": {
+    "description": "应用名，两个语言都保持品牌原名"
+  },
+
+  "navHome": "首页",
+  "navDiscover": "发现",
+  "navRecent": "最近播放",
+  "navMine": "我的",
+
+  "searchHint": "搜索歌曲、歌手、歌单",
+
+  "settingsSource": "音源",
+  "settingsPlay": "播放",
+  "settingsLyric": "歌词",
+  "settingsAppearance": "外观",
+  "settingsDownload": "下载",
+  "settingsStorage": "存储",
+  "settingsDiagnostics": "诊断",
+  "settingsAbout": "关于"
+}

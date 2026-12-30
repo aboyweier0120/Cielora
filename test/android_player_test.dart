@@ -11,7 +11,6 @@ import 'package:cielora/services/cache_service.dart';
 import 'package:cielora/services/music_api.dart';
 import 'package:cielora/services/music_audio_handler.dart';
 import 'package:cielora/ui/pages/player_page.dart';
-import 'package:cielora/ui/widgets/car_left_player_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/no_disk_store.dart';
@@ -128,45 +127,6 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
-    });
-
-    testWidgets('CarLeftPlayerPanel 在矮屏（800x340、1.3x 缩放）无 RenderFlex 溢出', (
-      tester,
-    ) async {
-      final theme = ThemeController();
-      await theme.setCarModeScale(1.3);
-      tester.view.physicalSize = const Size(800, 340);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final api = MusicApi(ApiClient());
-      final player = PlayerController(api, _silentHandler());
-      addTearDown(player.dispose);
-      await player.settingsRestored;
-      player.currentSong = const Song(
-        id: 'c1',
-        title: '车载矮屏测试歌曲',
-        artist: '测试歌手',
-        hash: 'C1',
-      );
-      player.duration = const Duration(minutes: 3, seconds: 30);
-      final auth = AuthController(api, CacheService(store: NoDiskStore()));
-      addTearDown(auth.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CarLeftPlayerPanel(
-              player: player,
-              auth: auth,
-              onOpenPlayer: () {},
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(tester.takeException(), isNull);
     });
   });
 }
