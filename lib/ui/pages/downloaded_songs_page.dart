@@ -841,12 +841,13 @@ class _FailedRow extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            tooltip: '重新下载',
-            icon: const Icon(Icons.refresh_rounded),
-            color: colorScheme.primary,
-            onPressed: () => downloads.download(song, entry.quality),
-          ),
+          if (downloads.downloadEnabled)
+            IconButton(
+              tooltip: '重新下载',
+              icon: const Icon(Icons.refresh_rounded),
+              color: colorScheme.primary,
+              onPressed: () => downloads.download(song, entry.quality),
+            ),
           IconButton(
             tooltip: '移除',
             icon: const Icon(Icons.close_rounded),

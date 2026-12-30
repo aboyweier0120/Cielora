@@ -83,6 +83,8 @@ class DownloadController extends ChangeNotifier {
   static const _playLosslessCacheLimitKey =
       'settings.play_lossless_cache_limit';
   static const _downloadTitleFirstKey = 'settings.download_name_title_first';
+  /// 下载总开关（PRD §8.7 合规口径：默认关闭，首次开启需用户确认免责）。
+  static const downloadEnabledKey = 'settings.download_enabled';
   static const _cacheIoConcurrency = 8;
 
   @visibleForTesting
@@ -117,6 +119,18 @@ class DownloadController extends ChangeNotifier {
 
   /// 下载文件名顺序：false =「歌手-歌曲名」（默认），true =「歌曲名-歌手」。
   bool get downloadTitleFirst => _downloadTitleFirst;
+
+  /// 下载总开关：false（默认）时全站不发起任何下载，已下载文件照常播放/管理。
+  bool _downloadEnabled = false;
+  bool get downloadEnabled => _downloadEnabled;
+
+  Future<void> setDownloadEnabled(bool enabled) async {
+    if (_downloadEnabled == enabled) return;
+    _downloadEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(downloadEnabledKey, enabled);
+    notifyListeners();
+  }
 
   Future<void> setDownloadTitleFirst(bool enabled) async {
     if (_downloadTitleFirst == enabled) return;
@@ -180,6 +194,7 @@ class DownloadController extends ChangeNotifier {
           prefs.getBool(DownloadScheduler.saveLyricsFileKey) ?? false;
       _downloadTitleFirst = prefs.getBool(_downloadTitleFirstKey) ?? false;
       _service.titleFirst = _downloadTitleFirst;
+      _downloadEnabled = prefs.getBool(downloadEnabledKey) ?? false;
       await _index.restore(prefs);
     } catch (error) {
       debugPrint('[Cielora] Failed to restore download index: $error');
@@ -603,8 +618,13 @@ class DownloadController extends ChangeNotifier {
   // ===== 下载操作 =====
 
   /// 单曲等待传输与标签完成，批量只等待地址解析和入队。
+  /// 总开关关闭时不入队、不报错——入口在 UI 层已隐藏，这里只兜一层底。
   Future<void> download(Song song, AudioQuality quality) async {
     if (song.source == SongSource.local) return;
+    if (!_downloadEnabled) {
+      debugPrint('[Cielora] Download skipped: master switch is off.');
+      return;
+    }
     if (!_downloadIndexReady.isCompleted) {
       unawaited(initialize());
       await _downloadIndexReady.future;
@@ -616,6 +636,15 @@ class DownloadController extends ChangeNotifier {
     List<Song> songs,
     AudioQuality quality,
   ) async {
+    if (!_downloadEnabled) {
+      debugPrint('[Cielora] Batch download skipped: master switch is off.');
+      return BatchDownloadResult(
+        enqueued: 0,
+        skipped: 0,
+        failed: 0,
+        cancelled: songs.length,
+      );
+    }
     if (!_downloadIndexReady.isCompleted &&
         songs.any((song) => song.source != SongSource.local)) {
       unawaited(initialize());

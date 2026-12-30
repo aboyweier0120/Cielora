@@ -452,7 +452,15 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     }
   }
 
+  /// 下载总开关（设置 → 下载）关闭时，本页的下载入口整组收起。
+  bool get _downloadAllowed =>
+      widget.player.downloadController?.downloadEnabled ?? false;
+
   void _enterSelectionMode() {
+    if (!_downloadAllowed) {
+      Toast.info('下载未开启：设置 → 下载 → 启用下载');
+      return;
+    }
     if (_filteredSongs.isEmpty) {
       Toast.info('歌单还没有歌曲');
       return;
@@ -550,6 +558,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     final downloads = widget.player.downloadController;
     if (downloads == null) {
       Toast.error('下载功能不可用');
+      return;
+    }
+    if (!downloads.downloadEnabled) {
+      Toast.info('下载未开启：设置 → 下载 → 启用下载');
       return;
     }
     setState(() => _batchDownloading = true);
@@ -1516,7 +1528,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                     isExporting: _isExportingPlaylist,
                                     isDownloading: _batchDownloading,
                                     onShare: _sharePlaylist,
-                                    onDownload: _downloadAll,
+                                    onDownload: _downloadAllowed
+                                        ? _downloadAll
+                                        : null,
                                   ),
                                 ),
                         ),
@@ -1573,7 +1587,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                         : null,
                                     selectionMode: _selectionMode,
                                     selectedCount: _selectedCount,
-                                    onSelectTap: visibleSongs.isEmpty
+                                    onSelectTap:
+                                        visibleSongs.isEmpty || !_downloadAllowed
                                         ? null
                                         : _enterSelectionMode,
                                   ),
@@ -1672,7 +1687,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       downloading: _batchDownloading,
                       onToggleAll: _toggleSelectAll,
                       onInvert: _toggleInvertSelection,
-                      onDownload: _selectedCount == 0
+                      onDownload: _selectedCount == 0 || !_downloadAllowed
                           ? null
                           : _downloadSelected,
                     ),
@@ -1912,7 +1927,7 @@ class _HeroHeader extends StatelessWidget {
     required this.isExporting,
     required this.isDownloading,
     required this.onShare,
-    required this.onDownload,
+    this.onDownload,
   });
 
   final PlaylistSummary info;
@@ -1920,7 +1935,7 @@ class _HeroHeader extends StatelessWidget {
   final bool isExporting;
   final bool isDownloading;
   final VoidCallback onShare;
-  final VoidCallback onDownload;
+  final VoidCallback? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -2023,13 +2038,13 @@ class _HeroHeader extends StatelessWidget {
                     busy: isExporting,
                     onTap: onShare,
                   ),
-                  if (!kIsWeb) ...[
+                  if (!kIsWeb && onDownload != null) ...[
                     SizedBox(width: compact ? 36 : 56),
                     _HeroAction(
                       icon: Icons.download_rounded,
                       label: '下载',
                       busy: isDownloading,
-                      onTap: onDownload,
+                      onTap: onDownload!,
                     ),
                   ],
                 ],

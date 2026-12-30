@@ -696,6 +696,10 @@ class _DownloadsSettingsBlockState extends State<_DownloadsSettingsBlock> {
   String? _downloadDirPath;
   String? _customDownloadDir;
 
+  /// 首次/每次开启前的免责确认行（页内联，不用 AlertDialog —— Windows 上
+  /// AlertDialog 框内按钮点不动，2026-12-29 实机复现）。
+  bool _consentVisible = false;
+
   DownloadController get downloads => widget.downloads;
 
   @override
@@ -771,6 +775,73 @@ class _DownloadsSettingsBlockState extends State<_DownloadsSettingsBlock> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _onToggleDownloadEnabled(bool enabled) async {
+    if (!enabled) {
+      await downloads.setDownloadEnabled(false);
+      if (!mounted) return;
+      setState(() => _consentVisible = false);
+      Toast.info('已关闭下载，全站下载入口已收起');
+      return;
+    }
+    // 开启必须过一次免责确认：二次确认放在页内联行，不用弹窗。
+    setState(() => _consentVisible = true);
+  }
+
+  Future<void> _confirmDownloadConsent() async {
+    await downloads.setDownloadEnabled(true);
+    if (!mounted) return;
+    setState(() => _consentVisible = false);
+    Toast.success('已开启下载');
+  }
+
+  Widget _buildConsentRow(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SettingsIcon(icon: Icons.gavel_rounded, color: scheme.error),
+              const SizedBox(width: 12),
+              Text(
+                '开启下载前请确认',
+                style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Cielora 不提供任何音乐内容，也不托管任何文件。下载功能只是把你已导入的音源插件给出的播放地址，'
+            '保存到本机供你自己离线收听。\n'
+            '请确认你下载的内容你拥有合法授权，或属于可自由下载的作品；因下载与后续使用产生的版权责任由你自行承担。',
+            style: text.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: 1.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => setState(() => _consentVisible = false),
+                child: const Text('取消'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _confirmDownloadConsent,
+                child: const Text('我已了解，开启下载'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -778,6 +849,24 @@ class _DownloadsSettingsBlockState extends State<_DownloadsSettingsBlock> {
       children: [
         const SettingsSectionHeader(title: '下载'),
         const SizedBox(height: 8),
+        SettingsCard(
+          children: [
+            SettingsSwitchTile(
+              icon: Icons.download_for_offline_outlined,
+              title: '启用下载',
+              subtitle: downloads.downloadEnabled
+                  ? '已开启：歌曲行菜单里会出现「下载」，仅保存到你自己的电脑'
+                  : '默认关闭。关闭时全站没有下载入口，已下载的文件照常播放和管理',
+              value: downloads.downloadEnabled,
+              onChanged: _onToggleDownloadEnabled,
+            ),
+            if (_consentVisible) ...[
+              const SettingsDivider(),
+              _buildConsentRow(context),
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
         SettingsCard(
           children: [
             SettingsSwitchTile(

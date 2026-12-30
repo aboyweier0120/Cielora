@@ -76,7 +76,8 @@ List<SongSheetAction> buildSongActions({
               song: song,
             ),
       ),
-    if (downloader != null)
+    // 下载总开关（设置 → 下载）默认关闭：关闭时不出现下载项，避免点了没反应。
+    if (downloader != null && downloader.downloadEnabled)
       SongSheetAction(
         icon: downloader.isDownloaded(song)
             ? Icons.download_done_rounded
