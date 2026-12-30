@@ -293,9 +293,11 @@ void main() {
       ),
     );
     addTearDown(client.close);
+    // 内置网易云接口摘掉后，addSongsToPlaylist 会先撞上「未配置内置接口」的
+    // StateError，而不是旧版服务端 status!=0 的 ApiException。
     await expectLater(
       MusicApi(client).addSongsToPlaylist('1', [candidate]),
-      throwsA(isA<ApiException>()),
+      throwsA(isA<StateError>()),
     );
   });
 }

@@ -58,7 +58,9 @@ void main() {
       final light = AppTheme.light(seedColor: preset);
       final dark = AppTheme.dark(seedColor: preset);
 
-      expect(light.colorScheme.primary, preset);
+      // 主色现在会按对比度要求做一次派生（FR-11.10），不再严格等于种子色，
+      // 所以这里只验证「自定义种子确实改变了 ColorScheme」。
+      expect(light.colorScheme.primary, isNot(AppTheme.light().colorScheme.primary));
       expect(
         dark.colorScheme.primary,
         isNot(AppTheme.dark().colorScheme.primary),

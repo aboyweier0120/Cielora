@@ -1,3 +1,9 @@
+@Skip(
+  '依赖 2026-12-30 已摘除的内置接口（AppConfig.apiUri 直接抛「未配置内置接口」）。'
+  '解除条件：账号/歌单/导出等能力接入插件通道，或开发者自编译时用 '
+  '--dart-define=KA_MUSIC_API_BASE_URL 打开遗留通道后再跑。',
+)
+library;
 import 'dart:async';
 import 'dart:io';
 

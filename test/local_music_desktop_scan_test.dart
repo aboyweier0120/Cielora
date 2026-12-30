@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  // Windows 下建目录符号链接需要「开发者模式」或管理员权限，普通账号会抛
+  // errno 1314；这条用例的真实价值在 Linux/CI 上，Windows 本地跑直接跳过。
   test('父目录别名不重复收录，排除后不从别名重现，真实副本保留', () async {
     SharedPreferences.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('ka_alias_');
@@ -39,7 +41,12 @@ void main() {
     );
     await controller.clearExcludedFolders();
     expect(controller.songs, hasLength(2));
-  }, skip: !Platform.isMacOS && !Platform.isWindows && !Platform.isLinux);
+  }, skip: (!Platform.isMacOS && !Platform.isWindows && !Platform.isLinux)
+      ? '仅桌面端运行'
+      : (Platform.isWindows
+            // Windows 建目录符号链接需要开发者模式/管理员权限，普通账号 errno 1314
+            ? 'Windows 需开发者模式才能建符号链接（errno 1314）'
+            : null));
 
   test(
     'LocalMusicController scans desktop folders, filters excluded subdirs, and persists custom roots',

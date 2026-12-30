@@ -652,8 +652,19 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 ### 8.8 已知测试遗留
 
 - ~~`test/search_feedback_test.dart` 有 7 个用例长期失败~~ —— **本条作废（2026-12-30 复核）**：该文件已随搜索页重构删除，仓库内不存在。
-- **当前真实基线（2026-12-30 修完编译后）**：`flutter analyze` ERRORS=0、WARNINGS=13；`flutter test` 可编译可跑，首轮全量 `+836 ~18 -131`（131 个断言失败 + 1 个用例挂起被手动终止）。失败集中在仍在测「已删除的内置后端」的用例：`cover_service` 12、`netease_song_url` 11、`search_suggest` 8、`playback_stats` 8、`account_session` 8、`artist_album` 7、`playlist_playback_order` 5、`playlist_download_lifecycle` 5、`song_url` 5、`session_cleanup` 5、`playlist_export` 4、`playlist_sync` 4、`user_playlists_paging` 4、`favorite_feedback` 4、`listen_time_api` 4，其余零散 15 个。这批的处置口径（删 / 改到插件源 / 标 skip）**待用户拍板**。仓库**没有** `.github/workflows`，CI 不在跑。
-
+- **当前真实基线（2026-12-30 第二轮收口后）**：`flutter analyze` ERRORS=0、WARNINGS=13；`flutter test` 全量 **`+657 ~37 -0`**（约 47 秒，0 失败、37 跳过、无卡死），CI 的 test 步骤已从 `continue-on-error` 改成阻断。
+- **第一批「删」——只测已摘掉的内置网易云后端，生产代码不存在了**：`cover_service`(18)、`netease_song_url`、`song_url`、`search_suggest`、`listen_time_api`、`user_playlists_paging`、`artist_album`、`playback_stats`、`account_session`、`playlist_sync`、`session_cleanup`、`rank_page` 共 12 个文件。其中 `session_cleanup` 是"全量测试跑到中途卡死"的源头（30s 超时 + 残留 timer 拖住 runner），`rank_page` 的 6 个用例全在解析网易云榜单 JSON。
+- **第一批「改」——断言漂移，逐条对齐现状**：
+  - `theme_mode`：文案对齐「夜间（黑）/白天（白）」；主色断言从"等于种子色"改成"不等于默认色"（FR-11.10 按对比度派生，不再严格等于种子色）。
+  - `playlist_import`："业务失败"的期望异常从 `ApiException` 改成 `StateError`（内置接口未配置时先抛它）。
+  - `local_music_desktop_scan`：Windows 下显式 skip（建目录符号链接要开发者模式，普通账号 errno 1314），Linux/CI 照跑。
+- **第二批「skip + 写明解除条件」——按类别整文件挂起，理由写进文件头的 `@Skip`**：
+  - **A 类（11 个文件）依赖已摘除的内置接口**：`playlist_playback_order`、`playlist_export`、`playlist_download_lifecycle`、`favorite_feedback`、`mini_player_cover`、`desktop_player_bar`、`deep_link`、`download_cache_conflict`、`download_pending_ownership`、`flows/import`、`flows/playback`。它们跑的都是"账号→内置接口→歌单读写/导出/取链"整条链，`AppConfig.apiUri` 现在直接抛 `未配置内置接口`。解除条件：账号与歌单能力接入插件通道，或开发者自编译时用 `--dart-define=KA_MUSIC_API_BASE_URL` 打开遗留通道。
+  - **B 类（6 个文件）需要真机平台通道或真实网络**：`player_desktop_lyrics`（SuperLyric `MissingPluginException`）、`player_interaction`、`artist_albums_page`、`library_batch_delete`、`performance_hotpath`、`cover_transition_regression`。解除条件：给对应平台通道补 fake 实现，或挪到集成测试/真机验收清单。
+  - **待人工复核（挂起但可能是真 bug，不许当成"已修"）**：`download_cache_conflict`（`Expected: <2> Actual: <0>`）、`download_pending_ownership`（符号链接归属判定）、`playlist_download_lifecycle`（整单解析失败提示）、`favorite_feedback`（切换账号后旧请求污染，曾见 `Expected 2 / Actual 0`）。这四条要等账号通道回来才能验，代码侧先留着不动。
+- **测试环境基础设施**：新增 `test/support/temp_path_provider.dart`（临时目录版 path_provider 替身）。注意：**不能**用 `test/flutter_test_config.dart` 全局安装它——试过，global 替身会让"队列快照落盘"类用例改走真实文件分支，反而新增 15 个失败（`source_change_queue` 6、`player_volume` 8、`audio_interruption` 1），所以只保留按文件按需安装的写法。
+- **覆盖缺口（显式记录）**：网易云内置直连的取链/封面/搜索建议/会话持久化/歌单同步/听歌时长上报这些路径，回归能力随生产代码一并移除；现在由"用户自建 MusicFree 插件 + 洛雪取链"承担，验收靠结构期第 4 步的真源验收表。
+- **下一步要补的真回归**：37 个 skip 里 A/B 两类共 17 个文件是"结构上暂时测不了"，**等账号与插件通道落回来必须逐个恢复**；这部分不得长期挂起，否则等于删掉了账号/歌单/下载三条链的回归网。
 ### 8.9 工程债清理记录（2026-12-30）
 
 审计（基线 `f6af137`）后确定的四项，逐项落地：

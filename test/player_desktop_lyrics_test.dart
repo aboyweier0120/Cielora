@@ -1,3 +1,8 @@
+@Skip(
+  '需要真机平台通道（SuperLyric 歌词通道等）或真实网络，纯 Dart 测试环境拿不到。'
+  '解除条件：给对应平台通道补 fake 实现，或把这条移到集成测试/真机验证清单。',
+)
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
