@@ -622,6 +622,9 @@ class _HomePageV2State extends State<HomePageV2> {
       // 左侧大图也按天轮换（用户 2026-12-30 定稿），图上的「热歌榜」由
       // `_BoardCover` 的固定文字层负责，所以图怎么换都不会和张号脱节。
       coverUrls: _hotCover == null ? const <String>[] : <String>[_hotCover!],
+      titleArtAsset: _kBoardTitleHotAsset,
+      // 130 宽：热歌榜图高 51.4，墨迹主体底在图片底上方 6.6，主体底距卡底 21 → 14.4
+      titleArtBottom: 14.4,
       songs: songs,
       board: _feed?.hotBoard,
       height: _panelHeight,
@@ -646,6 +649,10 @@ class _HomePageV2State extends State<HomePageV2> {
           ? '【推荐】${_boardPlatformLabel(_feed!.newBoard?.sourceName)}新歌'
           : '最新上架',
       coverUrls: _newCover == null ? const <String>[] : <String>[_newCover!],
+      titleArtAsset: _kBoardTitleNewAsset,
+      // 130 宽：新歌榜图高 69.5，墨迹主体底在图片底上方 20.6，主体底距卡底 21 → 0.4
+      // （bottom 只有 0.4，靠 ClipRRect 把「榜」右下撇的下探笔画裁在卡角上）
+      titleArtBottom: 0.4,
       songs: songs,
       board: _feed?.newBoard,
       height: _panelHeight,
@@ -911,6 +918,22 @@ class _PlayCardBackdrop extends StatelessWidget {
 
 // ============================================================ 榜单大卡（并排两张）
 
+/// 榜单大卡的毛笔书法字标题素材（透明 PNG）。
+///
+/// 来源：用户 2026-12-30 用千问生成的「热歌榜 / 新歌榜」书法字（同一套笔迹），
+/// 抹掉右下「AI生成」水印后按亮度抠成透明层，再缩到 390 宽（显示 130 的 3x）。
+/// 为什么不直接把 2048 原图打进包：两张原图各 3 MB 级，缩到 390 后每张 34 KB。
+const String _kBoardTitleHotAsset =
+    'lib/assets/board_title/board_title_hot.png';
+const String _kBoardTitleNewAsset =
+    'lib/assets/board_title/board_title_new.png';
+
+/// 书法字标题在封面上的显示宽度（用户 2026-12-31 定稿 130）。
+///
+/// 定档过程：150（线稿 A 版）→ 136（按用户红框换算）→ 130（用户最终选）。
+/// 130 是新歌榜还能看出飞白的下限，再小就只剩毛笔剪影。
+const double _kBoardTitleWidth = 130;
+
 /// 首页热歌榜 / 新歌榜的大卡（用户 2026-12-29 定稿的形态）。
 ///
 /// 左边：榜单封面（撑满卡高的正方形）+ 右下角圆形播放钮；
@@ -933,6 +956,8 @@ class _BoardPanel extends StatelessWidget {
     required this.onMore,
     required this.onPlayAt,
     this.coverUrls = const <String>[],
+    this.titleArtAsset,
+    this.titleArtBottom = 0,
     this.board,
     this.onOpenBoard,
     this.onPlayAll,
@@ -944,6 +969,19 @@ class _BoardPanel extends StatelessWidget {
 
   /// 左侧大图按天轮换用的封面（0–1 张；空则退到榜单海报）。
   final List<String> coverUrls;
+
+  /// 封面左下角的书法字标（透明 PNG，按 [_kBoardTitleWidth] 显示）。
+  /// 为 null 时退回原来的 20px 白字标题。
+  final String? titleArtAsset;
+
+  /// 书法字「墨迹主体底」距封面底的距离。
+  ///
+  /// 两张字的图片外框高度差 37%（390 宽下 154 高 vs 208 高），但**墨迹主体高只差
+  /// 3%**——新歌榜的「新」长竖、「榜」右下撇向下探得很深，把外框撑高了。所以只能
+  /// 按宽度对齐、按主体底定位：热歌榜 14.4、新歌榜 0.4。这两个数不是手调的，是由
+  /// 主体带（热 109..633 / 新 189..698，1836×726 / 1857×992 原图坐标）换算而来，
+  /// 以后改 [_kBoardTitleWidth] 必须一起重算。
+  final double titleArtBottom;
 
   final CatalogItem? board;
   final double height;
@@ -995,6 +1033,8 @@ class _BoardPanel extends StatelessWidget {
                   title: title,
                   coverUrls: coverUrls,
                   fallbackCoverUrl: board?.collection.coverUrl,
+                  titleArtAsset: titleArtAsset,
+                  titleArtBottom: titleArtBottom,
                   onTap: onOpenBoard ?? onPlayAll,
                   onPlay: onPlayAll,
                 ),
@@ -1113,9 +1153,17 @@ class _BoardCover extends StatelessWidget {
     required this.fallbackCoverUrl,
     required this.onTap,
     required this.onPlay,
+    this.titleArtAsset,
+    this.titleArtBottom = 0,
   });
 
   final String title;
+
+  /// 左下角书法字标（透明 PNG）；为 null 时用 20px 白字。
+  final String? titleArtAsset;
+
+  /// 书法字墨迹主体底距封面底的距离（见 [_BoardPanel.titleArtBottom]）。
+  final double titleArtBottom;
 
   /// 按天轮换取出的封面（1 张；空表示今天没取到，退到 [fallbackCoverUrl]）。
   final List<String> coverUrls;
@@ -1174,27 +1222,46 @@ class _BoardCover extends StatelessWidget {
               ),
             ),
           ),
-          // 固定文字层：图怎么轮换，这一层都不动。
-          Positioned(
-            left: 12,
-            right: 52,
-            bottom: 12,
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 20,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: .5,
-                color: Colors.white,
-                shadows: [
-                  Shadow(color: Color(0x66000000), blurRadius: 6),
-                ],
+          // 固定字标层：图怎么轮换，这一层都不动。
+          // 2026-12-31 用户定稿：热/新两张换成千问的毛笔书法字，宽 130、左边 11，
+          // 竖向按「墨迹主体底」距卡底 21 定位（不是按图片底），所以两榜的 bottom
+          // 值不同，靠 titleArtBottom 传进来。
+          if (titleArtAsset != null)
+            Positioned(
+              left: 11,
+              bottom: titleArtBottom,
+              width: _kBoardTitleWidth,
+              child: Image.asset(
+                titleArtAsset!,
+                fit: BoxFit.fitWidth,
+                filterQuality: FilterQuality.medium,
+                excludeFromSemantics: true,
+                // 字是纯白的透明层，压在同一张按天轮换的图上，缩放到 130 宽时
+                // 需要一点柔化，否则飞白的硬边会出锯齿。
+                gaplessPlayback: true,
+              ),
+            )
+          else
+            Positioned(
+              left: 12,
+              right: 52,
+              bottom: 12,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 20,
+                  height: 1.15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .5,
+                  color: Colors.white,
+                  shadows: [
+                    Shadow(color: Color(0x66000000), blurRadius: 6),
+                  ],
+                ),
               ),
             ),
-          ),
           Positioned.fill(
             child: Material(
               color: Colors.transparent,

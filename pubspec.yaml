@@ -63,6 +63,9 @@ flutter:
     - lib/assets/logo_app.png
     - lib/assets/fonts/LICENSE_Inter.txt
     - lib/assets/fonts/LICENSE_GlowSans.txt
+    # 榜单大卡标题（毛笔书法字，千问生成后抠成透明层；见 docs/typography.md）
+    - lib/assets/board_title/board_title_hot.png
+    - lib/assets/board_title/board_title_new.png
   fonts:
     # 拉丁/数字：Inter（SIL Open Font License 1.1，可自由商用、可嵌入、可修改）
     - family: Inter
