@@ -62,14 +62,33 @@ class HomePageV2 extends StatefulWidget {
   State<HomePageV2> createState() => _HomePageV2State();
 }
 
+/// [HomePageV2] 当天五张封面的载体（三张播放卡 + 两张榜单大卡）。
+class _CardCovers {
+  const _CardCovers({
+    this.daily,
+    this.roam,
+    this.familiar,
+    this.hot,
+    this.newBoard,
+  });
+
+  final String? daily;
+  final String? roam;
+  final String? familiar;
+  final String? hot;
+  final String? newBoard;
+}
+
 class _HomePageV2State extends State<HomePageV2> {
   /// 三排的真实内容（聚合各源榜单与推荐歌单，点播时才去要地址）。
   HomeFeed? _feed;
 
-  /// 三张播放卡的**当天**封面（见 [_resolveCardCovers]）：跨天重算，当天复用。
+  /// 首页**当天**的五张封面（见 [_resolveCardCovers]）：跨天重算，当天复用。
   String? _dailyCover;
   String? _roamCover;
   String? _familiarCover;
+  String? _hotCover;
+  String? _newCover;
 
   bool get _feedReady => _feed != null && !_feed!.isEmpty;
 
@@ -138,9 +157,11 @@ class _HomePageV2State extends State<HomePageV2> {
       if (!mounted) return;
       setState(() {
         _feed = feed;
-        _dailyCover = covers.$1;
-        _roamCover = covers.$2;
-        _familiarCover = covers.$3;
+        _dailyCover = covers.daily;
+        _roamCover = covers.roam;
+        _familiarCover = covers.familiar;
+        _hotCover = covers.hot;
+        _newCover = covers.newBoard;
       });
       if (feed.isEmpty && _feedRetry < 3) {
         _feedRetry++;
@@ -331,11 +352,7 @@ class _HomePageV2State extends State<HomePageV2> {
     return hash & 0x7FFFFFFF;
   }
 
-  /// 在长为 [length] 的池里按「[salt] + 当天日期」挑一个下标，池空返回 -1。
-  static int _dayPick(int length, String salt) =>
-      length <= 0 ? -1 : _seedHash('$salt|${_dayKey()}') % length;
-
-  /// 解析三张播放卡的**当天**封面。
+  /// 解析首页**当天**的五张封面。
   ///
   /// 为什么不能只在 build 里按日期算索引：推荐歌单池是每次启动现拉的
   /// （`CatalogCache` 只有 30 分钟内存缓存、不落盘），池的组成和顺序每次都
@@ -344,11 +361,14 @@ class _HomePageV2State extends State<HomePageV2> {
   ///
   /// 所以这里把「日期 + 选中的 url」写进 prefs（键 `home-card-cover.<slot>`）：
   /// **当天复用、跨天重算**。这样"一天一张图"是真的成立，且不受音源抖动影响。
-  /// 只写三个短字符串、一天最多写一次，不碰本地库那份大 JSON。
-  Future<(String?, String?, String?)> _resolveCardCovers(HomeFeed feed) async {
+  /// 只写五个短字符串、一天最多写一次，不碰本地库那份大 JSON。
+  ///
+  /// 四个歌单槽（每日 / 漫游 / 热歌 / 新歌）从**同一份按日期打乱的牌堆**里
+  /// 依次发牌，保证首页这四张图当天互不重复；熟歌单独从收藏池取。
+  Future<_CardCovers> _resolveCardCovers(HomeFeed feed) async {
     final day = _dayKey();
-    final sheetPool = _collectionCoverPool(feed.sheets);
-    final likedPool = _songCoverPool(LocalLibraryService.instance.likedSongs);
+    final sheetDeck = _dailyDeck(_collectionCoverPool(feed.sheets), day);
+    final likedDeck = _dailyDeck(_songCoverPool(LocalLibraryService.instance.likedSongs), day);
 
     SharedPreferences? prefs;
     try {
@@ -358,30 +378,36 @@ class _HomePageV2State extends State<HomePageV2> {
       prefs = null;
     }
 
-    final daily = _stickyCover(prefs, 'daily', sheetPool, day);
-    // 漫游避开每日那张：在"去掉每日"的池子里另挑，池只剩一张时允许复用。
-    final roamPool = daily == null
-        ? sheetPool
-        : <String>[
-            for (final url in sheetPool)
-              if (url != daily) url,
-          ];
-    final roam = _stickyCover(
-      prefs,
-      'roam',
-      roamPool.isEmpty ? sheetPool : roamPool,
-      day,
+    final used = <String>{};
+    String? pick(String slot, List<String> deck) {
+      final url = _stickyCover(prefs, slot, deck, day, used);
+      if (url != null) used.add(url);
+      return url;
+    }
+
+    final daily = pick('daily', sheetDeck);
+    final roam = pick('roam', sheetDeck);
+    final hot = pick('hot', sheetDeck);
+    final newBoard = pick('new', sheetDeck);
+    final familiar = pick('familiar', likedDeck);
+    return _CardCovers(
+      daily: daily,
+      roam: roam,
+      hot: hot,
+      newBoard: newBoard,
+      familiar: familiar,
     );
-    final familiar = _stickyCover(prefs, 'familiar', likedPool, day);
-    return (daily, roam, familiar);
   }
 
-  /// 取某张卡的当日封面：当天已存过就直接用，否则按日期种子挑一张并存下来。
+  /// 取某张卡的当日封面：当天已存过就直接用，否则按日期种子从牌堆里挑一张存下来。
+  ///
+  /// [used] 是本次已经发出去的图，跳过它们，避免首页几张卡撞同一张。
   static String? _stickyCover(
     SharedPreferences? prefs,
     String slot,
     List<String> pool,
     String day,
+    Set<String> used,
   ) {
     final key = 'home-card-cover.$slot';
     final saved = prefs?.getString(key);
@@ -389,14 +415,35 @@ class _HomePageV2State extends State<HomePageV2> {
       final sep = saved.indexOf('|');
       if (sep > 0 && saved.substring(0, sep) == day) {
         final url = saved.substring(sep + 1).trim();
-        if (url.isNotEmpty) return url;
+        if (url.isNotEmpty && !used.contains(url)) return url;
       }
     }
-    final index = _dayPick(pool.length, slot);
-    if (index < 0) return null;
-    final url = pool[index];
-    prefs?.setString(key, '$day|$url');
-    return url;
+    for (final url in pool) {
+      if (used.contains(url)) continue;
+      prefs?.setString(key, '$day|$url');
+      return url;
+    }
+    // 池子被用光了（池比槽位少）：允许复用第一张，总比空着好看。
+    if (pool.isEmpty) return null;
+    prefs?.setString(key, '$day|${pool.first}');
+    return pool.first;
+  }
+
+  /// 按日期把封面池打乱成一副"牌堆"（Fisher–Yates，种子来自日期）。
+  ///
+  /// 用牌堆而不是"算一个下标"，是为了让四个槽位依次发牌时天然不重复；
+  /// 同一天内牌堆顺序恒定，跨天才变，跨天也不保证完全不同（池子就那么大）。
+  static List<String> _dailyDeck(List<String> pool, String day) {
+    final deck = List<String>.of(pool);
+    var seed = _seedHash('deck|$day');
+    for (var i = deck.length - 1; i > 0; i--) {
+      seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+      final j = seed % (i + 1);
+      final tmp = deck[i];
+      deck[i] = deck[j];
+      deck[j] = tmp;
+    }
+    return deck;
   }
 
   // ---------------------------------------------------------------- 版面
@@ -416,9 +463,9 @@ class _HomePageV2State extends State<HomePageV2> {
     final hotSongs = _feed?.hotSongs ?? const <Song>[];
     final newSongs = _feed?.newSongs ?? const <Song>[];
     final likedCount = LocalLibraryService.instance.likedCount;
-    // 卡面素材：三张卡各取**一张**封面铺满（单图才有"一张剧照"的味道，
-    // 多图拼接会变成相册缩略），按**当天日期**从池里轮换并落盘锁定：
-    // 同一天内恒定（含重启），跨天换一张。取图逻辑见 `_resolveCardCovers`。
+    // 卡面素材：五张图（三张播放卡 + 两张榜单大卡）各取**一张**封面铺满。
+    // 按**当天日期**从同一份牌堆里依次发牌并落盘锁定：同一天内恒定（含重启），
+    // 跨天换一张。取图逻辑见 `_resolveCardCovers`。
     final dailyCovers = _dailyCover == null
         ? const <String>[]
         : <String>[_dailyCover!];
@@ -572,6 +619,9 @@ class _HomePageV2State extends State<HomePageV2> {
       subtitle: _feedReady
           ? '【推荐】${_boardPlatformLabel(_feed!.hotBoard?.sourceName)}热榜'
           : '各源热歌聚合 · 接入音源后显示真实榜单',
+      // 左侧大图也按天轮换（用户 2026-12-30 定稿），图上的「热歌榜」由
+      // `_BoardCover` 的固定文字层负责，所以图怎么换都不会和张号脱节。
+      coverUrls: _hotCover == null ? const <String>[] : <String>[_hotCover!],
       songs: songs,
       board: _feed?.hotBoard,
       height: _panelHeight,
@@ -595,6 +645,7 @@ class _HomePageV2State extends State<HomePageV2> {
       subtitle: _feedReady
           ? '【推荐】${_boardPlatformLabel(_feed!.newBoard?.sourceName)}新歌'
           : '最新上架',
+      coverUrls: _newCover == null ? const <String>[] : <String>[_newCover!],
       songs: songs,
       board: _feed?.newBoard,
       height: _panelHeight,
@@ -881,6 +932,7 @@ class _BoardPanel extends StatelessWidget {
     required this.emptyHint,
     required this.onMore,
     required this.onPlayAt,
+    this.coverUrls = const <String>[],
     this.board,
     this.onOpenBoard,
     this.onPlayAll,
@@ -889,6 +941,10 @@ class _BoardPanel extends StatelessWidget {
   final String title;
   final String subtitle;
   final List<Song> songs;
+
+  /// 左侧大图按天轮换用的封面（0–1 张；空则退到榜单海报）。
+  final List<String> coverUrls;
+
   final CatalogItem? board;
   final double height;
   final double headerHeight;
@@ -937,7 +993,8 @@ class _BoardPanel extends StatelessWidget {
                 width: height - _pad * 2,
                 child: _BoardCover(
                   title: title,
-                  coverUrl: board?.collection.coverUrl,
+                  coverUrls: coverUrls,
+                  fallbackCoverUrl: board?.collection.coverUrl,
                   onTap: onOpenBoard ?? onPlayAll,
                   onPlay: onPlayAll,
                 ),
@@ -1041,43 +1098,100 @@ class _PanelHeader extends StatelessWidget {
 }
 
 /// 大卡左侧封面：点封面进榜单，右下角圆钮直接播整张榜单。
+///
+/// 2026-12-30 用户定稿：这张图也**按天轮换**（不再是插件给的那张官方海报），
+/// 靠"遮罩 + 顶层固定白字"保证图怎么换都读得懂是哪张榜。四层从下往上：
+///
+/// 1. 兜底（轮换池空且有榜单海报时用海报，都没有就用渐变）；
+/// 2. 轮换图铺满整卡；
+/// 3. **灰罩**（黑色 alpha .34，全幅）把背景压成一个"氛围"，不抢字；
+/// 4. **固定白字**（20px w700，左下角）+ 底部渐变（给右下圆钮垫底）。
 class _BoardCover extends StatelessWidget {
   const _BoardCover({
     required this.title,
-    required this.coverUrl,
+    required this.coverUrls,
+    required this.fallbackCoverUrl,
     required this.onTap,
     required this.onPlay,
   });
 
   final String title;
-  final String? coverUrl;
+
+  /// 按天轮换取出的封面（1 张；空表示今天没取到，退到 [fallbackCoverUrl]）。
+  final List<String> coverUrls;
+
+  /// 轮换池空时的硬兜底：插件给的榜单海报。
+  final String? fallbackCoverUrl;
+
   final VoidCallback? onTap;
   final VoidCallback? onPlay;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final cover = coverUrl?.trim();
+    String? cover;
+    for (final raw in coverUrls) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      cover = trimmed;
+      break;
+    }
+    final poster = fallbackCoverUrl?.trim();
+    final image = cover ?? (poster?.isEmpty ?? true ? null : poster);
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (cover == null || cover.isEmpty)
+          if (image == null)
             _fallback(scheme)
           else
-            Image.network(
-              cover,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => _fallback(scheme),
+            Positioned.fill(
+              child: Image.network(
+                image,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.low,
+                errorBuilder: (_, _, _) => _fallback(scheme),
+              ),
             ),
-          // 底部压暗一层，播放钮在任何封面上都看得清。
+          // 灰罩：把任意一张背景图压成同一个调子，下面的白字才有对比度。
+          // 用黑色而不是白色——浅色主题下白罩会让文字发飘。
+          if (image != null)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .34),
+                ),
+              ),
+            ),
+          // 底部再压暗一层，右下角播放钮在任何封面上都看得清。
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.center,
                 end: Alignment.bottomCenter,
                 colors: [Color(0x00000000), Color(0x66000000)],
+              ),
+            ),
+          ),
+          // 固定文字层：图怎么轮换，这一层都不动。
+          Positioned(
+            left: 12,
+            right: 52,
+            bottom: 12,
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 20,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: .5,
+                color: Colors.white,
+                shadows: [
+                  Shadow(color: Color(0x66000000), blurRadius: 6),
+                ],
               ),
             ),
           ),
