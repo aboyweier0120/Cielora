@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cielora · 榜单封面文字排版线稿</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Noto+Sans+SC:wght@300;400;500;700;900&family=ZCOOL+QingKe+HuangYou&family=ZCOOL+KuHei&family=Ma+Shan+Zheng&family=Inter:wght@400;500;700&display=swap">
+<style>
+:root{
+  --ink:#0B0B0C; --ink2:#131315; --line:rgba(255,255,255,.10);
+  --paper:#F4F2EE; --paper2:#EAE7E1; --line2:rgba(0,0,0,.10);
+  --txt:#E8E6E1; --txt2:rgba(232,230,225,.58);
+  --txtD:#1A1A1C; --txtD2:rgba(26,26,28,.55);
+  --gold1:#F7E9C4; --gold2:#C9A227; --gold3:#FCF1D4;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--ink); color:var(--txt);
+  font-family:"Noto Sans SC","Microsoft YaHei UI",-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased; padding:56px 32px 96px;
+}
+body.light{background:var(--paper);color:var(--txtD)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-family:"Noto Serif SC",serif;font-weight:900;font-size:34px;letter-spacing:-.02em;line-height:1.15}
+.sub{margin-top:10px;font-size:13px;color:var(--txt2);line-height:1.75;max-width:760px}
+body.light .sub{color:var(--txtD2)}
+.tag{display:inline-block;font-size:11px;letter-spacing:.14em;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--txt2);margin-right:8px}
+body.light .tag{border-color:var(--line2);color:var(--txtD2)}
+.bar{display:flex;gap:10px;align-items:center;margin:26px 0 8px;flex-wrap:wrap}
+button.sw{font:inherit;font-size:12px;padding:8px 16px;border-radius:999px;cursor:pointer;
+  background:transparent;border:1px solid var(--line);color:var(--txt);transition:.16s}
+body.light button.sw{border-color:var(--line2);color:var(--txtD)}
+button.sw:hover{border-color:rgba(255,255,255,.36)}
+body.light button.sw:hover{border-color:rgba(0,0,0,.34)}
+
+/* ===== 卡片本体：与实机同尺寸 512×238 ===== */
+.sec{margin-top:54px;padding-top:34px;border-top:1px solid var(--line)}
+body.light .sec{border-color:var(--line2)}
+.hd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.no{font-family:"Inter",sans-serif;font-weight:700;font-size:12px;letter-spacing:.16em;color:var(--txt2)}
+body.light .no{color:var(--txtD2)}
+.hd h2{font-size:17px;font-weight:700;letter-spacing:.01em}
+.hd .verdict{font-size:12px;color:var(--txt2)}
+body.light .hd .verdict{color:var(--txtD2)}
+
+.stage{display:grid;grid-template-columns:512px 214px 1fr;gap:22px;align-items:start}
+@media(max-width:980px){.stage{grid-template-columns:1fr}}
+
+.card{
+  width:512px;height:238px;border-radius:14px;overflow:hidden;position:relative;
+  background:#121214;display:grid;grid-template-columns:214px 1fr;
+  box-shadow:0 18px 44px rgba(0,0,0,.42);
+}
+.card.lgt{background:#fff;box-shadow:0 10px 30px rgba(0,0,0,.10)}
+.cover{position:relative;overflow:hidden}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.cover .shade{position:absolute;inset:0;background:rgba(0,0,0,.34)}
+.cover .grad{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,0) 50%,rgba(0,0,0,.4) 100%)}
+.btn{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:50%;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.34);backdrop-filter:blur(8px);
+  display:flex;align-items:center;justify-content:center}
+.btn i{display:block;width:0;height:0;border-left:9px solid #fff;border-top:6px solid transparent;border-bottom:6px solid transparent;margin-left:2px}
+
+/* 左图里的标题：所有方案共用这一个定位盒 */
+.title{position:absolute;left:14px;bottom:14px;right:52px;color:#fff}
+.title.tight{left:10px;bottom:-6px}
+
+/* 右栏曲目 */
+.rows{padding:14px 14px 0 16px;display:flex;flex-direction:column;gap:0}
+.row{display:flex;align-items:center;gap:10px;height:38px;font-size:12.5px;color:#B9B7B2;
+  border-bottom:1px solid rgba(255,255,255,.05)}
+.card.lgt .row{color:#59585C;border-color:rgba(0,0,0,.06)}
+.row:last-child{border-bottom:0}
+.row .n{font-family:"Inter";font-weight:500;font-size:11px;color:#6E6C69;width:16px}
+.row .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.row .a{font-size:11px;color:#7A7873;max-width:92px;overflow:hidden;white-space:nowrap}
+.card.lgt .row .a{color:#8B8985}
+
+/* 迷你：只看图块 */
+.mini{width:214px;height:214px;border-radius:12px;overflow:hidden;position:relative;background:#121214}
+.mini img{width:100%;height:100%;object-fit:cover}
+.mini .shade{position:absolute;inset:0;background:rgba(0,0,0,.34)}
+
+/* ===== 六个方案各自的文字处理 ===== */
+/* 01 竖排条幅 · 宋体 900 */
+.s1{display:flex;align-items:flex-end;gap:10px}
+.s1 .col{display:flex;flex-direction:column;font-family:"Noto Serif SC",serif;font-weight:900;
+  font-size:31px;line-height:1.0;letter-spacing:.02em;color:#F2EFE9;
+  text-shadow:0 1px 10px rgba(0,0,0,.55)}
+.s1 .rule{width:1px;background:rgba(255,255,255,.30);align-self:stretch;margin-bottom:3px}
+
+/* 02 庆科黄油 · 超黑出血 */
+.s2{font-family:"ZCOOL QingKe HuangYou",serif;font-size:47px;line-height:.86;letter-spacing:-.01em;
+  color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.5)}
+.s2 .k{display:block;font-family:"Inter",sans-serif;font-weight:700;font-size:10px;letter-spacing:.34em;
+  color:rgba(255,255,255,.72);margin-bottom:6px}
+
+/* 03 空心描边 · 宋 700 */
+.s3{font-family:"Noto Serif SC",serif;font-weight:700;font-size:32px;letter-spacing:.10em;
+  color:transparent;-webkit-text-stroke:1.2px rgba(255,255,255,.90);line-height:1}
+.s3 .k{display:block;font-family:"Inter",sans-serif;font-weight:500;font-size:9.5px;letter-spacing:.4em;
+  color:rgba(255,255,255,.56);margin-top:9px}
+
+/* 04 站酷酷黑 · 双行层级 */
+.s4 .cn{display:block;font-family:"ZCOOL KuHei",sans-serif;font-size:29px;letter-spacing:.06em;
+  line-height:1.06;color:#fff}
+.s4 .en{display:block;font-family:"Noto Sans SC",sans-serif;font-weight:500;font-size:9.5px;
+  letter-spacing:.28em;color:rgba(255,255,255,.58);margin-top:7px;text-transform:uppercase}
+
+/* 05 烫金 + 套印错位 · 宋 900 */
+.s5{position:relative;font-family:"Noto Serif SC",serif;font-weight:900;font-size:35px;letter-spacing:.04em;line-height:1}
+.s5 .g{position:relative;z-index:2;background:linear-gradient(118deg,var(--gold1) 0%,var(--gold2) 46%,var(--gold3) 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.s5 .ghost{position:absolute;left:2px;top:2px;z-index:1;color:rgba(0,0,0,.5)}
+.s5 .ul{margin-top:9px;width:38px;height:2px;background:linear-gradient(90deg,var(--gold2),rgba(201,162,39,0))}
+
+/* 06 毛笔竖排 */
+.s6{display:flex;flex-direction:column;gap:2px;font-family:"Ma Shan Zheng",serif;font-size:35px;
+  line-height:.98;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+
+/* 参数表 */
+.spec{font-size:12px;line-height:1.7;color:var(--txt2)}
+body.light .spec{color:var(--txtD2)}
+.spec dl{display:grid;grid-template-columns:56px 1fr;gap:5px 12px}
+.spec dt{color:rgba(255,255,255,.38);font-size:11px;padding-top:1px}
+body.light .spec dt{color:rgba(26,26,28,.40)}
+.spec dd{color:var(--txt)}
+body.light .spec dd{color:var(--txtD)}
+.spec .note{margin-top:12px;padding:10px 12px;border-left:2px solid rgba(255,255,255,.18);font-size:11.5px}
+body.light .spec .note{border-color:rgba(0,0,0,.16)}
+.spec .risk{margin-top:8px;color:#D9A05B;font-size:11.5px}
+body.light .spec .risk{color:#A4702A}
+code{font-family:"Inter",monospace;font-size:11px;background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px}
+body.light code{background:rgba(0,0,0,.06)}
+
+/* 表格区 */
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+body.light th,body.light td{border-color:var(--line2)}
+th{font-size:11px;letter-spacing:.12em;color:var(--txt2);font-weight:500}
+body.light th{color:var(--txtD2)}
+td em{font-style:normal;color:var(--txt2);font-size:11.5px}
+body.light td em{color:var(--txtD2)}
+.foot{margin-top:60px;padding-top:26px;border-top:1px solid var(--line);font-size:12px;color:var(--txt2);line-height:1.9}
+body.light .foot{border-color:var(--line2);color:var(--txtD2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>榜单封面文字排版 · 线稿</h1>
+  <p class="sub">
+    「热歌榜」「新歌榜」左侧 214×214 封面上的标题。现在那一版是 20px / w700 白字贴在左下角，属于“把字打上去”，没有设计。
+    这里给 6 个方向，每个方向都把<strong>字体、字号、字重、字距、位置、颜色、实现方式</strong>写死，你圈一个我照着做。
+    全部尺寸按实机 512×238 卡（左图 214 见方）出，右栏 5 行曲目是真实排版，为了让你看到字和图的关系。
+  </p>
+  <div class="bar">
+    <span class="tag">字重全部 OFL 开源可商用</span>
+    <span class="tag">深 / 浅两套主题都要过</span>
+    <button class="sw" onclick="document.body.classList.toggle('light')">切换页面明暗</button>
+  </div>
+
+  <!-- ========== 01 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">01</span><h2>竖排条幅 · 思源宋体 Heavy</h2><span class="verdict">主推</span></div>
+    <div class="stage">
+      <div class="card">
+        <div class="cover">
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/A2tjb7jeboQhTixTRkFcAewynvg" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <div class="title tight"><div class="s1"><div class="col"><span>热</span><span>歌</span><span>榜</span></div><div class="rule"></div></div></div>
+          <div class="btn"><i></i></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="n">01</span><span class="t">慌啥子嘛（赵本山版）</span><span class="a">赵本山</span></div>
+          <div class="row"><span class="n">02</span><span class="t">白日梦醒</span><span class="a">周大初</span></div>
+          <div class="row"><span class="n">03</span><span class="t">你有没有真的爱过我</span><span class="a">阿国表妹</span></div>
+          <div class="row"><span class="n">04</span><span class="t">玫瑰也曾温柔过（DJ九零版）</span><span class="a">王娜</span></div>
+          <div class="row"><span class="n">05</span><span class="t">山风山风等等我</span><span class="a">万海东</span></div>
+        </div>
+      </div>
+      <div class="mini">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/A2tjb7jeboQhTixTRkFcAewynvg" alt=""><div class="shade"></div>
+        <div class="title tight"><div class="s1"><div class="col"><span>热</span><span>歌</span><span>榜</span></div><div class="rule"></div></div></div>
+      </div>
+      <div class="spec">
+        <dl>
+          <dt>字体</dt><dd>Noto Serif SC <strong>900</strong>（思源宋体 Heavy）</dd>
+          <dt>字号</dt><dd>31px，逐字换行</dd>
+          <dt>字距</dt><dd>横向 .02em、纵向 line-height 1.0（三字紧凑成一条）</dd>
+          <dt>颜色</dt><dd>#F2EFE9（暖白，不用纯白），投影 0 1px 10px rgba(0,0,0,.55)</dd>
+          <dt>位置</dt><dd>左下 left 10 / bottom −6（底部轻微出血，让字压边）</dd>
+          <dt>附加</dt><dd>右侧 1px 竖线 rgba(255,255,255,.30)，与字组等高，间距 10</dd>
+        </dl>
+        <div class="note">中文独有的竖排条幅：占宽只有 31px，横排歌名、右下播放钮全都不受影响。宋体的粗笔画在照片上很稳，不抢图但也压得住。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 02 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">02</span><h2>超黑出血 · 站酷庆科黄油体</h2><span class="verdict">最“综艺”，冲击力最强</span></div>
+    <div class="stage">
+      <div class="card">
+        <div class="cover">
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/KSg5bhEuHogPE5xmHkjcQwrvnie" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <div class="title tight"><div class="s2"><span class="k">TOP 50</span>热歌榜</div></div>
+          <div class="btn"><i></i></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="n">01</span><span class="t">小猿（依然依然）</span><span class="a">金志文</span></div>
+          <div class="row"><span class="n">02</span><span class="t">戏外独白</span><span class="a">小阿呆</span></div>
+          <div class="row"><span class="n">03</span><span class="t">白日梦醒</span><span class="a">陈小春</span></div>
+          <div class="row"><span class="n">04</span><span class="t">借漫天的雪</span><span class="a">张太保</span></div>
+          <div class="row"><span class="n">05</span><span class="t">Edge of the Knife</span><span class="a">周深</span></div>
+        </div>
+      </div>
+      <div class="mini">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/KSg5bhEuHogPE5xmHkjcQwrvnie" alt=""><div class="shade"></div>
+        <div class="title tight"><div class="s2"><span class="k">TOP 50</span>热歌榜</div></div>
+      </div>
+      <div class="spec">
+        <dl>
+          <dt>字体</dt><dd>ZCOOL QingKe HuangYou（站酷庆科黄油体，单字重）</dd>
+          <dt>字号</dt><dd>47px，line-height .86，letter-spacing −.01em</dd>
+          <dt>颜色</dt><dd>#FFFFFF，投影 0 2px 16px rgba(0,0,0,.5)</dd>
+          <dt>位置</dt><dd>left 10 / bottom −6，字被卡底裁掉一点</dd>
+          <dt>附加</dt><dd>上方 10px Inter 700，letter-spacing .34em 的 <code>TOP 50</code></dd>
+        </dl>
+        <div class="note">照片上压一块“印刷品”的分量，最像外面榜单卡的做法。黄油体的圆头粗笔画辨识度高，远看也读得出来。</div>
+        <div class="risk">风险：47px 在 214 宽里几乎吃满，图会被字盖掉一半。图越好看，这版越亏。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 03 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">03</span><h2>空心描边 · 思源宋体 SemiBold</h2><span class="verdict">最轻，图最透</span></div>
+    <div class="stage">
+      <div class="card">
+        <div class="cover">
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ZG59b90MeoRUcXxFTWhc89hun1c" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <div class="title"><div class="s3">热歌榜<span class="k">CHART</span></div></div>
+          <div class="btn"><i></i></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="n">01</span><span class="t">夜航西飞</span><span class="a">深海耳语</span></div>
+          <div class="row"><span class="n">02</span><span class="t">不打烊的夏天</span><span class="a">林间有雾</span></div>
+          <div class="row"><span class="n">03</span><span class="t">静止的湖面</span><span class="a">万象</span></div>
+          <div class="row"><span class="n">04</span><span class="t">三月的风筝线</span><span class="a">陈默</span></div>
+          <div class="row"><span class="n">05</span><span class="t">从南方来的信</span><span class="a">白屿</span></div>
+        </div>
+      </div>
+      <div class="mini">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ZG59b90MeoRUcXxFTWhc89hun1c" alt=""><div class="shade"></div>
+        <div class="title"><div class="s3">热歌榜<span class="k">CHART</span></div></div>
+      </div>
+      <div class="spec">
+        <dl>
+          <dt>字体</dt><dd>Noto Serif SC <strong>700</strong></dd>
+          <dt>字号</dt><dd>32px，letter-spacing .10em</dd>
+          <dt>颜色</dt><dd>空心：<code>foreground = Paint()..style=stroke..strokeWidth=1.2</code>，描边 rgba(255,255,255,.90)</dd>
+          <dt>位置</dt><dd>左下 left 14 / bottom 14</dd>
+          <dt>附加</dt><dd>下方 9.5px Inter 500 / .4em 的 <code>CHART</code>，透明度 .56</dd>
+        </dl>
+        <div class="note">只有笔画有颜色，其余全透出去——背景图等于被“框”了一下，这是六个方案里对图伤害最小的一版。</div>
+        <div class="risk">风险：1.2px 描边在浅色封面上会消失在亮部，需要按封面亮度动态调（>=0.9 亮度时加到 1.6px + 投影）。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 04 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">04</span><h2>双行层级 · 站酷酷黑 + 英文副标</h2><span class="verdict">最“产品”，信息最清楚</span></div>
+    <div class="stage">
+      <div class="card">
+        <div class="cover">
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/LuXRbZl4UotELcxnHfzc2OqDnRe" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <div class="title"><div class="s4"><span class="cn">热歌榜</span><span class="en">KUWO · TOP 50</span></div></div>
+          <div class="btn"><i></i></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="n">01</span><span class="t">早安，旧唱片</span><span class="a">拾光</span></div>
+          <div class="row"><span class="n">02</span><span class="t">红砖墙下的黄昏</span><span class="a">南巷</span></div>
+          <div class="row"><span class="n">03</span><span class="t">你说的远方</span><span class="a">许野</span></div>
+          <div class="row"><span class="n">04</span><span class="t">慢一点也没关系</span><span class="a">鹿鸣</span></div>
+          <div class="row"><span class="n">05</span><span class="t">北纬三十度</span><span class="a">海盐</span></div>
+        </div>
+      </div>
+      <div class="mini">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/LuXRbZl4UotELcxnHfzc2OqDnRe" alt=""><div class="shade"></div>
+        <div class="title"><div class="s4"><span class="cn">热歌榜</span><span class="en">KUWO · TOP 50</span></div></div>
+      </div>
+      <div class="spec">
+        <dl>
+          <dt>字体</dt><dd>中文 ZCOOL KuHei（站酷酷黑）/ 英文 Noto Sans SC 500</dd>
+          <dt>字号</dt><dd>中文 29px / 英文 9.5px</dd>
+          <dt>字距</dt><dd>中文 .06em / 英文 .28em 全大写</dd>
+          <dt>颜色</dt><dd>中文 #FFF / 英文 rgba(255,255,255,.58)</dd>
+          <dt>位置</dt><dd>左下 left 14 / bottom 14，中文与英文之间 7px</dd>
+        </dl>
+        <div class="note">两层信息：认得出的中文 + 一行说明来源和数量的英文小标。最稳、最不容易出错，但也是六个里最“常规”的一版。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 05 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">05</span><h2>烫金 + 套印错位 · 思源宋体 Heavy</h2><span class="verdict">最贵气，仅深色</span></div>
+    <div class="stage">
+      <div class="card">
+        <div class="cover">
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/KSg5bhEuHogPE5xmHkjcQwrvnie" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <div class="title"><div class="s5"><span class="ghost">热歌榜</span><span class="g">热歌榜</span><div class="ul"></div></div></div>
+          <div class="btn"><i></i></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="n">01</span><span class="t">小猿（依然依然）</span><span class="a">金志文</span></div>
+          <div class="row"><span class="n">02</span><span class="t">戏外独白</span><span class="a">小阿呆</span></div>
+          <div class="row"><span class="n">03</span><span class="t">白日梦醒</span><span class="a">陈小春</span></div>
+          <div class="row"><span class="n">04</span><span class="t">借漫天的雪</span><span class="a">张太保</span></div>
+          <div class="row"><span class="n">05</span><span class="t">Edge of the Knife</span><span class="a">周深</span></div>
+        </div>
+      </div>
+      <div class="mini">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/KSg5bhEuHogPE5xmHkjcQwrvnie" alt=""><div class="shade"></div>
+        <div class="title"><div class="s5"><span class="ghost">热歌榜</span><span class="g">热歌榜</span><div class="ul"></div></div></div>
+      </div>
+      <div class="spec">
+        <dl>
+          <dt>字体</dt><dd>Noto Serif SC <strong>900</strong></dd>
+          <dt>字号</dt><dd>35px，letter-spacing .04em</dd>
+          <dt>填充</dt><dd>金渐变 #F7E9C4 → #C9A227 → #FCF1D4（118°），用 ShaderMask 上到字上</dd>
+          <dt>套印</dt><dd>同字偏移 (2, 2)、颜色 rgba(0,0,0,.5) 压在下面，模拟印刷套版没对准</dd>
+          <dt>附加</dt><dd>字下 38×2 金渐细线，距字 9</dd>
+        </dl>
+        <div class="note">金色是整套黑白里唯一的彩色，用一次就“贵”起来，用多了就俗。套印错位那 2px 是让它不像 PPT 描金的关键。</div>
+        <div class="risk">风险：浅色主题下金色对白底对比度不够（实测约 2.1:1），必须只在深色主题出现——同一张卡在两套主题下长得不一样，这是不统一。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 06 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">06</span><h2>毛笔竖排 · 马善政毛笔</h2><span class="verdict">最中式，作为边界参考</span></div>
+    <div class="stage">
+      <div class="card">
+        <div class="cover">
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/A2tjb7jeboQhTixTRkFcAewynvg" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <div class="title"><div class="s6"><span>热</span><span>歌</span><span>榜</span></div></div>
+          <div class="btn"><i></i></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="n">01</span><span class="t">慌啥子嘛（赵本山版）</span><span class="a">赵本山</span></div>
+          <div class="row"><span class="n">02</span><span class="t">白日梦醒</span><span class="a">周大初</span></div>
+          <div class="row"><span class="n">03</span><span class="t">你有没有真的爱过我</span><span class="a">阿国表妹</span></div>
+          <div class="row"><span class="n">04</span><span class="t">玫瑰也曾温柔过（DJ九零版）</span><span class="a">王娜</span></div>
+          <div class="row"><span class="n">05</span><span class="t">山风山风等等我</span><span class="a">万海东</span></div>
+        </div>
+      </div>
+      <div class="mini">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/A2tjb7jeboQhTixTRkFcAewynvg" alt=""><div class="shade"></div>
+        <div class="title"><div class="s6"><span>热</span><span>歌</span><span>榜</span></div></div>
+      </div>
+      <div class="spec">
+        <dl>
+          <dt>字体</dt><dd>Ma Shan Zheng（马善政毛笔楷书，OFL）</dd>
+          <dt>字号</dt><dd>35px，逐字竖排，间距 2px</dd>
+          <dt>颜色</dt><dd>#FFFFFF，投影 0 2px 12px rgba(0,0,0,.6)</dd>
+          <dt>位置</dt><dd>左下 left 14 / bottom 14</dd>
+        </dl>
+        <div class="note">最有“榜”的招牌感，但毛笔的湿润感和 App 的黑白极简不是一路，容易把整套界面拉向“民俗”。放出来是让你看到边界在哪。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 字体落地 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">落地</span><h2>字体怎么进 App（全部可商用）</h2></div>
+    <p class="sub" style="margin-bottom:6px">App 现在只打包了 Inter（拉丁），中文一律吃系统字体，所以榜单标题只能靠字重和字距硬凑。要出上面这些字，必须打包字体文件。</p>
+    <table>
+      <tr><th>字体</th><th>许可</th><th>体积</th><th>用途</th><th>说明</th></tr>
+      <tr><td><strong>Noto Serif SC</strong>（思源宋体）</td><td>OFL 1.1</td><td>原包 24MB / 子集后约 2–3MB</td><td>01 / 03 / 05 的标题</td><td>可商用、可修改、可随 App 分发，唯一义务是不能单独拿字体去卖、不能改名为 Noto</td></tr>
+      <tr><td><strong>ZCOOL QingKe HuangYou</strong></td><td>OFL 1.1</td><td>约 2.6MB</td><td>02 的标题</td><td>站酷出品，Google Fonts 收录，只有一个字重</td></tr>
+      <tr><td><strong>ZCOOL KuHei</strong></td><td>OFL 1.1</td><td>约 3.2MB</td><td>04 的标题</td><td>同上</td></tr>
+      <tr><td><strong>Ma Shan Zheng</strong></td><td>OFL 1.1</td><td>约 3.5MB</td><td>06（若采用）</td><td>同上</td></tr>
+      <tr><td><strong>Noto Sans SC</strong></td><td>OFL 1.1</td><td>原包 16.9MB / 子集后约 2MB</td><td>英文副标、备选主标</td><td>本机 <code>C:\Windows\Fonts\NotoSansSC-VF.ttf</code> 已存在</td></tr>
+    </table>
+    <p class="sub" style="margin-top:14px">
+      我建议<strong>只加一个中文字族</strong>：选 01 就只打 Noto Serif SC Heavy 的子集（标题用字 + 榜单常见字），包体增加控制在 2–3MB。
+      每加一个字族都是包体、安装体积、iOS 二进制一起涨；六个方案里同时用两种以上，代价立刻不划算。
+    </p>
+  </div>
+
+  <!-- ========== 我的建议 ========== -->
+  <div class="sec">
+    <div class="hd"><span class="no">建议</span><h2>我的排序</h2></div>
+    <table>
+      <tr><th>顺位</th><th>方案</th><th>为什么</th></tr>
+      <tr><td>1</td><td><strong>01 竖排条幅</strong></td><td>中文特有的形式，占宽只有 31px 不压曲目；宋体粗笔画在照片上稳；和黑白双主题都成立；实现最简单（一个 Column 三个 Text）。</td></tr>
+      <tr><td>2</td><td><strong>04 双行层级</strong></td><td>如果要“清楚、专业、不出错”，它是标准答案；中英两层把来源和数量都交代了。</td></tr>
+      <tr><td>3</td><td><strong>03 空心描边</strong></td><td>最不伤图，但要为亮封面做动态描边补偿，工作量比看上去大。</td></tr>
+      <tr><td>—</td><td>02 / 05 / 06</td><td>02 太吃图、05 只能深色、06 拉偏调性，都不建议单独做。</td></tr>
+    </table>
+    <p class="sub" style="margin-top:16px">
+      一条必须你拍板的：<strong>「热歌榜」这三个字到底要不要跟着换（配合按天轮换的封面）</strong>。
+      我的意见是字永远不变、只有底图变——你这轮就是为这个才加的灰罩。若采用 01，灰罩可以再降一档到 .22，因为竖排竖线和宋体的黑已经能立住了。
+    </p>
+  </div>
+
+  <div class="foot">
+    这一页只是排版线稿，我没有动 App 里任何代码。你圈定方案（可以直接说「01」或「01 但字号小两号」）之后，我再改 <code>_BoardCover</code> 里那段 20px 白字，然后重新编译、实机截图给你验收。
+  </div>
+
+</div>
+</body>
+</html>

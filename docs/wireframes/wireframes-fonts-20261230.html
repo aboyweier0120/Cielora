@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cielora · 全局字体方案与苹方替代</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@100;300;400;500;700;900&family=Noto+Serif+SC:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap">
+<style>
+:root{--ink:#0B0B0C;--paper:#F4F2EE;--txt:#E8E6E1;--txt2:rgba(232,230,225,.55);--line:rgba(255,255,255,.10);--txtD:#1A1A1C;--txtD2:rgba(26,26,28,.55);--line2:rgba(0,0,0,.10)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink);color:var(--txt);font-family:"Noto Sans SC","Microsoft YaHei UI",sans-serif;padding:54px 32px 100px;-webkit-font-smoothing:antialiased}
+body.light{background:var(--paper);color:var(--txtD)}
+.wrap{max-width:1120px;margin:0 auto}
+h1{font-family:"Noto Serif SC",serif;font-weight:900;font-size:32px;line-height:1.2;letter-spacing:-.02em}
+.sub{margin-top:10px;font-size:13px;line-height:1.8;color:var(--txt2);max-width:820px}
+body.light .sub{color:var(--txtD2)}
+.bar{margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-size:12px;padding:8px 16px;border-radius:999px;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--txt)}
+body.light button{border-color:var(--line2);color:var(--txtD)}
+button:hover{border-color:rgba(255,255,255,.34)}
+body.light button:hover{border-color:rgba(0,0,0,.3)}
+.sec{margin-top:52px;padding-top:32px;border-top:1px solid var(--line)}
+body.light .sec{border-color:var(--line2)}
+h2{font-size:17px;font-weight:700;margin-bottom:6px}
+.lead{font-size:12.5px;line-height:1.8;color:var(--txt2);margin-bottom:22px;max-width:820px}
+body.light .lead{color:var(--txtD2)}
+
+/* 字体样本行 */
+.spec-row{display:grid;grid-template-columns:150px 1fr;gap:18px;padding:16px 0;border-bottom:1px solid var(--line);align-items:center}
+body.light .spec-row{border-color:var(--line2)}
+.spec-row:last-child{border-bottom:0}
+.who{font-size:11.5px;line-height:1.6;color:var(--txt2)}
+body.light .who{color:var(--txtD2)}
+.who b{display:block;font-size:12.5px;color:var(--txt);font-weight:600;margin-bottom:3px}
+body.light .who b{color:var(--txtD)}
+.samp{font-size:23px;line-height:1.45}
+.samp .small{display:block;font-size:12.5px;color:var(--txt2);margin-top:6px}
+body.light .samp .small{color:var(--txtD2)}
+.msyh{font-family:"Microsoft YaHei UI",sans-serif}
+.deng{font-family:"DengXian",sans-serif}
+.noto{font-family:"Noto Sans SC",sans-serif}
+.serif{font-family:"Noto Serif SC",serif}
+.inter{font-family:"Inter","Noto Sans SC",sans-serif}
+
+/* 字重阶梯 */
+.wgrid{display:flex;flex-direction:column;gap:0}
+.wrow{display:grid;grid-template-columns:78px 1fr;gap:16px;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--line)}
+body.light .wrow{border-color:var(--line2)}
+.wrow:last-child{border-bottom:0}
+.wk{font-family:"Inter";font-size:11px;letter-spacing:.1em;color:var(--txt2)}
+body.light .wk{color:var(--txtD2)}
+
+/* 字距 */
+.tgrid{display:grid;grid-template-columns:1fr;gap:14px}
+.trow{padding:14px 16px;border:1px solid var(--line);border-radius:12px}
+body.light .trow{border-color:var(--line2)}
+.trow .t{font-family:"Noto Sans SC",sans-serif;font-weight:500;font-size:28px;line-height:1.2}
+.trow .k{font-size:11px;letter-spacing:.1em;color:var(--txt2);margin-top:8px}
+body.light .trow .k{color:var(--txtD2)}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.65}
+body.light th,body.light td{border-color:var(--line2)}
+th{font-size:11px;letter-spacing:.1em;color:var(--txt2);font-weight:500}
+body.light th{color:var(--txtD2)}
+td b{font-weight:600}
+.stars{font-family:"Inter";letter-spacing:1px;color:#C9A227}
+.no{color:#D96A5B}
+.yes{color:#7FB98A}
+code{font-family:"Inter",monospace;font-size:11.5px;background:rgba(255,255,255,.07);padding:1px 6px;border-radius:5px}
+body.light code{background:rgba(0,0,0,.06)}
+pre{font-family:"Inter",monospace;font-size:11.5px;line-height:1.7;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:12px 0;white-space:pre}
+body.light pre{background:rgba(0,0,0,.04);border-color:var(--line2)}
+.callout{margin-top:18px;padding:16px 18px;border-left:2px solid rgba(255,255,255,.28);font-size:12.5px;line-height:1.85}
+body.light .callout{border-color:rgba(0,0,0,.24)}
+.foot{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);font-size:12px;line-height:1.9;color:var(--txt2)}
+body.light .foot{border-color:var(--line2);color:var(--txtD2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>全局字体 · 苹方替代方案</h1>
+  <p class="sub">
+    你说“软件字体一点不好看，更喜欢苹果风”。先说最要紧的一件事：<strong>苹果那套字不能打包</strong>——SF Pro 和苹方 PingFang SC 的许可只允许在 Apple 平台上设计开发使用，把它塞进一个要上 GitHub、要出 Android/Linux 版的开源 App，是明确的侵权。
+    所以这条路只能“找到观感最接近、且许可干净的可商用替代”。这一页就是替代品对比 + 我建议的排版参数。
+  </p>
+  <div class="bar"><button onclick="document.body.classList.toggle('light')">切换页面明暗</button></div>
+
+  <!-- ===== 1 现状 vs 候选 ===== -->
+  <div class="sec">
+    <h2>一、现在用的是什么，差在哪</h2>
+    <p class="lead">同一句话、同一个字号（23px），只换字体族。你机器上装了这些字，所以下面看到的就是真实渲染，不是我画的示意图。</p>
+
+    <div class="spec-row">
+      <div class="who"><b>微软雅黑 UI</b>当前在用 · 全站中文</div>
+      <div class="samp msyh">每天晚上好，22:06 · 12 月 30 日<span class="small">慌啥子嘛（赵本山版） · 玫瑰也曾温柔过（DJ九零版）</span></div>
+    </div>
+    <div class="spec-row">
+      <div class="who"><b>等线 DengXian</b>Windows 自带</div>
+      <div class="samp deng">每天晚上好，22:06 · 12 月 30 日<span class="small">慌啥子嘛（赵本山版） · 玫瑰也曾温柔过（DJ九零版）</span></div>
+    </div>
+    <div class="spec-row">
+      <div class="who"><b>Noto Sans SC</b>思源黑体 · OFL</div>
+      <div class="samp noto">每天晚上好，22:06 · 12 月 30 日<span class="small">慌啥子嘛（赵本山版） · 玫瑰也曾温柔过（DJ九零版）</span></div>
+    </div>
+    <div class="spec-row">
+      <div class="who"><b>Noto Serif SC</b>思源宋体 · OFL</div>
+      <div class="samp serif">每天晚上好，22:06 · 12 月 30 日<span class="small">慌啥子嘛（赵本山版） · 玫瑰也曾温柔过（DJ九零版）</span></div>
+    </div>
+
+    <div class="callout">
+      雅黑的问题不是“旧”，是<strong>字面太满</strong>：笔画粗细接近、字身宽、字距偏松，一屏里所有字一样重，眼睛找不到落点，看久了就累。苹果风的核心恰好相反——<strong>字形窄、留白多、靠字重而不是靠字号拉开层级</strong>。<br>
+      另一件更实际的事：现在标题用 <code>14px w700</code>，微软雅黑没有真正的 700 字重，是浏览器/引擎<strong>合成粗体</strong>，中文一糊，这就是你之前反馈“字发糊”的根因。换成有真 500/700 字重的字族，糊的问题自动消失。
+    </div>
+  </div>
+
+  <!-- ===== 2 字重 ===== -->
+  <div class="sec">
+    <h2>二、字重阶梯（苹果风的关键）</h2>
+    <p class="lead">同一句歌词，只换字重。苹果界面里正文是 Regular，标题是 Semibold/Medium，几乎不用 Black；一旦全站都在用粗体，界面就“吵”。</p>
+    <div class="wgrid">
+      <div class="wrow"><span class="wk">100</span><span class="noto" style="font-weight:100;font-size:22px">从南方来的信 · 三月的风筝线</span></div>
+      <div class="wrow"><span class="wk">300</span><span class="noto" style="font-weight:300;font-size:22px">从南方来的信 · 三月的风筝线</span></div>
+      <div class="wrow"><span class="wk">400</span><span class="noto" style="font-weight:400;font-size:22px">从南方来的信 · 三月的风筝线</span></div>
+      <div class="wrow"><span class="wk">500</span><span class="noto" style="font-weight:500;font-size:22px">从南方来的信 · 三月的风筝线</span></div>
+      <div class="wrow"><span class="wk">700</span><span class="noto" style="font-weight:700;font-size:22px">从南方来的信 · 三月的风筝线</span></div>
+      <div class="wrow"><span class="wk">900</span><span class="noto" style="font-weight:900;font-size:22px">从南方来的信 · 三月的风筝线</span></div>
+    </div>
+    <div class="callout">
+      建议：正文 400、次级信息 400 但降透明度、行标题 500、页面大标题 700。<strong>全站不用 600</strong>（很多字族没有 600，会触发合成，又糊）。
+    </div>
+  </div>
+
+  <!-- ===== 3 字距 ===== -->
+  <div class="sec">
+    <h2>三、字距：一行代码的差距</h2>
+    <p class="lead">苹果的排版有一半功劳在负字距。中文大字号时稍微收紧，立刻显得“整”；放开就散。</p>
+    <div class="tgrid">
+      <div class="trow"><div class="t" style="letter-spacing:0">Cielora 天空之音</div><div class="k">letter-spacing 0 · 现在</div></div>
+      <div class="trow"><div class="t" style="letter-spacing:-.02em">Cielora 天空之音</div><div class="k">letter-spacing −0.02em · 建议用于 20px 以上标题</div></div>
+      <div class="trow"><div class="t" style="letter-spacing:-.04em">Cielora 天空之音</div><div class="k">letter-spacing −0.04em · 偏紧，28px 以上大标题才用</div></div>
+      <div class="trow"><div class="t" style="letter-spacing:.14em;font-size:13px;font-weight:500">CIELORA · 天空之音</div><div class="k">正字距 +0.14em · 只用于 12px 以下的全大写小标签</div></div>
+    </div>
+  </div>
+
+  <!-- ===== 4 候选表 ===== -->
+  <div class="sec">
+    <h2>四、可商用中文字体候选（含许可与体积）</h2>
+    <table>
+      <tr><th style="width:22%">字体</th><th style="width:16%">像苹方的程度</th><th style="width:14%">许可</th><th style="width:15%">能否子集化</th><th>说明</th></tr>
+      <tr>
+        <td><b>苹方 PingFang SC</b><br><em>苹果</em></td>
+        <td><span class="stars">★★★★★</span><br><em>就是它本身</em></td>
+        <td class="no">不可打包</td><td class="no">否</td>
+        <td>只能在 Apple 平台的设计/开发中使用，随 App 分发到 Windows/Android/Linux 属侵权。这条路直接排除。</td>
+      </tr>
+      <tr>
+        <td><b>HarmonyOS Sans SC</b><br><em>华为 / 汉仪</em></td>
+        <td><span class="stars">★★★★</span><br><em>最接近的一档</em></td>
+        <td class="yes">可商用<br>可嵌入可再分发</td>
+        <td class="no">否（条款禁止修改）</td>
+        <td>气质确实最像苹方：字面窄、笔画均匀、中性。代价是<strong>整包 8MB / 字重</strong>（不能子集），且必须在软件里写一句“使用 HarmonyOS Sans”的署名，还要带上许可原文。</td>
+      </tr>
+      <tr>
+        <td><b>MiSans</b><br><em>小米</em></td>
+        <td><span class="stars">★★★★</span><br><em>略宽于苹方</em></td>
+        <td class="yes">免费商用</td><td>可协商</td>
+        <td>观感现代，字重齐全（含 330/380 这类中间档），但官方协议要同意后才能下，条款细节不如 OFL 干净。</td>
+      </tr>
+      <tr>
+        <td><b>Noto Sans SC</b><br><em>思源黑体 · Google</em></td>
+        <td><span class="stars">★★★</span><br><em>中性，偏安卓</em></td>
+        <td class="yes">OFL 1.1</td><td class="yes">可（需保留授权）</td>
+        <td>最安全的一档：OFL 允许任意修改、子集、内嵌、随开源项目分发，<strong>零署名义务</strong>。子集后 2–3MB。缺点是字形比苹方“硬”一点，没有那么圆润。</td>
+      </tr>
+      <tr>
+        <td><b>微软雅黑 UI</b><br><em>现在在用</em></td>
+        <td><span class="stars">★★</span></td>
+        <td class="no">不可打包</td><td class="no">否</td>
+        <td>只能吃系统字体，Windows 有、macOS/Android 没有 → 三端各长一个样，这本身就是观感不统一的原因。</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- ===== 5 我的建议 ===== -->
+  <div class="sec">
+    <h2>五、我的建议</h2>
+    <table>
+      <tr><th style="width:20%">角色</th><th style="width:26%">字体</th><th>理由</th></tr>
+      <tr><td>中文正文 / 界面</td><td><b>Noto Sans SC</b> 400 / 500 / 700<br><em>子集后约 2–3MB</em></td><td>OFL 是唯一“怎么改都行”的许可，开源项目里最省心；三端一致，不再各长一样。</td></tr>
+      <tr><td>英文与数字</td><td><b>Inter</b>（已在包里，6 字重）</td><td>Inter 本来就是 SF Pro 最好的开源替代，x-height 和数字形态都很接近，不用换。</td></tr>
+      <tr><td>榜单 / 大标题</td><td><b>Noto Serif SC 900</b><br><em>与上面同族，只多一个子集</em></td><td>宋体的对比度能把“榜单”的仪式感做出来，和黑体正文形成层级。</td></tr>
+    </table>
+    <div class="callout">
+      <strong>如果你就是想最像苹果，那答案是 HarmonyOS Sans</strong>，我可以直接给你下载链接并把字体装到这台机器上、先在 App 里试一轮看实际效果；代价是包体 +8MB/字重、必须署名、不能子集。
+      我个人的取舍是 <strong>Noto Sans SC + 上面那套字重与负字距规则</strong>——观感能到苹方的八成，许可零风险，包体只有三分之一。你一句话，我按哪个走。
+    </div>
+
+    <p class="lead" style="margin-top:26px;margin-bottom:4px">要装 HarmonyOS Sans 的话，官方只有这两个下载入口（字体本身免费商用，但只能从官方拿正版文件）：</p>
+    <pre>华为开发者 · 鸿蒙黑体资源页（需登录华为账号下载）
+https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/font-0000001828772001
+
+汉仪字库 · HarmonyOS Sans 定制页（同样指向官方渠道）
+https://www.hanyi.com.cn/custom-font-case-7
+
+Noto Sans SC / Noto Serif SC（OFL，可直接下，无需登录）
+https://fonts.google.com/noto/specimen/Noto+Sans+SC
+https://fonts.google.com/noto/specimen/Noto+Serif+SC
+
+⚠ 别从 freefontdownload.org、souziti.com 这类聚合站下字体包：
+字体文件可能被替换或改过，来源与许可都无法追溯，商业项目里这是最典型的侵权入口。</pre>
+  </div>
+
+  <div class="foot">
+    这一页也没有动 App 代码。你定“中文用 Noto Sans SC”还是“装 HarmonyOS Sans 试”，我再动 <code>app_typography</code> 和 <code>pubspec.yaml</code>，然后编译截图给你看全局变化。
+  </div>
+
+</div>
+</body>
+</html>
