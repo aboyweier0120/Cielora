@@ -438,7 +438,7 @@
 | 编号 | 需求 | 优先级 | 状态 |
 |:---|:---|:---|:---|
 | FR-17.1 | 所有界面字符串走资源文件（arb），代码中不硬编码文案 | P0 | ⏳ 部分完成（2026-12-30 骨架：外壳一层已走 arb） |
-| FR-17.2 | 中文为源语言，英文为第一目标语言；语言跟随系统并可手动切换 | P0 | ⏳ 部分完成（2026-12-30 骨架：zh/en arb + delegates 已接，切换入口未做） |
+| FR-17.2 | 中文为源语言，英文为第一目标语言；语言跟随系统并可手动切换 | P0 | ⏳ 部分完成（2026-12-30 拍板：**当前只做中文**，`supportedLocales` 只留 `zh`，英文 arb 存为 `app_en.arb.pending` 备将来；切换入口随之不做，等真要英文时一起开） |
 | FR-17.3 | 日期、数字、文件大小按 locale 格式化 | P1 | 待开发 |
 | FR-17.4 | 音源返回的内容（歌名、歌手）**不做翻译** | — | 不做 |
 
@@ -677,7 +677,14 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 | ④ | 修 test 32 个编译错误，让 `flutter test` 能真正跑起来 | ✅ 2026-12-30（test 编译错误 0，全量可跑：`+836 -131 ~18`，见 §8.8 遗留） |
 | ⑤ | i18n 骨架：`lib/l10n` + `app_zh.arb`/`app_en.arb` + `l10n.yaml` + `flutter gen-l10n`，只接外壳一层文案。**实际接线：桌面左栏四项 + 移动底栏四项 + 顶栏搜索提示 + 设置 8 个分类名 + `MaterialApp` 换用 `AppLocalizations` 的 delegates/supportedLocales**；播放条、问候语仍是硬编码中文（后续按页扩） | ✅ 2026-12-30（骨架完成） |
 
-**包标识（Q-01）**：2026-12-30 用户确认"已经定了"，故**沿用现状 `io.github.xweier.sonora`**，不在公开文档里讨论改名；将来真换（例如 `io.github.aboyweier0120.cielora`）必须一次性改 `android/app/build.gradle.kts`、`ios/Runner.xcodeproj`、`linux/CMakeLists.txt`、`windows/runner`，并附数据目录迁移说明，不能只改一半。
+**包标识（Q-01，2026-12-30 定稿）**：`io.github.aboyweier0120.cielora`，**后期不再更名**。四端已一次性改完——`android/app/build.gradle.kts`（`namespace` 与 `applicationId`）、Android Kotlin 源码目录整体搬到 `kotlin/io/github/aboyweier0120/cielora`（9 个 .kt 的 package/import 与 `ACTION_*` 常量同步改）、`android/app/src/main/res/layout/overlay_lyrics.xml`、`ios/Runner.xcodeproj/project.pbxproj`（含 RunnerTests）、`macos/Runner/Configs/AppInfo.xcconfig` + `Info.plist` + pbxproj、`linux/CMakeLists.txt`、`windows/runner/Runner.rc`（`CompanyName` 决定 Windows 数据目录名）。
+
+数据目录迁移：新增 `lib/services/legacy_data_migration.dart`，`main()` 里 `WidgetsFlutterBinding.ensureInitialized()` 之后立刻跑。只在 Windows 执行，把旧目录 `AppData\Roaming\io.github.xweier\Cielora` 整树"只补不覆盖"复制到新目录 `AppData\Roaming\io.github.aboyweier0120\Cielora`，写 `.legacy-data-migrated` 标记（含 from/at/files），旧目录不删。实机验证：新目录 18 个文件 + 标记，`flutter.local_liked_songs` 3 条收藏完整，我的页显示「恍惚子嘛/江南/街角的晚风」。
+
+| ⑥ | i18n 只做中文（用户 2026-12-30 拍板）：`app_en.arb` 改名 `app_en.arb.pending` 不参与生成，`supportedLocales` 只留 `zh`，`locale` 固定 `Locale('zh')`，生成物只剩 `app_localizations.dart` + `app_localizations_zh.dart` | ✅ 2026-12-30（提交 `87517dc`） |
+| ⑦ | 测试债按三分类执行：删 12 个只测已摘接口的文件、改 3 个断言漂移、按 A/B 两类给 17 个文件整文件 `@Skip` 并写明解除条件；新增 `test/support/temp_path_provider.dart`；**全量 `+657 ~37 -0`，不卡死** | ✅ 2026-12-30（提交 `10ea555`） |
+| ⑧ | CI 红线：`.github/workflows/ci.yml`（checkout → pub get → gen-l10n → analyze 阻断 error → `flutter test` 阻断），test 步骤已去掉 `continue-on-error` | ✅ 2026-12-30 |
+| ⑨ | 私人漫游按用户要求**只占位不改规则**：首页卡片保留，抽歌逻辑仍是后续项，本版不动 | ✅ 2026-12-30（占位） |
 
 ---
 
