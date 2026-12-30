@@ -140,6 +140,82 @@ void main() {
     expect(local.isKeyLiked('kugou|remote_1'), isTrue);
   });
 
+  test('A-4：412 后重算的计划带删除时，不落本地、抛冲突让用户再点一次', () async {
+    final local = LocalLibraryService.instance;
+    await local.ensureLoaded();
+
+    const keep = Song(
+      id: 'k1',
+      hash: 'keep_1',
+      title: '本机保留曲',
+      artist: '本机',
+    );
+    if (!local.isKeyLiked('kugou|keep_1')) await local.toggle(keep);
+    expect(local.isKeyLiked('kugou|keep_1'), isTrue);
+
+    // 第一次读：远端没有任何条目 → 计划 removed = 0，用户根本不会被弹删除确认。
+    // 第二次读（412 之后）：远端把这条标成 deleted=true 且更新 → 重算的 removed = 1。
+    // 时间戳必须比本机刚落的那条更新（本地用 epoch 毫秒），这里取 now + 1s。
+    final futureTs = DateTime.now().millisecondsSinceEpoch + 1000;
+    var reads = 0;
+    final backend = _StubBackend(
+      onRead: () async {
+        reads++;
+        if (reads == 1) {
+          return SyncSnapshot(
+            content: jsonEncode(
+              LibraryDoc(
+                deviceId: 'dev_remote_0001',
+                updatedAt: 1,
+              ).toSyncJson(exportedAt: 1),
+            ),
+            etag: '"v1"',
+          );
+        }
+        return SyncSnapshot(
+          content: jsonEncode(
+            LibraryDoc(
+              deviceId: 'dev_remote_0002',
+              updatedAt: futureTs,
+              liked: <SongEntry>[
+                SongEntry(
+                  key: 'kugou|keep_1',
+                  updatedAt: futureTs,
+                  deviceId: 'dev_remote_0002',
+                  deleted: true,
+                ),
+              ],
+            ).toSyncJson(exportedAt: futureTs),
+          ),
+          etag: '"v2"',
+        );
+      },
+      // 第一次写就撞 412（另一台设备刚同步过）。
+      onWrite: (_, {String? ifMatch, bool createOnly = false}) async =>
+          throw const SyncConflictException(),
+    );
+    final service = SyncService(
+      backend: backend,
+      settings: SyncSettingsStore.instance,
+      library: local,
+    );
+
+    final plan = await service.prepare();
+    expect(plan.removed, 0, reason: '第一份计划没有删除，所以不会弹确认');
+
+    await expectLater(
+      service.apply(plan),
+      throwsA(isA<SyncConflictException>()),
+      reason: '重算出来的计划要删本机数据、而用户没确认过 → 必须抛冲突，交给界面提示再点一次',
+    );
+    expect(backend.writeCount, 1, reason: '发现要删之后不许再写第二次');
+    expect(
+      local.isKeyLiked('kugou|keep_1'),
+      isTrue,
+      reason: '未经用户确认的删除，一个字节都不许落本地',
+    );
+  });
+
   test('A-2：远端不存在时 PUT 带 If-None-Match: *，且不带 If-Match', () async {
     final adapter = _CapturingAdapter(status: 201);
     final dio = _dioWith(adapter);

@@ -298,7 +298,7 @@
 | FR-07.4 | 数据存**本地**（不上云、不同步），格式为本地数据库或结构化文件 | P0 | **已完成**（2026-12-29）：历史、收藏、本地歌单、本地音乐四项全部落 `shared_preferences` + JSON 串行写队列，不再依赖云端 |
 | FR-07.5 | 导出 / 导入：整包导出收藏+歌单+历史为单文件，可跨设备导入（见 §4.16） | P1 | 待开发 |
 | FR-07.6 | 入口位置：**「最近播放」是一级导航第四格**（2026-12-28 已定四格：首页 / 发现 / 最近播放 / 我的）；收藏、自建歌单、本地音乐收在「我的」页分段，**同一内容不在两处重复入口** | P0 | **已完成**（2026-12-29）：底栏四格 `app_shell.dart`（首页 0 / 发现 1 / 最近 2 / 我的 3）+ 中央唱片键；我的页三段。注意 `app_shell.dart` 里 `2026-12-28 之前` 的历史注释仍写「三项」，以代码为准 |
-| FR-07.7 | 播放历史保留上限，超出自动裁剪，页面不做分页 | P1 | **已完成（2026-12-30）**：上限常量 `playback_history_service.dart:21 maxRecords`，`record()` 裁剪、页面 `_limit` 直接取该常量、副标题由常量派生。**上限实测定为 500**：Q1 原定 1000，但 `tool/history_cost_probe.dart` 实测 1000 条 ≈ **24.5ms**、500 条 ≈ **18.5ms**，都超 16ms，且主因是 shared_preferences 每次 `setString` 重写整个 prefs 文件（2663889B），与条数无关 → 按"超时就退回 500"的约定退回 500。**页面不做分页、首屏给全量**（原"首屏 200 + 加载更多"方案作废：`getHistory` 本来就整份解码后 `take(limit)`，省不到性能，反而引入三类边界 bug）。后续待拍板：把历史搬出 prefs 到独立 JSON 文件，才能真正把写入压到 16ms 以下（见 §8.11 ④） |
+| FR-07.7 | 播放历史保留上限，超出自动裁剪，页面不做分页 | P1 | **已完成（2026-12-30）**：上限由 `PlaybackHistoryService.maxRecords` 一个常量决定（`playback_history_service.dart` 里 `static const maxRecords`），`record()` 按它裁剪、页面 `_limit` 直接取该常量、副标题由常量派生。**上限实测定为 500**：Q1 原定 1000，但 `tool/history_cost_probe.dart` 实测 1000 条 ≈ **24.5ms**、500 条 ≈ **18.5ms**，都超 16ms，且主因是 shared_preferences 每次 `setString` 重写整个 prefs 文件（2663889B），与条数无关 → 按"超时就退回 500"的约定退回 500。**页面不做分页、首屏给全量**（原"首屏 200 + 加载更多"方案作废：`getHistory` 本来就整份解码后 `take(limit)`，省不到性能，反而引入三类边界 bug）。后续待拍板：把历史搬出 prefs 到独立 JSON 文件，才能真正把写入压到 16ms 以下（见 §8.11 ④）。**引用一律用符号名（`maxRecords`），不要写行号**：行号随版本漂移，2026-12-30 当时的核对记录是常量 `:21`、`_maxRecords` 字段 `:14`，仅供追溯 |
 | FR-07.8 | 跨设备同步（原「同步到云端」）：本地收藏/歌单在多台自己的设备之间同步，**不写任何音乐平台** | P0 | **已完成（2026-12-30 批 1–4 全部落地）**：按钮文案「同步到我的设备」；本地库 v2（`local_library_v2`，`schemaVersion`/`deviceId`/每条 `updatedAt`+`deleted`）；merge 纯函数 + 8 条单测；`SyncBackend` + WebDAV（v1 唯一实现，`If-Match` 防覆盖）；设置第 9 分类「同步」；有删除才弹预览确认。**实机端到端已通**（远端新增 → 本地合并「新增 1」，再点两次收敛到「更新 0」）。**没有**任何回写网易云/QQ 的能力、不存第三方 cookie/token、无后台/定时/启动即同步。墓碑 90 天清理仍未做，见 §8.12 ④ |
 
 ### 4.8 本地音乐
@@ -713,7 +713,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 
 | # | 问题 | 证据 | 处置口径 |
 |:---|:---|:---|:---|
-| 1 | 播放历史三套数：存 500 / 页面只读 200 / PRD 写 1000；**第 201–500 条存在但界面永远看不到，且没有"加载更多"** | `lib/services/playback_history_service.dart:14`（`_maxRecords = 500`）、`:66`（超限 `sublist(0, 500)`）；`lib/ui/pages/playback_history_page.dart:44`（`_limit = 200`）、`:149`（副标题硬编码「最多 200 首」）；`PRD.md:301` FR-07.7 | **已收口（2026-12-30）**：三处（存储 / 页面 / 文案）统一到 `PlaybackHistoryService.maxRecords` 一个常量，**页面不分页、首屏全量**；常量值经实测定为 **500**（1000 条 24.5ms、500 条 18.5ms，均超 16ms，主因是整份 prefs 重写而非条数）。落地见 §8.11 |
+| 1 | 播放历史三套数：存 500 / 页面只读 200 / PRD 写 1000；**第 201–500 条存在但界面永远看不到，且没有"加载更多"** | `lib/services/playback_history_service.dart` 的 `_maxRecords`（2026-12-30 核对时在 `:14`）与裁剪处 `sublist`（当时 `:66`）；`lib/ui/pages/playback_history_page.dart` 的 `_limit`（当时 `:44`）、副标题硬编码「最多 200 首」（当时 `:149`）；`PRD.md` FR-07.7 | **已收口（2026-12-30）**：三处（存储 / 页面 / 文案）统一到 `PlaybackHistoryService.maxRecords` 一个常量，**页面不分页、首屏全量**；常量值经实测定为 **500**（1000 条 24.5ms、500 条 18.5ms，均超 16ms，主因是整份 prefs 重写而非条数）。落地见 §8.11。**行号随版本漂移，后续引用一律用符号名 `maxRecords` / `_maxRecords`** |
 | 2 | 本地收藏/歌单是裸 key 存储，无 `schemaVersion`；刚做完数据目录搬迁，风险升高 | `lib/services/local_library_service.dart:22-24`（`local_liked_songs` / `local_unliked_keys` / `local_playlists`） | 写入格式包一层 `{schemaVersion, items}`；读时按版本分发迁移；解析失败**只读不覆盖**并在界面提示"数据格式过旧" |
 | 3 | 没有整包导出/导入（只有歌单级 `playlist_export.dart` / `playlist_import_service.dart`），换端/换包名只能靠手工 | 同上文件清单 | 新增 `data_export_service.dart`，与 #2 共用同一 `schemaVersion` 常量；导出内容含收藏 / 歌单 / 历史 / 设置 |
 | 4 | 三个入口死链（登录 / 导入歌单 / 歌单写入导出） | `lib/config/app_config.dart:58-63` 抛 `StateError`；`hasBuiltinApi` 仅在 `app_config.dart` 内部使用（:24、:58），UI 不引用 | **不修 `apiUri`**（那会破坏空壳合规）。按产品口径二选一：A 接插件通道（多数 MusicFree 插件无写接口，可能长期无解）／**B 未登录态收起入口 + 一句说明**（改动面最小） |
@@ -778,7 +778,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 | `lib/services/sync/sync_backend.dart` | 后端抽象：`read()` / `write(ifMatch)` / `test()`，快照带 `content`/`etag`/`exists`；异常分三类 `SyncAuthException`（账号错）/ `SyncConflictException`（412）/ `SyncFailure`（其余，带人话 message） |
 | `lib/services/sync/webdav_sync_backend.dart` | v1 **唯一**实现（dio）。GET 404 = 远端还没有文件；PUT 带 `If-Match`，412 抛冲突、409 提示目录不存在；`test()` 走 `PROPFIND Depth:0`；错误文案经 `redactedUri` 去掉 userInfo，**不打印凭据** |
 | `lib/services/sync/sync_settings.dart` | `SyncConfig`（serverUrl/username/remotePath 默认 `cielora/sync.json`/deviceName/lastSyncAt/lastResult）存 prefs `sync_config`；密码单独走 `flutter_secure_storage` 的 `cielora.sync.password`，只在使用前读一次 |
-| `lib/services/sync/sync_service.dart` | `prepare()`（读远端 → `mergeLibrary` → 出计划）与 `apply(plan)`（先 `applyMerged` 落本地 → 再写远端；412 时重 prepare 一次，第二次仍冲突就抛给界面） |
+| `lib/services/sync/sync_service.dart` | `prepare()`（读远端 → `mergeLibrary` → 出计划）与 `apply(plan)`：**先写远端（`write(..., ifMatch: plan.remoteEtag, createOnly: !plan.remoteExisted)`），写成功后才 `applyMerged` 落本地**；412 时重 prepare 一次，若重算出来的计划 `removed > 0` 则直接抛 `SyncConflictException`（那份删除用户没确认过，见 ⑤ A-4），第二次仍冲突也抛给界面 |
 | `lib/ui/widgets/sync_actions.dart` | `buildSyncBackend()` + `runSyncFlow()`：未配置 → Toast + 跳设置「同步」；有删除才弹确认（`showChoiceDialog`，**不用 AlertDialog**）；成功后 Toast 报「新增 X · 更新 Y · 删除 Z · 跳过 N」 |
 | `lib/ui/widgets/sync_settings_block.dart` | 设置第 9 分类内容：服务器地址/用户名/密码（不回显，留空不改）/远端路径/设备名 + 保存配置 + 测试连接 + 上次同步 |
 | `lib/ui/settings_section.dart`、`settings_page.dart` | 枚举加 `sync`（storage 之后、diagnostics 之前）；`app_zh.arb` 加 `settingsSync` |
@@ -804,11 +804,14 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 - **后台/定时/启动即同步**：按禁止清单**没有做**，只有用户点按钮才跑。
 - **第二个 SyncBackend**（S3/坚果云专用等）：按口径 v1 只一个实现，没做。
 - macOS/Linux 实机验证：本机只有 Windows，`keychain-access-groups` 已写进两个 entitlements 但**未在 macOS 上编译验证**。
+- **同步界面文案没接 arb（审计 B-3 要求记账）**：`lib/ui/widgets/sync_settings_block.dart`、同步按钮/预览/报告、设置左栏「同步」这几个字符串目前是**硬编码中文**，没走 `AppLocalizations`。按"i18n 只做中文、`en.arb` 存 `.pending`"的口径这不阻塞发布，但**不要误以为国际化已经做完**——这是待接入项，不是已完成项。
 
-**⑤ 缺陷修复（2026-12-30，按审计《缺陷修复单》A-1 / A-2）**
+**⑤ 缺陷修复（2026-12-30，按审计《缺陷修复单》A-1 / A-2 / A-4）**
 
 - **A-1 顺序修正**：`sync_service.dart` 的 `apply()` 由"先落本地、后写远端"改为**先写远端、写成功才落本地**。远端 401 / 断网 / 5xx 失败时本地一个字节都不动，因此不需要回滚；412 重新 `prepare()` 也发生在落本地之前，本地仍是干净的。既有单测 `test/sync_failure_paths_test.dart` 守住（写失败 → 本地条目数不变、无新条目）。
 - **A-2 首次上传加条件头**：`sync_backend.dart` 的 `write()` 增加 `createOnly`；`webdav_sync_backend.dart` 在 `createOnly` 时发 `If-None-Match: *`（远端已存在则服务器回 412），文件已存在时仍发 `If-Match`。412 走上层已有的"重 prepare 一次"路径。
+- **A-4 412 重试不再绕过删除确认**：A-1 把写远端提到前面后，412 重 `prepare()` 出来的**第二份计划**可能带删除（另一台设备刚删了歌/歌单）——用户确认过的是第一份，第二份没人看过就直接落本地等于"无声删数据"。现在 `apply()` 在重算后检查 `retry.outcome.removed > 0` 就抛 `SyncConflictException`，界面走已有文案「另一台设备刚同步过，请再点一次同步」；用户再点时 `prepare()` 会走 `hasDeletions` 的预览确认，删除必须在眼前确认过才落。界面与交互零改动。单测：`test/sync_failure_paths_test.dart` 的 `A-4：412 后重算的计划带删除时…`（首次计划 `removed == 0` → 首次写抛 412 → 重读远端含墓碑 → 断言抛冲突、只写 1 次、本地那条还在）；做了变异验证（把守卫注释掉后该用例必红：`Expected: <1> Actual: <2>`，即会写第二次）。
+- **A-3 的前置条件（记给下一轮）**：A-4 修完后 `apply()` 时序又变，将来做墓碑清理时 `syncedUpTo` 只能在"PUT 成功**且** `applyMerged` 成功"之后更新，两个都成功才算这条同步完成。
 - **已知限制（诚实记录）**：若服务器**完全不支持** `If-None-Match`（某些精简 WebDAV），它仍会直接覆盖——这种情况在客户端只能靠"写完读回"发现内容不一致，而读回读到的就是自己写的内容，**无法识别覆盖**。所以"服务器不支持条件头时无并发保护"记为已知限制，不做假装有效的校验。
 - 失败场景证据（实机）：断网一次 + 412 一次，见 §8.12 ⑥。
 

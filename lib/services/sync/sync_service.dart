@@ -67,8 +67,14 @@ class SyncService {
         );
       } on SyncConflictException {
         if (attempt == 1) rethrow;
-        // 远端被别的设备改过：重新读一次、再合并一次，然后重写。
-        current = await prepare();
+        // 远端被别的设备改过：重新读一次、再合并一次。
+        final retry = await prepare();
+        // 重算出来的计划可能带"删除"（另一台设备刚删了歌/删了歌单）。用户确认过的
+        // 是**第一份**计划（`removed == 0` 时才根本不会弹确认），这份带删除的新计划
+        // 没人看过 → 不许落本地，抛冲突让界面提示"另一台设备刚同步过，请再点一次"；
+        // 用户再点时 `prepare()` 会走 `hasDeletions` 的确认分支，删除必须在眼前确认过。
+        if (retry.outcome.removed > 0) throw const SyncConflictException();
+        current = retry;
         continue;
       }
       // 远端已经拿稳，这时才允许动本地。
