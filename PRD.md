@@ -765,6 +765,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
   | 500 | 305891B | 3.2ms | 2.2ms | 13.1ms | **18.5ms** | >16ms |
 
   结论两条：① 按约定把上限从 1000 退回 **500**（`maxRecords = 500`），页面与文案自动跟随；② **500 也不达标**，因为主因是 `shared_preferences` 在 Windows 每次 `setString` 都重写整个 prefs 文件（现役 2663889B），与历史条数无关——要真正达标必须把播放历史搬出 prefs 到独立 JSON 文件（只重写约 300–600KB），**这一项不在任务书 4 批范围内，等拍板**。
+- 复跑记录（2026-12-30 17:12，同机同探针，作波动参考）：1000 条 ≈ **24.79ms**（encode 4.35 / decode 6.27 / 写 payload 9.94 / 整份 prefs 14.17），500 条 ≈ **20.97ms**（2.39 / 3.25 / 8.45 / 15.34）；两次结论一致，500 仍超 16ms 且卡在整份 prefs 重写（15.3ms）这一项。
 - `record()` 已加 `Stopwatch` 日志 `[History] record <us> len=<n> cap=<上限>` 与静态量 `PlaybackHistoryService.lastWriteMicroseconds`，真机切歌即可在日志里看到真实单次耗时。
 - 同步端到端（**已实测，2026-12-30**）：见下方 §8.12。
 
