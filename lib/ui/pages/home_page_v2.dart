@@ -1,5 +1,3 @@
-import 'dart:math' show min;
-
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -19,6 +17,7 @@ import '../../services/home_feed_service.dart';
 import '../../services/local_library_service.dart';
 import '../../services/music_api.dart';
 import '../../sources/catalog_aggregator.dart';
+import '../../sources/platform_keys.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/marquee_text.dart';
@@ -443,7 +442,9 @@ class _HomePageV2State extends State<HomePageV2> {
                 icon: Icons.auto_awesome_outlined,
                 label: '每日',
                 title: '每日推荐',
-                caption: '每天 6:00 换一批 · 30 首',
+                // 2026-12-30 用户定稿：一句说清这张卡给什么，含「30 首」；
+                // 不写几点换（卡面按自然日 0 点跨天，写 6:00 是对不上号的承诺）。
+                caption: '每天 30 首新口味',
                 colors: const [
                   Color(0xFF2B3A55),
                   Color(0xFF5B6F8C),
@@ -471,9 +472,9 @@ class _HomePageV2State extends State<HomePageV2> {
                 icon: Icons.history_rounded,
                 label: '熟歌',
                 title: '熟歌模式',
-                caption: likedCount == 0
-                    ? '先收藏几首喜欢的歌'
-                    : '从 $likedCount 首收藏里抽几首 · 扩到 30 首',
+                // 副标题只说"这张卡给什么"，不塞数量（2026-12-30 用户定稿）：
+                // 原先「从 4 首收藏里抽几首 · 扩到 30 首」太长且随收藏数抖动。
+                caption: likedCount == 0 ? '先去收藏几首' : '从收藏里猜你喜欢',
                 colors: const [
                   Color(0xFF2D3B33),
                   Color(0xFF4F6555),
@@ -530,11 +531,46 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
+  /// 从插件自报的名字里认出**平台短名**，用于榜单副标题。
+  ///
+  /// 插件名长这样：`酷我(念心音源)`、`网易云音乐`、`QQ音乐-某某`。副标题里塞
+  /// 整串会顶满一行还读不出重点，所以按 `PlatformKey.label` 认平台；
+  /// 认不出来才退回原名（并去掉括号里的作者闲话），保证不会出现半截乱码。
+  /// 真是空名时给空串，调用方拼成「【推荐】热榜」。
+  static String _boardPlatformLabel(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) return '';
+    for (final platform in PlatformKey.values) {
+      if (platform == PlatformKey.other || platform == PlatformKey.local) {
+        continue;
+      }
+      if (text.contains(platform.label)) return platform.label;
+    }
+    // 插件名的常见别名写法（`PlatformKey.label` 里没有的）。
+    const aliases = <String, String>{
+      'QQ': 'QQ音乐',
+      'qq': 'QQ音乐',
+      '网易': '网易云',
+      '云音乐': '网易云',
+      '抖音': '汽水',
+    };
+    for (final entry in aliases.entries) {
+      if (text.contains(entry.key)) return entry.value;
+    }
+    final stripped = text
+        .replaceAll(RegExp(r'[（(][^）)]*[）)]'), '')
+        .trim();
+    return stripped.isEmpty ? text : stripped;
+  }
+
   Widget _hotPanel(List<Song> songs, bool hoverMarquee) {
     return _BoardPanel(
       title: '热歌榜',
+      // 2026-12-30 用户定稿：副标题只写「【推荐】平台热榜」，不写"前 5 首 / 共 10 首"
+      // —— 列了几首眼睛看得见，数字留给页内；「【推荐】」标签保留（表示该榜是
+      // 插件推荐的榜单，而非编辑精选）。
       subtitle: _feedReady
-          ? '${_feed!.hotBoard?.sourceName ?? _feed!.hotTitle} · 前 ${min(songs.length, _panelRows)} 首 / 共 ${songs.length} 首'
+          ? '【推荐】${_boardPlatformLabel(_feed!.hotBoard?.sourceName)}热榜'
           : '各源热歌聚合 · 接入音源后显示真实榜单',
       songs: songs,
       board: _feed?.hotBoard,
@@ -555,8 +591,9 @@ class _HomePageV2State extends State<HomePageV2> {
   Widget _newPanel(List<Song> songs, bool hoverMarquee) {
     return _BoardPanel(
       title: '新歌榜',
+      // 口径同热歌榜：只留「【推荐】平台新歌」。
       subtitle: _feedReady
-          ? '${_feed!.newBoard?.sourceName ?? _feed!.newTitle} · 前 ${min(songs.length, _panelRows)} 首 / 共 ${songs.length} 首'
+          ? '【推荐】${_boardPlatformLabel(_feed!.newBoard?.sourceName)}新歌'
           : '最新上架',
       songs: songs,
       board: _feed?.newBoard,
