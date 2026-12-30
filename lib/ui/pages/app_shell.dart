@@ -1874,7 +1874,8 @@ class _RailCollapseToggleState extends State<_RailCollapseToggle> {
   }
 }
 
-/// 移动端胶囊底栏：首页、排行榜、中央唱片、播放列表。
+/// 移动端胶囊底栏：首页 0 / 发现 1 / 最近播放 2 / 我的 3，中间嵌一枚唱片键打开全屏播放页。
+/// （历史注释曾写「首页、排行榜、中央唱片、播放列表」，是四格改造前的旧形态，已作废。）
 class _KaBottomDock extends StatelessWidget {
   const _KaBottomDock({
     required this.currentIndex,
