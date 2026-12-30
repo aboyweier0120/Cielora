@@ -686,6 +686,41 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 | ⑧ | CI 红线：`.github/workflows/ci.yml`（checkout → pub get → gen-l10n → analyze 阻断 error → `flutter test` 阻断），test 步骤已去掉 `continue-on-error` | ✅ 2026-12-30 |
 | ⑨ | 私人漫游按用户要求**只占位不改规则**：首页卡片保留，抽歌逻辑仍是后续项，本版不动 | ✅ 2026-12-30（占位） |
 
+### 8.10 审计对账记录（v2，2026-12-30）
+
+审计端来文《Cielora 审计对账与项目同步（v2）》，开发端逐条复核后定口径如下。**原则：任何数字必须附命令、跨轮可复现；引用对方结论必须附原句。**
+
+**① 数字口径（以此为准，两边都按这张表报数）**
+
+| 指标 | 命令（在仓库根执行） | 值（HEAD `9781dc0`） |
+|:---|:---|:---|
+| 裸色 `Color(0xFFxxxxxx)` | 正则 `Color\(0xFF[0-9A-Fa-f]{6}\)` 全仓匹配计数 | 274 处 / 21 个文件 |
+| 裸时长 `Duration(milliseconds:` | 正则计数 | 141 处 / 51 个文件 |
+| `AlertDialog(` | 正则计数 | 18 处 / 11 个文件 |
+| `showModalBottomSheet(` | 正则计数 | 1 处 / 1 个文件 |
+| `showDialog(` | 正则计数 | 2 处 / 1 个文件 |
+| `Semantics(` | 正则计数 | 22 处 / 5 个文件 |
+| 快捷键 | `Shortcuts(` / `CallbackShortcuts(` | 1 处 / 1 个文件 |
+| 页面文件数 | `lib/ui/pages` 下 `.dart` 计数 | **34** 个（不是 36） |
+| 最大文件 | 逐文件行数排序 | `player_controller` 5276 / `player_page` 4198 / `sources_page` 3491 / `music_models` 3166 / `playlist_detail_page` 2853 / `music_api` 2771 / `app_shell` 2264 |
+
+**② 开发端主动作废的两处记录（都是我方错）**
+
+1. 此前口头报"弹层 44 处 / 26 文件"——**无可复现命令，作废**。实际是 `AlertDialog` 18 处/11 文件 + `showModalBottomSheet` 1 处/1 文件 = **19 处 / 11 文件**（再加 `showDialog` 共 21 处/11 文件）。审计端"48 处/20 文件"也偏大，已由其自认。
+2. 《纠偏指令 v1》§4.2 把"用 AlertDialog 承载二次确认"记成审计建议——**转述错误**。审计原文是**明令禁止**（《审计报告与任务书 v1.1》§3.1 第 2 条："不许用 `AlertDialog`"；§5 第 5 条："不许在业务页面裸用 `AlertDialog` / `showModalBottomSheet`"）。纠偏指令已升 v2 修正归属。
+
+**③ 对账后确认的真问题（进入排期，不再当"待定数字"）**
+
+| # | 问题 | 证据 | 处置口径 |
+|:---|:---|:---|:---|
+| 1 | 播放历史三套数：存 500 / 页面只读 200 / PRD 写 1000；**第 201–500 条存在但界面永远看不到，且没有"加载更多"** | `lib/services/playback_history_service.dart:14`（`_maxRecords = 500`）、`:66`（超限 `sublist(0, 500)`）；`lib/ui/pages/playback_history_page.dart:44`（`_limit = 200`）、`:149`（副标题硬编码「最多 200 首」）；`PRD.md:301` FR-07.7 | 收口到一个常量：上限 **1000**、首屏 **200**、底部「加载更多 200」，副标题文案由常量派生 |
+| 2 | 本地收藏/歌单是裸 key 存储，无 `schemaVersion`；刚做完数据目录搬迁，风险升高 | `lib/services/local_library_service.dart:22-24`（`local_liked_songs` / `local_unliked_keys` / `local_playlists`） | 写入格式包一层 `{schemaVersion, items}`；读时按版本分发迁移；解析失败**只读不覆盖**并在界面提示"数据格式过旧" |
+| 3 | 没有整包导出/导入（只有歌单级 `playlist_export.dart` / `playlist_import_service.dart`），换端/换包名只能靠手工 | 同上文件清单 | 新增 `data_export_service.dart`，与 #2 共用同一 `schemaVersion` 常量；导出内容含收藏 / 歌单 / 历史 / 设置 |
+| 4 | 三个入口死链（登录 / 导入歌单 / 歌单写入导出） | `lib/config/app_config.dart:58-63` 抛 `StateError`；`hasBuiltinApi` 仅在 `app_config.dart` 内部使用（:24、:58），UI 不引用 | **不修 `apiUri`**（那会破坏空壳合规）。按产品口径二选一：A 接插件通道（多数 MusicFree 插件无写接口，可能长期无解）／**B 未登录态收起入口 + 一句说明**（改动面最小） |
+
+**④ 保留但降级的事项**：无障碍（`Semantics` 仅 22 处）、裸色 274 / 裸时长 141、5 个巨文件 —— 统一放进美化期按页收口，不为拆而拆，不单开一轮。
+
+**⑤ 流程补强（已写入纠偏指令 v2）**：开场报 HEAD；每条带 `文件:行` 或复现路径；P0 必须可复现，不可复现降 P2 并注明；UI 结论区分桌面/移动；不改架构只给增量；结尾三段（P0 ≤ 3 / 按投入产出排期 / 已核对无问题）；**所有数字附命令**；**引用对方结论附原句**；冲突先报不开工。
 ---
 
 ## 9. 在 macOS 上继续开发
