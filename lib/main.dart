@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'config/app_config.dart';
+import 'dev/frame_probe.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'services/legacy_data_migration.dart';
 import 'models/music_models.dart';
@@ -66,6 +67,8 @@ void _installMainThreadWatchdog() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 帧耗时探针：只有 --dart-define=FRAME_PROBE=true 的诊断构建才会写日志。
+  startFrameProbe();
   // 包标识改名（io.github.xweier -> io.github.aboyweier0120）后，先把旧目录的
   // shared_preferences / kv_cache 搬一次，再做任何偏好读写。
   await LegacyDataMigration.runIfNeeded();

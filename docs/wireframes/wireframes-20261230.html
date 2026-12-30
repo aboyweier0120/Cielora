@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cielora 线稿包 · 2026-12-30</title>
+<style>
+  :root{
+    --bg:#0a0b0d; --panel:#121317; --panel2:#171920; --line:rgba(255,255,255,.09);
+    --text:#e9ebef; --muted:#8b94a1; --dim:#5f6773;
+    --accent:#6fd39a; --warn:#e0a54a; --danger:#e0685f;
+    --r:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;}
+  .page{max-width:1180px;margin:0 auto;padding:40px 28px 80px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:.5px}
+  .sub{color:var(--muted);font-size:13px;line-height:1.7;margin-bottom:26px}
+  h2{font-size:18px;margin:44px 0 4px;padding-top:18px;border-top:1px solid var(--line)}
+  h2 small{font-size:12px;color:var(--dim);font-weight:400;margin-left:8px}
+  h3{font-size:14px;margin:22px 0 8px;color:var(--text)}
+  .note{color:var(--muted);font-size:12.5px;line-height:1.85}
+  .note b{color:var(--text);font-weight:600}
+  ul.note{padding-left:18px}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;
+    border:1px solid var(--line);color:var(--muted);margin-right:6px}
+  .tag.ok{border-color:rgba(111,211,154,.4);color:var(--accent)}
+  .tag.bad{border-color:rgba(224,104,95,.4);color:var(--danger)}
+
+  /* ===== 线稿画布 ===== */
+  .wfwrap{margin:14px 0 6px;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--r);padding:10px}
+  .wf{width:1336px;height:864px;transform-origin:top left;position:relative;
+    background:#0d0e11;border-radius:10px;overflow:hidden;color:#e9ebef;
+    font-size:12px}
+  .wf.scale{transform:scale(.72);margin-bottom:calc(-864px * .28 + 10px)}
+  .wf .box{border:1px dashed rgba(255,255,255,.22);border-radius:9px;
+    display:flex;align-items:center;justify-content:center;color:var(--dim);
+    font-size:11.5px;background:rgba(255,255,255,.02)}
+  .wf .solid{border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+  .wf .label{font-size:10.5px;color:var(--dim);letter-spacing:.4px}
+  .wf .h{font-weight:700}
+  .wf .muted{color:var(--muted)}
+  .wf .accent{color:var(--accent)}
+  .wf .pill{border-radius:99px;border:1px solid var(--line);padding:5px 12px;font-size:11.5px}
+  .wf .pill.on{background:#e9ebef;color:#0d0e11;border-color:transparent;font-weight:700}
+  .wf .btn{border-radius:99px;background:#e9ebef;color:#0d0e11;font-weight:700;
+    padding:8px 16px;font-size:12px;display:inline-flex;gap:6px;align-items:center}
+  .wf .btn.ghost{background:rgba(255,255,255,.06);color:#e9ebef;border:1px solid var(--line)}
+  .wf .row{display:flex}
+  .wf .col{display:flex;flex-direction:column}
+  .wf .nav{width:198px;border-right:1px solid var(--line);padding:16px 12px;gap:4px}
+  .wf .navitem{padding:9px 12px;border-radius:10px;color:var(--muted);display:flex;gap:10px;align-items:center}
+  .wf .navitem.on{background:rgba(255,255,255,.08);color:#fff;font-weight:700}
+  .wf .top{height:56px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    padding:0 18px;gap:14px}
+  .wf .player{height:78px;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 18px}
+  .wf .annot{position:absolute;font-size:10.5px;color:var(--accent);
+    border:1px solid rgba(111,211,154,.45);background:rgba(111,211,154,.08);
+    border-radius:7px;padding:3px 7px;white-space:nowrap}
+  .wf .annot.x{color:var(--danger);border-color:rgba(224,104,95,.5);background:rgba(224,104,95,.08)}
+  .wf .hr{height:1px;background:var(--line)}
+  .wf .cover{border-radius:9px;background:linear-gradient(135deg,#2b3140,#3c3345);
+    border:1px dashed rgba(255,255,255,.18);display:flex;align-items:center;
+    justify-content:center;color:var(--dim);font-size:10px;text-align:center}
+  .wf .song{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px}
+  .wf .song:hover{background:rgba(255,255,255,.04)}
+  .wf .idx{width:18px;text-align:right;color:var(--dim);font-size:11px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:900px){.grid2{grid-template-columns:1fr}}
+  .cap{font-size:12px;color:var(--muted);margin:6px 0 14px}
+  .cap b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Cielora 线稿包</h1>
+  <div class="sub">
+    2026-12-30 · 覆盖本轮 4 条缺陷里的呈现项、框架调整 A–D、以及甲/乙/丙 三项观感改造。<br>
+    全部按 <b>1336×864 默认窗口</b> 画（内容区 1096 宽、左栏 198、播放条 78）。线稿只定<b>结构与尺寸</b>，颜色/照片用占位框。
+  </div>
+
+  <!-- ================= 1. 本地音乐右键菜单 ================= -->
+  <h2>1 · 我的 → 本地音乐：右键菜单加"删除"<small>缺陷 #3</small></h2>
+  <div class="note">
+    现在右键菜单只有「播放 / 下一首播放 / 加入播放队列 / 收藏 / 查看详情」，没有删除。你要的两种删除我做进<b>同一个菜单的两行</b>，不叠确认弹窗（Windows 上 AlertDialog 框内按钮点不动，已经踩过）：
+    <ul class="note">
+      <li><b>从音乐库移除</b>（普通色）——只去掉列表记录与本地索引，磁盘文件留着，可撤销（Toast 里给「撤销」）。</li>
+      <li><b>删除本地文件…</b>（错误色）——真的删磁盘文件，点它<b>不立刻删</b>，而是在菜单位置放一行内联确认（红色描边，「确认删除 N 个文件」+「取消」），确认后才删。</li>
+    </ul>
+  </div>
+
+  <div class="wfwrap">
+    <div class="wf scale">
+      <!-- 背景：我的页 -->
+      <div class="row" style="height:786px">
+        <div class="nav col">
+          <div class="navitem">⌂ 首页</div>
+          <div class="navitem">◑ 发现</div>
+          <div class="navitem">◷ 最近播放</div>
+          <div class="navitem on">▤ 我的</div>
+        </div>
+        <div style="flex:1;padding:18px 22px">
+          <div class="row" style="gap:10px;margin-bottom:16px">
+            <div class="pill on">本地音乐</div>
+            <div class="pill">收藏</div>
+            <div class="pill">歌单</div>
+          </div>
+          <div class="label" style="margin-bottom:8px">本地音乐 · 12 首 · 共 486 MB</div>
+          <div class="col" style="gap:2px">
+            <!-- 被右键的一行 -->
+            <div class="song" style="background:rgba(255,255,255,.06)">
+              <div class="idx">3</div>
+              <div class="cover" style="width:34px;height:34px">封面</div>
+              <div style="width:260px">晴天</div>
+              <div class="muted" style="width:120px">周杰伦</div>
+              <div class="muted" style="width:60px">04:29</div>
+              <div class="muted" style="margin-left:auto">FLAC · 32.6 MB</div>
+            </div>
+            <div class="song"><div class="idx">4</div><div class="cover" style="width:34px;height:34px">封面</div><div style="width:260px">七里香</div><div class="muted" style="width:120px">周杰伦</div><div class="muted" style="width:60px">04:59</div><div class="muted" style="margin-left:auto">FLAC · 31.2 MB</div></div>
+            <div class="song"><div class="idx">5</div><div class="cover" style="width:34px;height:34px">封面</div><div style="width:260px">以父之名</div><div class="muted" style="width:120px">周杰伦</div><div class="muted" style="width:60px">05:41</div><div class="muted" style="margin-left:auto">FLAC · 35.0 MB</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="top" style="position:absolute;left:0;right:0;top:0;height:56px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:14px;background:#0d0e11">
+        <div class="h">Cielora</div><div class="muted">晚上好 · 21:40 · 周三</div>
+        <div class="box" style="margin-left:auto;width:340px;height:30px">搜索歌曲、歌手、歌单</div>
+      </div>
+      <div style="position:absolute;left:0;top:56px;right:0;height:1px;background:var(--line)"></div>
+      <!-- 菜单 -->
+      <div class="solid" style="position:absolute;left:640px;top:250px;width:250px;padding:6px">
+        <div class="song" style="padding:7px 10px">▶ 播放</div>
+        <div class="song" style="padding:7px 10px">⇥ 下一首播放</div>
+        <div class="song" style="padding:7px 10px">＋ 加入播放队列</div>
+        <div class="song" style="padding:7px 10px">♡ 收藏</div>
+        <div class="song" style="padding:7px 10px">ⓘ 查看详情</div>
+        <div class="hr" style="margin:6px 4px"></div>
+        <div class="song" style="padding:7px 10px">🗑 从音乐库移除<span class="muted" style="margin-left:auto;font-size:10.5px">文件留着</span></div>
+        <div class="song" style="padding:7px 10px;color:var(--danger)">🗑 删除本地文件…<span class="muted" style="margin-left:auto;font-size:10.5px">磁盘</span></div>
+        <!-- 内联确认（点"删除本地文件"后在同一位置展开） -->
+        <div class="hr" style="margin:6px 4px"></div>
+        <div style="border:1px solid rgba(224,104,95,.5);border-radius:9px;padding:9px 10px;background:rgba(224,104,95,.07)">
+          <div style="color:var(--danger);font-weight:700;font-size:11.5px">确认删除 1 个本地文件？</div>
+          <div class="muted" style="font-size:10.5px;margin-top:3px">晴天.flac · 32.6 MB，删了不进回收站</div>
+          <div class="row" style="gap:8px;margin-top:8px">
+            <div class="pill" style="border-color:rgba(224,104,95,.6);color:var(--danger)">确认删除</div>
+            <div class="pill">取消</div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:900px;top:250px">菜单锚在被点的行</div>
+      <div class="annot" style="left:900px;top:452px">确认内联在菜单里，不弹窗</div>
+    </div>
+    <div class="cap"><b>定稿建议</b>：两行分开（不做二级菜单）——"移除"是无损、可撤销，"删文件"是不可逆，靠颜色与副文案区分即可。删除本地文件后，收藏/歌单里那条<b>转成墓碑</b>（已实现），不会复活。</div>
+  </div>
+
+  <!-- ================= 2. 发现页 3 版 ================= -->
+  <h2>2 · 发现页重做：三版供选<small>框架 A · 去掉与导航栏重复的标题块</small></h2>
+  <div class="note">
+    现状问题：顶部一块「发现」+ 副标题，与左栏高亮的「发现」重复，白占 64px；下面 8 张色块模块卡尺寸一样、信息量一样，像目录而不像内容。三版都<b>删掉标题块</b>，差异在于"内容怎么露出"。
+  </div>
+
+  <h3>版 A · 分组横条 + 内容行（信息密度最高）</h3>
+  <div class="wfwrap">
+    <div class="wf scale">
+      <div class="row" style="height:786px">
+        <div class="nav col">
+          <div class="navitem">⌂ 首页</div>
+          <div class="navitem on">◑ 发现</div>
+          <div class="navitem">◷ 最近播放</div>
+          <div class="navitem">▤ 我的</div>
+        </div>
+        <div style="flex:1;padding:14px 22px 0;overflow:hidden">
+          <!-- 顶部一行：分组 chip + 源状态 -->
+          <div class="row" style="align-items:center;gap:10px;margin-bottom:14px">
+            <div class="pill on">榜单</div><div class="pill">歌单</div><div class="pill">歌手</div><div class="pill">曲风</div>
+            <div class="muted" style="margin-left:auto;font-size:11px">4 个源可用 · 1 个降权</div>
+          </div>
+          <!-- 第一行：两张榜单大卡 -->
+          <div class="label" style="margin-bottom:6px">最近热歌 <span class="muted">各源热榜合成一张</span></div>
+          <div class="row" style="gap:16px;margin-bottom:16px">
+            <div class="solid" style="flex:1;height:150px;display:flex;gap:12px;padding:12px">
+              <div class="cover" style="width:126px;height:126px">榜单封面</div>
+              <div class="col" style="flex:1;gap:6px;justify-content:center">
+                <div class="h">热歌榜</div><div class="muted">1 慌啥子嘛 · 2 白日梦醒 · 3 你有没有真的爱过我</div>
+                <div class="row" style="gap:8px;margin-top:4px"><div class="btn">▶ 播放全部</div><div class="pill">查看全部 →</div></div>
+              </div>
+            </div>
+            <div class="solid" style="flex:1;height:150px;display:flex;gap:12px;padding:12px">
+              <div class="cover" style="width:126px;height:126px">榜单封面</div>
+              <div class="col" style="flex:1;gap:6px;justify-content:center">
+                <div class="h">新歌上架</div><div class="muted">1 小瞧 · 2 戏外独白 · 3 白日梦醒</div>
+                <div class="row" style="gap:8px;margin-top:4px"><div class="btn">▶ 播放全部</div><div class="pill">查看全部 →</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="label" style="margin-bottom:6px">推荐歌单 <span class="muted">各源封面墙</span></div>
+          <div class="row" style="gap:12px">
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">封面</div><div style="width:124px">J-pop｜绝对不能错…</div></div>
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">封面</div><div style="width:124px">一支歌单带你进入…</div></div>
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">封面</div><div style="width:124px">轻柔音乐自习室</div></div>
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">封面</div><div style="width:124px">健身电音｜这才是…</div></div>
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">封面</div><div style="width:124px">没关系，你已经做…</div></div>
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">封面</div><div style="width:124px">洗澡必备｜欧美</div></div>
+            <div class="col" style="gap:6px"><div class="cover" style="width:124px;height:124px">半张</div></div>
+          </div>
+          <div class="label" style="margin:16px 0 6px">歌单分类 · 歌手 · 曲风 <span class="muted">点开进二级筛选页</span></div>
+          <div class="row" style="gap:12px">
+            <div class="box" style="flex:1;height:96px">歌单分类（按标签）</div>
+            <div class="box" style="flex:1;height:96px">歌手（按字母 / 地区）</div>
+            <div class="box" style="flex:1;height:96px">曲风（流行 · 摇滚 · 电子）</div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:236px;top:14px">原来的标题块整块删掉</div>
+      <div class="annot" style="left:1000px;top:14px">源状态挪到同一行，省一层</div>
+    </div>
+    <div class="cap">优点：一屏能看到"榜单 + 歌单 + 三个筛选入口"，最像真实内容站；缺点：内容一多需要纵向滚。</div>
+  </div>
+
+  <h3>版 B · 八宫格压成 2 列大卡（保留"模块目录"直觉）</h3>
+  <div class="wfwrap">
+    <div class="wf scale">
+      <div class="row" style="height:786px">
+        <div class="nav col">
+          <div class="navitem">⌂ 首页</div><div class="navitem on">◑ 发现</div>
+          <div class="navitem">◷ 最近播放</div><div class="navitem">▤ 我的</div>
+        </div>
+        <div style="flex:1;padding:14px 22px 0;display:flex;gap:16px;overflow:hidden">
+          <div style="flex:1">
+            <div class="label" style="margin-bottom:8px">榜单 <span class="muted">按内容聚合</span></div>
+            <div class="row" style="gap:14px">
+              <div class="solid" style="flex:1;height:250px;padding:12px;position:relative">
+                <div class="cover" style="height:150px">最近热歌 · 拼贴封面</div>
+                <div class="h" style="margin-top:8px">最近热歌</div><div class="muted">各源热榜合成一张 · 80 首</div>
+                <div class="annot" style="right:10px;top:10px">● 可用</div>
+              </div>
+              <div class="solid" style="flex:1;height:250px;padding:12px;position:relative">
+                <div class="cover" style="height:150px">新歌上架 · 拼贴封面</div>
+                <div class="h" style="margin-top:8px">新歌上架</div><div class="muted">按发行时间取最新</div>
+                <div class="annot" style="right:10px;top:10px">● 可用</div>
+              </div>
+            </div>
+            <div class="row" style="gap:14px;margin-top:14px">
+              <div class="solid" style="flex:1;height:250px;padding:12px;position:relative"><div class="cover" style="height:150px">飙升榜</div><div class="h" style="margin-top:8px">飙升榜</div><div class="muted">24 小时涨幅 · 部分源不提供</div></div>
+              <div class="solid" style="flex:1;height:250px;padding:12px;position:relative"><div class="cover" style="height:150px">全部榜单</div><div class="h" style="margin-top:8px">全部榜单</div><div class="muted">按源列出所有榜单</div></div>
+            </div>
+          </div>
+          <div style="width:330px">
+            <div class="label" style="margin-bottom:8px">歌单与分类</div>
+            <div class="col" style="gap:10px">
+              <div class="solid" style="height:86px;display:flex;gap:10px;align-items:center;padding:10px"><div class="cover" style="width:66px;height:66px">封面</div><div><div class="h">推荐歌单</div><div class="muted">各源封面墙</div></div></div>
+              <div class="solid" style="height:86px;display:flex;gap:10px;align-items:center;padding:10px"><div class="cover" style="width:66px;height:66px">图标</div><div><div class="h">歌单分类</div><div class="muted">按标签筛歌单</div></div></div>
+              <div class="solid" style="height:86px;display:flex;gap:10px;align-items:center;padding:10px"><div class="cover" style="width:66px;height:66px">图标</div><div><div class="h">歌手</div><div class="muted">按字母 / 地区</div></div></div>
+              <div class="solid" style="height:86px;display:flex;gap:10px;align-items:center;padding:10px"><div class="cover" style="width:66px;height:66px">图标</div><div><div class="h">曲风</div><div class="muted">流行 · 摇滚 · 电子</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:236px;top:14px">标题块删除</div>
+    </div>
+    <div class="cap">优点：改动最小（只是把 8 张等尺寸色块改成"2 列大卡 + 右侧 4 小卡"），模块语义不变；缺点：还是"目录感"，内容要翻页才看到。</div>
+  </div>
+
+  <h3>版 C · 左侧二级分组 + 右侧内容流（最像成熟音乐客户端）</h3>
+  <div class="wfwrap">
+    <div class="wf scale">
+      <div class="row" style="height:786px">
+        <div class="nav col">
+          <div class="navitem">⌂ 首页</div><div class="navitem on">◑ 发现</div>
+          <div class="navitem">◷ 最近播放</div><div class="navitem">▤ 我的</div>
+        </div>
+        <div style="width:180px;border-right:1px solid var(--line);padding:16px 12px">
+          <div class="label" style="margin:0 0 8px 8px">分类</div>
+          <div class="song" style="padding:7px 10px;background:rgba(255,255,255,.06);border-radius:8px">榜单</div>
+          <div class="song" style="padding:7px 10px">推荐歌单</div>
+          <div class="song" style="padding:7px 10px">歌单分类</div>
+          <div class="song" style="padding:7px 10px">歌手</div>
+          <div class="song" style="padding:7px 10px">曲风</div>
+        </div>
+        <div style="flex:1;padding:16px 22px;overflow:hidden">
+          <div class="row" style="align-items:center;margin-bottom:12px">
+            <div class="h" style="font-size:15px">榜单</div>
+            <div class="muted" style="margin-left:10px">4 个源 · 合成后不按源分组</div>
+            <div class="pill" style="margin-left:auto">切换排序</div>
+          </div>
+          <div class="col" style="gap:8px">
+            <div class="solid" style="height:84px;display:flex;align-items:center;gap:12px;padding:10px"><div class="cover" style="width:64px;height:64px">封面</div><div style="flex:1"><div class="h">最近热歌</div><div class="muted">各源热榜合成一张 · 80 首 · 更新 21:00</div></div><div class="btn ghost">▶ 播放</div></div>
+            <div class="solid" style="height:84px;display:flex;align-items:center;gap:12px;padding:10px"><div class="cover" style="width:64px;height:64px">封面</div><div style="flex:1"><div class="h">新歌上架</div><div class="muted">按发行时间取最新 · 64 首</div></div><div class="btn ghost">▶ 播放</div></div>
+            <div class="solid" style="height:84px;display:flex;align-items:center;gap:12px;padding:10px"><div class="cover" style="width:64px;height:64px">封面</div><div style="flex:1"><div class="h">飙升榜</div><div class="muted">24 小时涨幅 · 部分源不提供</div></div><div class="btn ghost">▶ 播放</div></div>
+            <div class="solid" style="height:84px;display:flex;align-items:center;gap:12px;padding:10px"><div class="cover" style="width:64px;height:64px">封面</div><div style="flex:1"><div class="h">全部榜单</div><div class="muted">按源列出所有榜单</div></div><div class="btn ghost">▶ 播放</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:398px;top:16px">二级分组，不再有重复标题</div>
+    </div>
+    <div class="cap">优点：信息层级最清楚、二级页可以跟它共用一套"左分组 + 右列表"结构；缺点：多一列 180px，内容区只剩 916，竖版窗口要收。</div>
+  </div>
+
+  <!-- ================= 3. 统一播放列表页 ================= -->
+  <h2>3 · 统一"播放列表页"模板<small>框架 B · 首页三卡 / 热歌榜 / 新歌榜 / 最近播放 / 推荐歌单 共用一套</small></h2>
+  <div class="note">
+    现在这 6 类页面各写一套：首页播放卡点进去是 DailyMixPage，榜单与歌单是 CollectionDetailPage / SourceCatalogPage，最近播放又是另一套；<b>推荐歌单点进去内容为空</b>就是这套分裂的后果。
+    建议做成一个模板 <b><code>PlaylistTemplatePage</code></b>，只有三处可配：<b>数据源</b>（榜单聚合 / 歌单详情 / 熟歌生成 / 历史）、<b>动作行</b>（播放全部 / 随机 / 收藏 / 同步状态）、<b>空态</b>。
+    图三框掉的左侧榜单分组列表<b>不进模板</b>——那份分组只在"发现 → 全部榜单"里出现，属于筛选不属于播放列表。
+  </div>
+
+  <h3>版 1 · Hero 上置 + 单列曲目（列表最舒服，接近网易云歌单页）</h3>
+  <div class="wfwrap">
+    <div class="wf scale">
+      <div class="row" style="height:786px">
+        <div class="nav col">
+          <div class="navitem">⌂ 首页</div><div class="navitem on">◑ 发现</div>
+          <div class="navitem">◷ 最近播放</div><div class="navitem">▤ 我的</div>
+        </div>
+        <div style="flex:1;overflow:hidden">
+          <div class="top" style="border-bottom:none;height:52px">
+            <div class="h">← 热歌榜</div>
+            <div class="box" style="margin-left:auto;width:320px;height:28px">搜索</div>
+          </div>
+          <div style="padding:0 22px">
+            <div class="row" style="gap:18px">
+              <div class="cover" style="width:200px;height:200px">榜单封面 200×200</div>
+              <div class="col" style="flex:1;justify-content:flex-end;gap:8px">
+                <div class="label">排行榜 · 推荐｜我（念心音源）</div>
+                <div style="font-size:30px;font-weight:800;letter-spacing:1px">热歌榜</div>
+                <div class="muted" style="max-width:640px">榜单规则：按歌曲在酷我音乐移动端及 PC 端登录用户中产生的完整播放、下载量、收藏量、搜索量综合排序（单行省略）。</div>
+                <div class="row" style="gap:10px;align-items:center;margin-top:6px">
+                  <div class="btn">▶ 播放全部 <span style="font-weight:400">80</span></div>
+                  <div class="btn ghost">⤨ 随机播放</div>
+                  <div class="btn ghost">♡ 收藏</div>
+                  <div class="btn ghost">⋯ 更多</div>
+                  <div class="pill" style="margin-left:auto">源：推荐｜我 · 可切换 ⌄</div>
+                </div>
+              </div>
+            </div>
+            <div class="row" style="gap:22px;margin-top:8px;border-bottom:1px solid var(--line);padding:10px 0 8px">
+              <div class="idx">#</div><div style="width:330px">标题</div><div style="width:200px">歌手</div><div style="width:180px">专辑</div><div style="width:60px">时长</div>
+              <div style="margin-left:auto" class="muted">操作</div>
+            </div>
+            <div class="col" style="gap:1px;margin-top:4px">
+              <div class="song"><div class="idx">1</div><div class="cover" style="width:34px;height:34px"></div><div style="width:296px">慌啥子嘛（赵本山版）</div><div class="muted" style="width:200px">赵本山</div><div class="muted" style="width:180px">慌啥子嘛</div><div class="muted" style="width:60px">03:38</div><div class="muted" style="margin-left:auto">♡ ⋯</div></div>
+              <div class="song"><div class="idx">2</div><div class="cover" style="width:34px;height:34px"></div><div style="width:296px">白日梦醒</div><div class="muted" style="width:200px">周太初</div><div class="muted" style="width:180px">白日梦醒</div><div class="muted" style="width:60px">04:10</div><div class="muted" style="margin-left:auto">♡ ⋯</div></div>
+              <div class="song"><div class="idx">3</div><div class="cover" style="width:34px;height:34px"></div><div style="width:296px">你有没有真的爱过我</div><div class="muted" style="width:200px">阿国表哥</div><div class="muted" style="width:180px">你有没有真的爱过我</div><div class="muted" style="width:60px">04:29</div><div class="muted" style="margin-left:auto">♡ ⋯</div></div>
+              <div class="song"><div class="idx">4</div><div class="cover" style="width:34px;height:34px"></div><div style="width:296px">玫瑰也曾温柔过</div><div class="muted" style="width:200px">王娜</div><div class="muted" style="width:180px">玫瑰也曾温柔过</div><div class="muted" style="width:60px">03:51</div><div class="muted" style="margin-left:auto">♡ ⋯</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:1050px;top:470px">列表只留 5 列，不再有左分组</div>
+    </div>
+    <div class="cap">顶部 Hero 200 封面 + 30px 标题 + 一行来源；动作行左右分开（播放在左，源切换贴右）。约 430 屏高留给曲目，一屏约 9 行。</div>
+  </div>
+
+  <h3>版 2 · 左 Hero 固定列 + 右曲目表（桌面感最强，适合 1336 宽）</h3>
+  <div class="wfwrap">
+    <div class="wf scale">
+      <div class="row" style="height:786px">
+        <div class="nav col">
+          <div class="navitem">⌂ 首页</div><div class="navitem on">◑ 发现</div>
+          <div class="navitem">◷ 最近播放</div><div class="navitem">▤ 我的</div>
+        </div>
+        <div style="flex:1;overflow:hidden">
+          <div class="top" style="border-bottom:none;height:52px"><div class="h">← 热歌榜</div></div>
+          <div class="row" style="padding:0 22px;gap:20px;height:calc(100% - 52px)">
+            <div class="col" style="width:300px;gap:10px">
+              <div class="cover" style="width:260px;height:260px">封面 260</div>
+              <div style="font-size:24px;font-weight:800">热歌榜</div>
+              <div class="muted">排行榜 · 80 首 · 更新 21:00</div>
+              <div class="col" style="gap:8px;margin-top:6px">
+                <div class="btn" style="justify-content:center">▶ 播放全部</div>
+                <div class="btn ghost" style="justify-content:center">⤨ 随机播放</div>
+                <div class="btn ghost" style="justify-content:center">♡ 收藏</div>
+              </div>
+              <div class="box" style="height:96px;margin-top:6px;text-align:left;padding:10px;display:block">
+                <div class="label">榜单规则</div>
+                <div class="muted" style="font-size:10.5px;line-height:1.6">按完整播放 / 下载 / 收藏 / 搜索综合排序</div>
+              </div>
+            </div>
+            <div style="flex:1;overflow:hidden">
+              <div class="row" style="gap:14px;align-items:center;padding:8px 0 10px;border-bottom:1px solid var(--line)">
+                <div class="pill">全部 80</div><div class="pill">按源</div><div class="pill">可播放优先</div>
+                <div class="pill" style="margin-left:auto">源：推荐｜我 ⌄</div>
+              </div>
+              <div class="col" style="gap:1px;margin-top:6px">
+                <div class="song"><div class="idx">1</div><div class="cover" style="width:34px;height:34px"></div><div style="width:250px">慌啥子嘛（赵本山版）</div><div class="muted" style="width:150px">赵本山</div><div class="muted" style="margin-left:auto">03:38 ⋯</div></div>
+                <div class="song"><div class="idx">2</div><div class="cover" style="width:34px;height:34px"></div><div style="width:250px">白日梦醒</div><div class="muted" style="width:150px">周太初</div><div class="muted" style="margin-left:auto">04:10 ⋯</div></div>
+                <div class="song"><div class="idx">3</div><div class="cover" style="width:34px;height:34px"></div><div style="width:250px">你有没有真的爱过我</div><div class="muted" style="width:150px">阿国表哥</div><div class="muted" style="margin-left:auto">04:29 ⋯</div></div>
+                <div class="song"><div class="idx">4</div><div class="cover" style="width:34px;height:34px"></div><div style="width:250px">玫瑰也曾温柔过</div><div class="muted" style="width:150px">王娜</div><div class="muted" style="margin-left:auto">03:51 ⋯</div></div>
+                <div class="song"><div class="idx">5</div><div class="cover" style="width:34px;height:34px"></div><div style="width:250px">山风山风等等我</div><div class="muted" style="width:150px">万海东</div><div class="muted" style="margin-left:auto">03:12 ⋯</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">左列固定 300（封面 260 + 竖排动作 + 规则卡），右侧曲目区独立滚动。窗口收窄到 &lt;1100 时左列折成版 1 的横排 Hero。</div>
+  </div>
+
+  <!-- ================= 4. 同步 ================= -->
+  <h2>4 · 设置 → 同步：多向手动同步<small>框架 C · 需要你的拍板</small></h2>
+  <div class="note">
+    <b>结论先说</b>：可以做，但方向不能给太多——每多一个"覆盖"按钮，就多一条不可逆路径。我的建议是 <b>1 个主按钮（安全双向合并）+ 2 个方向的覆盖放进「更多」里，且必须先预览</b>。
+    <ul class="note">
+      <li><b>合并同步（默认，安全）</b>：读远端 → 合并（`updatedAt` 大者胜）→ 写远端 → 落本地。有删除必弹预览确认。这就是现在的按钮。</li>
+      <li><b>上传：本机覆盖云端</b>：把本机库整体写成远端，<b>不合并</b>。等于删掉其它设备的改动 → 必须走预览（显示"将覆盖远端 N 条，其中 M 条是你没有的"）+ 二次确认词「覆盖云端」。</li>
+      <li><b>下载：云端覆盖本机</b>：把远端整体写回本机，<b>不合并</b>。更危险：会删掉本机现有收藏/歌单 → 预览 + 二次确认词「覆盖本机」。</li>
+      <li>「仅同步」不是第四种模式，就是现在的合并同步；我不建议再单列，否则用户会在三个名字里选错。</li>
+    </ul>
+  </div>
+
+  <h3>版 1 · 主按钮 + 两个方向折叠（推荐）</h3>
+  <div class="wfwrap">
+    <div class="wf scale" style="height:520px">
+      <div style="display:flex;height:520px">
+        <div style="width:198px;border-right:1px solid var(--line);padding:16px 12px">
+          <div class="label" style="margin:0 0 8px 8px">设置</div>
+          <div class="song" style="padding:7px 10px">音源</div><div class="song" style="padding:7px 10px">播放</div>
+          <div class="song" style="padding:7px 10px">歌词</div><div class="song" style="padding:7px 10px">外观</div>
+          <div class="song" style="padding:7px 10px">下载</div><div class="song" style="padding:7px 10px">存储</div>
+          <div class="song" style="padding:7px 10px;background:rgba(255,255,255,.06);border-radius:8px">同步</div>
+          <div class="song" style="padding:7px 10px">诊断</div><div class="song" style="padding:7px 10px">关于</div>
+        </div>
+        <div style="flex:1;padding:18px 22px">
+          <div class="solid" style="padding:14px">
+            <div class="row" style="gap:12px;align-items:center">
+              <div class="cover" style="width:44px;height:44px">☁</div>
+              <div style="flex:1"><div class="h">与我的设备同步</div><div class="muted">合并式：两边都保留，时间新的赢；有删除会先给你看</div></div>
+              <div class="btn">⇅ 合并同步</div>
+            </div>
+            <div class="hr" style="margin:12px 0"></div>
+            <div class="row" style="gap:12px;align-items:center">
+              <div class="muted" style="flex:1">上次同步 12-30 21:20 · 新增 1 · 更新 0 · 删除 0</div>
+              <div class="pill">更多同步方式 ⌄</div>
+            </div>
+          </div>
+          <div class="solid" style="padding:14px;margin-top:12px">
+            <div class="label">展开「更多」后</div>
+            <div class="row" style="gap:12px;margin-top:8px">
+              <div class="btn ghost" style="flex:1;justify-content:center">↑ 上传：本机覆盖云端</div>
+              <div class="btn ghost" style="flex:1;justify-content:center">↓ 下载：云端覆盖本机</div>
+            </div>
+            <div class="muted" style="margin-top:8px">两个覆盖都要先出预览，再输确认词（覆盖云端 / 覆盖本机）</div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:640px;top:56px">只给一个主按钮，减少选错</div>
+    </div>
+    <div class="cap">设置页是二级页，宽度有限（限宽 880），一行三钮会挤成"小字按钮"，所以折叠。</div>
+  </div>
+
+  <h3>版 2 · 三钮平铺（如果你更想要一眼看全）</h3>
+  <div class="wfwrap">
+    <div class="wf scale" style="height:430px">
+      <div style="display:flex;height:430px">
+        <div style="width:198px;border-right:1px solid var(--line);padding:16px 12px">
+          <div class="song" style="padding:7px 10px">音源</div><div class="song" style="padding:7px 10px">播放</div><div class="song" style="padding:7px 10px">歌词</div>
+          <div class="song" style="padding:7px 10px">外观</div><div class="song" style="padding:7px 10px">下载</div><div class="song" style="padding:7px 10px">存储</div>
+          <div class="song" style="padding:7px 10px;background:rgba(255,255,255,.06);border-radius:8px">同步</div>
+          <div class="song" style="padding:7px 10px">诊断</div><div class="song" style="padding:7px 10px">关于</div>
+        </div>
+        <div style="flex:1;padding:18px 22px">
+          <div class="solid" style="padding:16px">
+            <div class="h">手动同步</div>
+            <div class="muted">三种方式互斥，点哪个按哪个走</div>
+            <div class="row" style="gap:12px;margin-top:14px">
+              <div class="solid" style="flex:1;padding:12px;text-align:center"><div class="h">合并同步</div><div class="muted" style="margin:4px 0 8px">两边都保留 · 最安全</div><div class="btn">推荐</div></div>
+              <div class="solid" style="flex:1;padding:12px;text-align:center"><div class="h">上传到云端</div><div class="muted" style="margin:4px 0 8px">本机覆盖远端</div><div class="btn ghost">去预览</div></div>
+              <div class="solid" style="flex:1;padding:12px;text-align:center"><div class="h">从云端下载</div><div class="muted" style="margin:4px 0 8px">远端覆盖本机</div><div class="btn ghost">去预览</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:214px;top:290px">三张等宽卡，覆盖类用虚线描边</div>
+    </div>
+    <div class="cap">一眼看全，但"三个并列"会让用户觉得一样安全；我倾向版 1。</div>
+  </div>
+
+  <!-- ================= 5. 下载页 ================= -->
+  <h2>5 · 下载页放哪<small>框架 D</small></h2>
+  <div class="note">
+    导航四格（首页 / 发现 / 最近播放 / 我的）是定稿，不加第五格。下载<b>不是一级内容</b>，是"我的资产"的一部分 → <b>入口放「我的」，落页是二级「下载管理」</b>，同时在播放条右侧给一个"正在下载 N"的快捷角标（有下载任务时才显示）。
+  </div>
+
+  <div class="grid2">
+    <div>
+      <h3>入口：我的页新增一块「下载」</h3>
+      <div class="wfwrap">
+        <div class="wf scale" style="height:420px">
+          <div class="row" style="height:420px">
+            <div class="nav col"><div class="navitem">⌂ 首页</div><div class="navitem">◑ 发现</div><div class="navitem">◷ 最近播放</div><div class="navitem on">▤ 我的</div></div>
+            <div style="flex:1;padding:16px 22px">
+              <div class="solid" style="padding:12px;display:flex;gap:14px;align-items:center">
+                <div class="cover" style="width:40px;height:40px">↓</div>
+                <div style="flex:1"><div class="h">下载</div><div class="muted">进行中 2 · 已完成 36 · 占用 1.2 GB</div></div>
+                <div class="pill">管理 →</div>
+              </div>
+              <div class="label" style="margin:14px 0 8px">本地音乐 · 12 首</div>
+              <div class="song"><div class="idx">1</div><div class="cover" style="width:34px;height:34px"></div><div style="width:300px">晴天</div><div class="muted">周杰伦</div><div class="muted" style="margin-left:auto">32.6 MB</div></div>
+              <div class="song"><div class="idx">2</div><div class="cover" style="width:34px;height:34px"></div><div style="width:300px">七里香</div><div class="muted">周杰伦</div><div class="muted" style="margin-left:auto">31.2 MB</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <h3>落页：下载管理（二级页）</h3>
+      <div class="wfwrap">
+        <div class="wf scale" style="height:420px">
+          <div class="row" style="height:420px">
+            <div class="nav col"><div class="navitem">⌂ 首页</div><div class="navitem">◑ 发现</div><div class="navitem">◷ 最近播放</div><div class="navitem on">▤ 我的</div></div>
+            <div style="flex:1">
+              <div class="top" style="height:46px;border-bottom:none"><div class="h">← 下载管理</div><div class="pill" style="margin-left:auto">全部暂停</div></div>
+              <div style="padding:0 20px">
+                <div class="row" style="gap:8px;margin-bottom:10px"><div class="pill on">进行中 2</div><div class="pill">已完成 36</div><div class="pill">失败 1</div><div class="muted" style="margin-left:auto">1.2 GB / 不限</div></div>
+                <div class="solid" style="padding:10px;display:flex;gap:10px;align-items:center"><div class="cover" style="width:38px;height:38px"></div><div style="width:200px">晴天</div><div class="muted">62% · 20.1/32.6 MB</div><div class="pill" style="margin-left:auto">暂停</div></div>
+                <div class="solid" style="padding:10px;display:flex;gap:10px;align-items:center;margin-top:6px"><div class="cover" style="width:38px;height:38px"></div><div style="width:200px">七里香</div><div class="muted">排队中</div><div class="pill" style="margin-left:auto">取消</div></div>
+                <div class="label" style="margin:12px 0 6px">已完成</div>
+                <div class="song"><div class="cover" style="width:34px;height:34px"></div><div style="width:200px">以父之名</div><div class="muted">FLAC 35.0 MB</div><div class="pill" style="margin-left:auto">打开目录</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="cap">失败项要能「重试」，已完成要能「打开目录 / 删除文件」，删除沿用第 1 节那两行口径。</div>
+
+  <!-- ================= 6. 甲/乙/丙 ================= -->
+  <h2>6 · 甲 / 乙 / 丙 三项观感改造<small>配色与封面，不需要新页面</small></h2>
+
+  <h3>甲 · 首页三张播放卡：用内容拼贴代替纯色</h3>
+  <div class="wfwrap">
+    <div class="wf scale" style="height:300px">
+      <div style="padding:18px 22px">
+        <div class="row" style="gap:16px">
+          <div class="solid" style="flex:1;height:196px;position:relative;overflow:hidden;padding:14px;display:flex;flex-direction:column;justify-content:flex-end"
+               style="background:linear-gradient(160deg,#20242e,#2a2130)">
+            <div class="row" style="position:absolute;inset:0;opacity:.5">
+              <div class="cover" style="flex:1;border-radius:0;border:none"></div><div class="cover" style="flex:1;border-radius:0;border:none"></div><div class="cover" style="flex:1;border-radius:0;border:none"></div>
+            </div>
+            <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,13,.15),rgba(10,11,13,.82))"></div>
+            <div class="label" style="position:relative">每日 · 6:00 换一批</div>
+            <div class="h" style="position:relative;font-size:19px;margin:4px 0">每日推荐</div>
+            <div class="muted" style="position:relative">每天 6:00 换一批 · 30 首</div>
+            <div class="btn" style="position:absolute;right:14px;bottom:14px">▶</div>
+          </div>
+          <div class="solid" style="flex:1;height:196px;position:relative;overflow:hidden;padding:14px;display:flex;flex-direction:column;justify-content:flex-end">
+            <div class="row" style="position:absolute;inset:0;opacity:.45">
+              <div class="cover" style="flex:1;border-radius:0;border:none"></div><div class="cover" style="flex:1;border-radius:0;border:none"></div>
+            </div>
+            <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,13,.2),rgba(10,11,13,.85))"></div>
+            <div class="label" style="position:relative">漫游 · 你没听过的</div>
+            <div class="h" style="position:relative;font-size:19px;margin:4px 0">私人漫游</div>
+            <div class="muted" style="position:relative">从你没听过的歌开始</div>
+            <div class="btn" style="position:absolute;right:14px;bottom:14px">▶</div>
+          </div>
+          <div class="solid" style="flex:1;height:196px;position:relative;overflow:hidden;padding:14px;display:flex;flex-direction:column;justify-content:flex-end">
+            <div class="row" style="position:absolute;inset:0;opacity:.45">
+              <div class="cover" style="flex:1;border-radius:0;border:none"></div><div class="cover" style="flex:1;border-radius:0;border:none"></div><div class="cover" style="flex:1;border-radius:0;border:none"></div><div class="cover" style="flex:1;border-radius:0;border:none"></div>
+            </div>
+            <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,13,.2),rgba(10,11,13,.85))"></div>
+            <div class="label" style="position:relative">熟歌 · 收藏 4 首起</div>
+            <div class="h" style="position:relative;font-size:19px;margin:4px 0">熟歌模式</div>
+            <div class="muted" style="position:relative">从 4 首收藏里抽几首 · 扩到 30 首</div>
+            <div class="btn" style="position:absolute;right:14px;bottom:14px">▶</div>
+          </div>
+        </div>
+      </div>
+      <div class="annot" style="left:236px;top:18px">卡面 = 内容封面拼贴 + 自上而下暗罩</div>
+    </div>
+    <div class="cap">三张卡都长成"有内容的图"，和下面热歌榜/新歌榜的实拍封面同一个语汇；纯色渐变卡是最容易显廉价的一档。<b>熟歌卡</b>用收藏封面拼贴，没收藏时退回"虚线占位 + 提示去收藏"。</div>
+  </div>
+
+  <h3>乙 · 底色：两套中性灰 + 一处强调</h3>
+  <div class="wfwrap" style="padding:16px">
+    <div class="grid2">
+      <div>
+        <div class="label" style="margin-bottom:8px">深色（建议）</div>
+        <div style="border-radius:12px;overflow:hidden;border:1px solid var(--line)">
+          <div style="background:#0a0b0d;padding:16px"><div style="color:#e9ebef;font-size:13px">底 #0A0B0D · 正文 #E9EBEF</div><div style="color:#8b94a1;font-size:12px;margin-top:4px">次要 #8B94A1 · 描边 rgba(255,255,255,.08)</div></div>
+          <div style="background:#121317;padding:16px"><div style="background:#171920;border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:12px;color:#e9ebef">卡片面 #171920（比底高一档，靠描边分层，不靠阴影）</div></div>
+          <div style="background:#121317;padding:0 16px 16px"><div style="display:flex;gap:8px"><div style="flex:1;height:30px;border-radius:8px;background:#6fd39a"></div><div style="flex:1;height:30px;border-radius:8px;background:#e0a54a"></div><div style="flex:1;height:30px;border-radius:8px;background:#e0685f"></div></div><div style="color:#8b94a1;font-size:11.5px;margin-top:6px">强调只留给"可播/成功"，警告与危险各一支，不混用</div></div>
+        </div>
+      </div>
+      <div>
+        <div class="label" style="margin-bottom:8px">浅色（建议）</div>
+        <div style="border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.12)">
+          <div style="background:#f4f4f6;padding:16px"><div style="color:#15171b;font-size:13px">底 #F4F4F6 · 正文 #15171B</div><div style="color:#6b7280;font-size:12px;margin-top:4px">次要 #6B7280 · 描边 rgba(0,0,0,.06)</div></div>
+          <div style="background:#f4f4f6;padding:0 16px 16px"><div style="background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:10px;padding:12px;color:#15171b">卡片面 #FFFFFF（浅色下靠白面上浮，不加重阴影）</div></div>
+          <div style="background:#f4f4f6;padding:0 16px 16px"><div style="display:flex;gap:8px"><div style="flex:1;height:30px;border-radius:8px;background:#2f9e6b"></div><div style="flex:1;height:30px;border-radius:8px;background:#c08a2e"></div><div style="flex:1;height:30px;border-radius:8px;background:#c05048"></div></div><div style="color:#6b7280;font-size:11.5px;margin-top:6px">浅色下强调要压深一档（#2F9E6B），否则白底上发灰</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="cap">现状的问题不是"黑白不好看"，是<b>层级只靠模糊/阴影、没有明确的中性灰分层</b>，加上大面玻璃模糊，眼睛累。改法：三层灰（底 / 面 / 浮层）+ 描边分层，玻璃只留给导航栏与播放条两处。</div>
+
+  <h3>丙 · 本地歌单封面：用前 4 首封面拼成 2×2</h3>
+  <div class="wfwrap">
+    <div class="wf scale" style="height:300px">
+      <div style="padding:20px 22px;display:flex;gap:18px;align-items:flex-start">
+        <div class="col" style="gap:8px;align-items:center">
+          <div style="width:150px;height:150px;border-radius:10px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px">
+            <div class="cover" style="border-radius:0;border:none"></div><div class="cover" style="border-radius:0;border:none"></div>
+            <div class="cover" style="border-radius:0;border:none"></div><div class="cover" style="border-radius:0;border:none"></div>
+          </div>
+          <div style="width:150px" class="h">万物DJ榜</div><div class="muted" style="width:150px">80 首 · 本地</div>
+        </div>
+        <div class="col" style="gap:8px;align-items:center">
+          <div class="cover" style="width:150px;height:150px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:#cfd6e0;background:linear-gradient(150deg,#22303a,#2f2a3d)">W</div>
+          <div style="width:150px" class="h">我的歌单（1 首）</div><div class="muted" style="width:150px">1 首 · 本地</div>
+        </div>
+        <div class="col" style="gap:8px;align-items:center">
+          <div class="box" style="width:150px;height:150px;flex-direction:column;gap:6px">
+            <div>空歌单</div><div class="muted" style="font-size:10px">虚线 + 加号，点了进歌单选歌</div>
+          </div>
+          <div style="width:150px" class="h">新建歌单</div><div class="muted" style="width:150px">0 首</div>
+        </div>
+        <div class="note" style="flex:1;max-width:420px">
+          <b>规则</b>：<br>
+          ① ≥4 首 → 前 4 首封面拼 2×2（顺序按歌单内顺序）；<br>
+          ② 2–3 首 → 一首铺满 + 其余做条纹/半幅；<br>
+          ③ 1 首 → 单封面铺满；<br>
+          ④ 0 首 → 歌单名首字渐变块（不是灰块）。<br>
+          封面来源就是歌单里每首歌已有的 `coverUrl`，不新增网络请求。
+        </div>
+      </div>
+    </div>
+    <div class="cap">现在 2 张歌单卡都是同一个灰色占位，一眼看不出区别；用曲目封面拼贴后，本地歌单也有"可识别性"。</div>
+  </div>
+
+  <h2>7 · 需要你拍板的 5 件事</h2>
+  <div class="note">
+    <ul class="note">
+      <li><b>#3 右键菜单</b>：两行分开（移除 / 删除文件…）→ 是否照这个走？</li>
+      <li><b>发现页</b>：版 A / B / C 选哪版（我推荐 A，C 次之）。</li>
+      <li><b>播放列表模板</b>：版 1（Hero 上置）还是版 2（左列 Hero）？两版都做响应式的话我可以按宽度自动切。</li>
+      <li><b>同步</b>：版 1（主按钮 + 折叠）还是版 2（三钮平铺）？<b>以及是否真的要做"覆盖云端 / 覆盖本机"</b>——这两个是不可逆方向，做了就要配套预览 + 确认词。</li>
+      <li><b>下载页</b>：入口放「我的」+ 二级"下载管理"，还是你想加第五个导航格？</li>
+    </ul>
+    甲/乙/丙 是观感项，你点头我就按这套改；你要是有具体想试的颜色，给我一个参考截图更快。
+  </div>
+</div>
+</body>
+</html>

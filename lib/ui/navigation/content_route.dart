@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../dev/frame_probe.dart';
+
 /// 内容区二级页路由：标题交给外壳顶栏（「← 标题」）。
 ///
 /// 外壳在内容区挂了自己的内层 Navigator（见 docs/information-architecture.md §2.5），
@@ -13,12 +15,89 @@ import 'package:flutter/material.dart';
 ///   contentRoute(title: '每日推荐', builder: (_) => SourceCatalogPage(...)),
 /// );
 /// ```
+///
+/// 转场刻意**不用** [MaterialPageRoute]：Windows 上 Material 的默认转场是
+/// `ZoomPageTransitionsBuilder`（`page_transitions_theme.dart:767`），它把整页
+/// 从 0.85 缩放并淡入 300ms，每帧都要对整窗重绘合成；而外壳里常驻 7 处
+/// `BackdropFilter`，缩放期间整窗模糊要反复重算，点击后就会出现「停一拍再进去」。
+/// 这里换成 160ms 淡入 + 8px 上移，不缩放、不整页缩放重绘。
 Route<T> contentRoute<T>({
   required String title,
   required WidgetBuilder builder,
 }) {
-  return MaterialPageRoute<T>(
+  final probe = frameProbeEnabled ? (Stopwatch()..start()) : null;
+  return _ContentRoute<T>(
     settings: RouteSettings(name: title),
-    builder: builder,
+    builder: (context) {
+      final page = builder(context);
+      if (probe == null) return page;
+      return _FirstFrameProbe(
+        stopwatch: probe,
+        title: title,
+        child: page,
+      );
+    },
   );
+}
+
+class _ContentRoute<T> extends PageRouteBuilder<T> {
+  _ContentRoute({
+    required RouteSettings settings,
+    required WidgetBuilder builder,
+  }) : super(
+          settings: settings,
+          transitionDuration: const Duration(milliseconds: 160),
+          reverseTransitionDuration: const Duration(milliseconds: 140),
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              builder(context),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.010),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        );
+}
+
+/// 诊断构建专用：记录「push 调用 → 二级页首帧挂载」的毫秒数。
+class _FirstFrameProbe extends StatefulWidget {
+  const _FirstFrameProbe({
+    required this.stopwatch,
+    required this.title,
+    required this.child,
+  });
+
+  final Stopwatch stopwatch;
+  final String title;
+  final Widget child;
+
+  @override
+  State<_FirstFrameProbe> createState() => _FirstFrameProbeState();
+}
+
+class _FirstFrameProbeState extends State<_FirstFrameProbe> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      probeLog(
+        'firstFrame title=${widget.title} '
+        'ms=${widget.stopwatch.elapsedMilliseconds}',
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

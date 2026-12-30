@@ -952,3 +952,21 @@ v1 只 WebDAV 一个实现；用户现有配置不动，不换端点、不新增
 | Q-06 | 下载功能是否需要限制并发数与速率 | 合规与稳定性 | 做 FR-09.3 时 |
 | Q-07 | 导出格式是否加入"仅歌单不含音频"与"含音频"两种模式 | 迁移体验 | 做 FR-16 时 |
 | Q-08 | 电台功能是否回归、以什么形态 | 首页丰富度 | 不做，除非有明确需求 |
+
+## 8.15 · 二级页转场与帧耗时探针（2026-12-30 实测定稿）
+
+| 项 | 现状 | 结论 |
+|:---|:---|:---|
+| 二级页转场 | `contentRoute` 原先用裸 `MaterialPageRoute`，Windows 走 `ZoomPageTransitionsBuilder`（整页 0.85 缩放 + 淡入 300ms） | 改为自绘 160ms 淡入 + 8px 上移（`lib/ui/navigation/content_route.dart`），不缩放、不整页缩放重绘 |
+| 外壳玻璃 | `app_shell` 底栏整块 `BackdropFilter(sigma 24)` + 另 6 处 `BackdropFilter` 常驻 | 本轮不动，转场缩短后已不再出现长帧；留给"乙 主题底色"统一处理 |
+| 帧耗时探针 | 新增 `lib/dev/frame_probe.dart`，`--dart-define=FRAME_PROBE=true` 才写 `frame_probe.log`（release 关闭时被 tree-shake） | 只用于诊断构建，正式包无副作用；`contentRoute` 在探针构建下额外记录「push → 二级页首帧」毫秒数 |
+
+**实测（1336×864，Windows 11，同一条点击路径：首页 → 酷我热歌榜 → 返回，重复 3 轮）**
+
+| 版本 | 进页那一刻最慢一帧 | 转场总帧数/次 | 启动首帧 |
+|:---|:---|:---|:---|
+| 基线（Zoom 300ms） | total 43.3ms / 35.9ms / 21.2ms（其中 build 15.9ms + raster 18.0ms） | ~56 | 247.6ms |
+| 淡入 160ms（现行） | total 25.6ms（build 12.5ms + raster 13.1ms） | ~38 | 246.2ms |
+| 对照：完全无转场 | total 28.6ms（build 14.6ms） | — | 243.0ms |
+
+结论：转场本身只占卡顿的一小半，**大头是二级页首帧自身的 build（12–15ms）+ 封面解码（raster 13–18ms）**。后续优化方向（未做）：① 曲目行封面加 `cacheWidth` 按显示尺寸解码；② 列表行首帧拆分（骨架先行）；③ 折叠 7 处 `BackdropFilter`。三项都要在"乙 主题底色"那批一起做，避免两次返工。
