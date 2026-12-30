@@ -79,6 +79,26 @@ class LocalLibraryService extends ChangeNotifier {
 
   int get likedCount => _likedSongs.length;
 
+  /// —— 墓碑与体积观测（只读，给诊断页显示用）——
+  ///
+  /// 2026-12-30 收口口径（审计 A-3 本阶段不做清理）：墓碑是删除的传播凭据，
+  /// 现在**一律不清理**，但要在诊断页看得见它的增长，等触发条件到了再动手。
+  /// 这三个 getter 只数数，不参与任何合并/清理逻辑。
+  int get playlistTombstoneCount => _deletedPlaylists.length;
+
+  int get songTombstoneCount =>
+      _songTombs.values.fold<int>(0, (sum, tombs) => sum + tombs.length);
+
+  /// 本地"取消过收藏"的记录（key 级墓碑，别被当成"还收藏着"）。
+  int get unlikedRecordCount => _unlikedKeys.length;
+
+  /// 当前 v2 文档编码后的字节数（同步文件的主体；不含 `app` / `exportedAt`）。
+  ///
+  /// 用它观察 C-1 触发线 1（大 JSON 塞在 prefs 里）：每切一次歌/收藏一首，
+  /// 整个 key 都要重写一遍，体积就是那份成本。
+  int get libraryPayloadBytes =>
+      utf8.encode(jsonEncode(buildDoc().toJson())).length;
+
   List<Song> get likedSongs => List<Song>.unmodifiable(_likedSongs);
 
   Set<String> get unlikedKeys => Set<String>.unmodifiable(_unlikedKeys);

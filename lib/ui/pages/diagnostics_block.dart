@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../config/app_config.dart';
 import '../../services/diagnostics_service.dart';
+import '../../services/local_library_service.dart';
 import '../../services/log_service.dart';
 import '../../sources/source_store.dart';
 import '../widgets/settings_tiles.dart';
@@ -34,6 +35,13 @@ class _DiagnosticsBlockState extends State<DiagnosticsBlock> {
   bool _busy = false;
   String? _lastExport;
 
+  /// 本地库体积与墓碑观测（2026-12-30 收口：A-3 只观测不清理）。
+  bool _libraryReady = false;
+  int _libraryBytes = 0;
+  int _playlistTombs = 0;
+  int _songTombs = 0;
+  int _unlikedRecords = 0;
+
   @override
   void initState() {
     super.initState();
@@ -54,12 +62,31 @@ class _DiagnosticsBlockState extends State<DiagnosticsBlock> {
       total = plugins.length;
       enabled = plugins.where((p) => p.enabled).length;
     } catch (_) {}
+    var libraryReady = false;
+    var libraryBytes = 0;
+    var playlistTombs = 0;
+    var songTombs = 0;
+    var unlikedRecords = 0;
+    try {
+      final library = LocalLibraryService.instance;
+      await library.ensureLoaded();
+      libraryBytes = library.libraryPayloadBytes;
+      playlistTombs = library.playlistTombstoneCount;
+      songTombs = library.songTombstoneCount;
+      unlikedRecords = library.unlikedRecordCount;
+      libraryReady = true;
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _exits = exits;
       _stats = stats;
       _sourceCount = total;
       _enabledCount = enabled;
+      _libraryReady = libraryReady;
+      _libraryBytes = libraryBytes;
+      _playlistTombs = playlistTombs;
+      _songTombs = songTombs;
+      _unlikedRecords = unlikedRecords;
     });
   }
 
@@ -134,6 +161,20 @@ class _DiagnosticsBlockState extends State<DiagnosticsBlock> {
               icon: Icons.hub_rounded,
               title: '音源 $_enabledCount 启用 / $_sourceCount 已装',
               subtitle: '导出诊断包只带音源清单，不带插件脚本本身',
+              onTap: null,
+            ),
+            const SettingsDivider(),
+            SettingsTile(
+              icon: Icons.inventory_2_outlined,
+              title: _libraryReady
+                  ? '本地库 ${_bytes(_libraryBytes)}'
+                        ' · 墓碑 ${_playlistTombs + _songTombs} 条'
+                  : '本地库',
+              subtitle: _libraryReady
+                  ? '歌单墓碑 $_playlistTombs · 曲目墓碑 $_songTombs'
+                        ' · 取消收藏记录 $_unlikedRecords；'
+                        '墓碑只观测不清理（触发线：同步文件 >1MB 且墓碑占比 >30%）'
+                  : '本地库还没读出来，稍后重进本页再看',
               onTap: null,
             ),
             const SettingsDivider(),
@@ -292,6 +333,14 @@ class _DiagnosticsBlockState extends State<DiagnosticsBlock> {
       '${time.minute.toString().padLeft(2, '0')}';
 
   String _fileLabel(String path) => path.split(Platform.pathSeparator).last;
+
+  /// 体积给人看的单位（KB 以下直接按 B 显示，避免"0.0 KB"看着像没数据）。
+  String _bytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    final kb = bytes / 1024;
+    if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
+    return '${(kb / 1024).toStringAsFixed(2)} MB';
+  }
 
   String _dirLabel(String path) {
     final parts = path.split(Platform.pathSeparator);

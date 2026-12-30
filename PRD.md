@@ -834,6 +834,44 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 | `CMakeCache` 的 install 前缀被写成 `C:/Program Files/cielora` | 编译通过但 `INSTALL.vcxproj` 失败：`file cannot create directory: C:/Program Files/cielora` | 把 `build/windows/x64/CMakeCache.txt` 里的 `CMAKE_INSTALL_PREFIX` 改回 `D:/dev/Cielora/build/windows/x64/runner/Release` 再编 |
 | 无 ATL | `flutter_secure_storage_windows_plugin.cpp: atlstr.h 找不到` | 仓库内补丁版 `packages/flutter_secure_storage_windows`（仅把 `CA2W`/`CW2A` 换成 `MultiByteToWideChar`/`WideCharToMultiByte`），根 `pubspec.yaml` 用 `dependency_overrides` 指过去，细节见该目录 `PATCH-NOTES.md` |
 
+### 8.14 结构债的处置与触发线（2026-12-30 收口、审计暂停后由本机定稿）
+
+> 背景：审计在 v3 单收口时把 A-3（墓碑清理）与 C-1（大 JSON 出 prefs）挂起来等决定。
+> 2026-12-30 决定：**A-3 本阶段不做清理、只做观测**；**C-1 不搬，但把"什么时候必须搬"写成四条可量触发线**；C-2 不动。
+
+**① A-3 墓碑清理：本阶段不做（只观测）**
+
+- 口径：墓碑是删除的传播凭据（`deleted: true` 的条目），清理的前提是"这条已经传给所有设备"。现在同步是**手动按钮**、真实设备数还会变（Windows → Android → iOS），没有任何标记能证明"已传遍"，硬清只会让另一台设备拿着旧副本回来把删掉的歌**复活**。
+- 观测落地（`lib/ui/pages/diagnostics_block.dart`）：诊断页第一张卡新增一行「本地库 X KB · 墓碑 N 条」，副标题给三项拆分「歌单墓碑 / 曲目墓碑 / 取消收藏记录」。数据来自 `LocalLibraryService` 的只读 getter（`playlistTombstoneCount` / `songTombstoneCount` / `unlikedRecordCount` / `libraryPayloadBytes`），**不参与任何合并或清理逻辑**。
+- 开工触发线（任一成立才做清理）：① 同步文件 > 1MB 且墓碑占比 > 30%（诊断页这两个数都能看到）；② 出现第二台真实设备且**连续两轮**同步都成功（才有"已传遍"的依据）；③ 真做时 `syncedUpTo` 必须挂在"PUT 成功**且** `applyMerged` 成功"之后（见 §8.12 ⑤）。
+
+**② C-1 大 JSON 搬出 prefs：本阶段不搬，四条触发线**
+
+| # | 触发线（任一成立即开工） | 怎么量 | 2026-12-30 实测基线 |
+|:--|:--|:--|:--|
+| 1 | `shared_preferences.json` > **4 MB**，或本地库 v2 payload > **2 MB** | 文件字节数 / 诊断页「本地库 X KB」 | prefs **2732993B（2.73MB）**、本地库 payload 见诊断页 |
+| 2 | `record()` 单次中位数**连续 3 次复跑 > 30ms** | `dart run tool\history_cost_probe.dart 500` | 500 条 **21.2ms**（三次 18.5 / 21.0 / 21.2，未触发） |
+| 3 | 真实规模到 **收藏 > 2000 首** 或 **单歌单 > 500 首** | 我的页计数 | 收藏 4 首、歌单 2×80 首（未触发） |
+| 4 | **首个可安装包发布前一周**做整包导出时一并搬（导出要读整份大 JSON，继续塞 prefs 又慢又脆） | 发布排期 | 未到 |
+
+- 为什么 16ms 不当开工线：500 上限本身就是按"切歌不掉帧"的 16ms 定的，现在实测已 21ms——拿它当 C-1 的开工线会导致"每轮都在搬"。C-1 的开工线用用户可感知的 **30ms**，16ms 只作设计目标。
+- 为什么一次搬而不是分三次：搬出 prefs 会引入四个新风险 —— 双真源过渡期、半写损坏（必须 temp + rename 原子写）、三端路径分裂（macOS 沙盒 / Android scoped storage）、以及与 C-2（四张平行表）、A-3（墓碑标记）强耦合。**合并成一次「库层 v3」改造**，改动面一次验完。
+
+**③ C-2 四张平行表（`_likedDev` / `_unlikedDev` / `_playlistDev` / `_songDev`）：不动**
+
+等碰收藏/歌单逻辑的结构改造时一起重构，禁止为零散需求单独拆。
+
+**④ 同步端点：保持现状**
+
+v1 只 WebDAV 一个实现；用户现有配置不动，不换端点、不新增第二个 `SyncBackend`。桌面端自测一律走 `tool/fake_webdav.dart` + 独立端口，**不碰真实配置**。
+
+**⑤ 版本号唯一真源（顺带修掉一个长期漂移）**
+
+- 事实：诊断页「Cielora X（构建 Y）」读 `AppConfig.appVersion/appVersionCode`，而这两个常量从 2026-12-25 起一直没跟 `pubspec.yaml` 的 `version:` 同步，实机曾显示「Cielora **0.1.0**（构建 1）」而 pubspec 已经是 `0.2.4+6`。
+- 处置：常量改到与 pubspec 一致，并新增 `test/app_version_test.dart` 在 CI 里**逐字比对**两边（`version: X.Y.Z+N` 拆成两段），谁忘了升就红。以后升版本的唯一动作是改 `pubspec.yaml` + `AppConfig` 两个常量，其它地方一律引用常量。
+
+
+
 ---
 
 ## 9. 在 macOS 上继续开发

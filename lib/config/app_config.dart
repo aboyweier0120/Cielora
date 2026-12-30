@@ -6,8 +6,12 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = 'Cielora';
-  static const appVersion = '0.1.0';
-  static const appVersionCode = '1';
+
+  /// 显示用版本号。**唯一真源是 `pubspec.yaml` 的 `version:`**：每次升版本，
+  /// 这两个常量必须跟着改，`test/app_version_test.dart` 会在 CI 里把两边比一遍，
+  /// 漂了就红（2026-12-30 修：诊断页曾长期显示 0.1.0 而 pubspec 已到 0.2.x）。
+  static const appVersion = '0.2.4';
+  static const appVersionCode = '6';
 
   /// 内置接口地址：**默认留空**。
   ///
