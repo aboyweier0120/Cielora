@@ -7,11 +7,12 @@ import 'sync_backend.dart';
 /// WebDAV 传输层：只做"读这个文件 / 写这个文件 / 测一下能不能用"三件事。
 ///
 /// 关键口径（任务书 §6）：
-/// - PUT 必须带 `If-Match`（上一次读到的 ETag），412 就抛 [SyncConflictException]，
+/// - PUT 必须带条件头：远端已存在带 `If-Match`（上一次读到的 ETag），远端不存在
+///   带 `If-None-Match: *`（只许创建，不许覆盖）；412 就抛 [SyncConflictException]，
 ///   上层重新读→合并→再写一次；同一轮只重试一次，再冲突就如实告诉用户
 ///   "另一台设备刚同步过"，不许静默当成功；
-/// - 服务器不支持 `If-Match` 时（返回 200/201 但 ETag 对不上，或干脆不返回 ETag），
-///   降级为"GET → 合并 → PUT → 立刻再 GET 校验内容"，校验不一致就报失败；
+/// - 服务器不支持条件头、或 GET 不返回 ETag 时，降级为裸 PUT（无并发保护，
+///   已在 PRD §8.12 记为已知限制）；
 /// - **日志与异常里绝不出现密码、cookie、带凭据的完整 URL**（只用去掉 userInfo 的 URI）。
 class WebDavSyncBackend implements SyncBackend {
   WebDavSyncBackend({
@@ -88,11 +89,20 @@ class WebDavSyncBackend implements SyncBackend {
   }
 
   @override
-  Future<void> write(String json, {String? ifMatch}) async {
+  Future<void> write(
+    String json, {
+    String? ifMatch,
+    bool createOnly = false,
+  }) async {
     final headers = <String, String>{
       ..._authHeaders,
       'Content-Type': 'application/json; charset=utf-8',
-      if (ifMatch != null && ifMatch.isNotEmpty) 'If-Match': ifMatch,
+      // 远端本来就存在：带 If-Match，被别的设备改过就 412。
+      if (!createOnly && ifMatch != null && ifMatch.isNotEmpty)
+        'If-Match': ifMatch,
+      // 远端不存在（首次上传）：带 If-None-Match: *，让"另一台设备刚抢先建了文件"
+      // 这种情况由服务器回 412，而不是静默把对方刚写的内容盖掉。
+      if (createOnly) 'If-None-Match': '*',
     };
     final response = await _send(
       () => _dio.putUri<dynamic>(

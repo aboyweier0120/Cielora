@@ -143,4 +143,11 @@ class SyncSettingsStore {
       return '';
     }
   }
+
+  /// 仅供测试：清掉内存里的配置与"已加载"标记（prefs 由测试自己重置）。
+  @visibleForTesting
+  void debugResetForTest() {
+    config.value = const SyncConfig();
+    _loaded = false;
+  }
 }

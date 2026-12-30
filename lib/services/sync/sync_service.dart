@@ -10,7 +10,7 @@ import 'sync_settings.dart';
 ///
 /// 两步走，**不许合成一步**：
 ///   1. [prepare]：读远端 → 合并 → 出"待应用"的计划（含新增/更新/删除/跳过计数）；
-///   2. [apply]：用户确认过预览之后，才把结果应用回本地并写回远端。
+///   2. [apply]：用户确认过预览之后，先把合并结果**写回远端**，写成功才落本地。
 ///
 /// 为什么必须拆：合并结果里可能带"删除"（别的设备删了歌/删了歌单），
 /// 不预览就落地等于让远程数据直接删本地数据，用户会认为"我的收藏丢了"。
@@ -44,37 +44,48 @@ class SyncService {
     );
   }
 
-  /// 应用计划：先落本地，再写远端；写时用 [SyncPlan.remoteEtag] 做 `If-Match`。
+  /// 应用计划：**先写远端，写成功了才落本地**（顺序不许反过来）。
   ///
-  /// 412（别的设备在这中间同步过）→ 重新 prepare 一次再写；第二次仍冲突就
-  /// 如实抛 [SyncConflictException]，交给界面提示"另一台设备刚同步过，请再点一次"。
+  /// 为什么：远端可能因为 401 / 断网 / 5xx 写失败。如果先改本地，用户看到的是
+  /// "同步失败"，但收藏其实已经变了，下次同步又会把这些当成本地新增全推上去——
+  /// 数据看起来对、其实错。现在远端没写成功时本地一个字节都没动，
+  /// 所以**不需要回滚**（没有"改了再退回去"这一步）。
+  ///
+  /// 412（别的设备在这中间同步过）→ 重新 prepare 一次再写；这次重来同样发生在
+  /// 落本地之前，本地仍是干净的。第二次仍冲突就如实抛 [SyncConflictException]。
   Future<SyncReport> apply(SyncPlan plan) async {
     var current = plan;
     for (var attempt = 0; attempt < 2; attempt++) {
-      await library.applyMerged(current.outcome.merged);
       final payload = current.outcome.merged.toSyncJson(
         exportedAt: DateTime.now().millisecondsSinceEpoch,
       );
       try {
-        await backend.write(_encode(payload), ifMatch: current.remoteEtag);
-        final report = SyncReport(
-          added: current.outcome.added,
-          updated: current.outcome.updated,
-          removed: current.outcome.removed,
-          skipped: current.outcome.skipped,
+        await backend.write(
+          _encode(payload),
+          ifMatch: current.remoteEtag,
+          createOnly: !current.remoteExisted,
         );
-        await settings.save(
-          settings.config.value.copyWith(
-            lastSyncAt: DateTime.now().millisecondsSinceEpoch,
-            lastResult: report.summary,
-          ),
-        );
-        return report;
       } on SyncConflictException {
         if (attempt == 1) rethrow;
         // 远端被别的设备改过：重新读一次、再合并一次，然后重写。
         current = await prepare();
+        continue;
       }
+      // 远端已经拿稳，这时才允许动本地。
+      await library.applyMerged(current.outcome.merged);
+      final report = SyncReport(
+        added: current.outcome.added,
+        updated: current.outcome.updated,
+        removed: current.outcome.removed,
+        skipped: current.outcome.skipped,
+      );
+      await settings.save(
+        settings.config.value.copyWith(
+          lastSyncAt: DateTime.now().millisecondsSinceEpoch,
+          lastResult: report.summary,
+        ),
+      );
+      return report;
     }
     throw const SyncConflictException();
   }

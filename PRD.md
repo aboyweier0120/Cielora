@@ -749,7 +749,7 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 |:---|:---|
 | `lib/ui/pages/library_page.dart`（1708 行死页面，`lib/` 零引用、被两个测试保命） | **已删除**；删前确认 `lib/` 内零引用、无 `RouteSettings`/字符串路由深链。原测它的两个用例改测 `PlaylistsHubPage` + `LocalLibraryService`（`test/library_batch_delete_test.dart`）；`test/playlist_download_lifecycle_test.dart` 里那条"云端歌单批量删除"用例测的是随页面消失的能力，**已删除并就地写明原因** |
 | 「建歌单」接错线 | 随文件删除消失：界面只剩本地路径 `LocalLibraryService.createPlaylist`。云端路径（`auth_controller.createPlaylist → music_api:1326 → app_config:58` 必抛「未配置内置接口」）已无入口；`addSongToPlaylist` 的"非酷狗源直接抛错"作为**已知限制**留在 §8.3 |
-| 历史三套数 | 收口到 1000 + 不分页，见 FR-07.7 / §8.10 第 1 条 |
+| 历史三套数 | 收口到 **500**（实测值）+ 不分页，见 FR-07.7 / §8.10 第 1 条 / §8.11 ④ |
 
 **③ 数据目录迁移扩到 macOS（P0-2 的二选一，选"加分支"）**
 
@@ -804,6 +804,20 @@ Linux：各发行版 GTK 依赖与打包（AppImage / deb）。iOS：需开发�
 - **后台/定时/启动即同步**：按禁止清单**没有做**，只有用户点按钮才跑。
 - **第二个 SyncBackend**（S3/坚果云专用等）：按口径 v1 只一个实现，没做。
 - macOS/Linux 实机验证：本机只有 Windows，`keychain-access-groups` 已写进两个 entitlements 但**未在 macOS 上编译验证**。
+
+**⑤ 缺陷修复（2026-12-30，按审计《缺陷修复单》A-1 / A-2）**
+
+- **A-1 顺序修正**：`sync_service.dart` 的 `apply()` 由"先落本地、后写远端"改为**先写远端、写成功才落本地**。远端 401 / 断网 / 5xx 失败时本地一个字节都不动，因此不需要回滚；412 重新 `prepare()` 也发生在落本地之前，本地仍是干净的。既有单测 `test/sync_failure_paths_test.dart` 守住（写失败 → 本地条目数不变、无新条目）。
+- **A-2 首次上传加条件头**：`sync_backend.dart` 的 `write()` 增加 `createOnly`；`webdav_sync_backend.dart` 在 `createOnly` 时发 `If-None-Match: *`（远端已存在则服务器回 412），文件已存在时仍发 `If-Match`。412 走上层已有的"重 prepare 一次"路径。
+- **已知限制（诚实记录）**：若服务器**完全不支持** `If-None-Match`（某些精简 WebDAV），它仍会直接覆盖——这种情况在客户端只能靠"写完读回"发现内容不一致，而读回读到的就是自己写的内容，**无法识别覆盖**。所以"服务器不支持条件头时无并发保护"记为已知限制，不做假装有效的校验。
+- 失败场景证据（实机）：断网一次 + 412 一次，见 §8.12 ⑥。
+
+**⑥ 失败场景实测（2026-12-30，缺陷修复单要求的"不许只报成功路径"）**
+
+- 探针升级：`tool/fake_webdav.dart` 支持 `If-None-Match: *`（文件已存在回 412），并可用 `hide-first-get` 模式模拟"远端其实有文件、本次 GET 却读到 404"的竞争窗口。
+- **412 场景**：远端已有文件 → 客户端首次 GET 被隐藏成 404 → 首次上传带 `If-None-Match: *` → 服务器 412 → 客户端重 prepare → 带 `If-Match` 重写 → 2xx。
+- **断网场景**：把服务器地址指向无人监听的端口 → `apply()` 在写远端时失败 → 界面提示失败，**本地收藏数保持不变**。
+- 具体日志与截图见交付回报（`D:\dev\项目核对\Cielora-缺陷修复回报-20261230.md`）。
 
 ### 8.13 本机构建坑与仓库补丁（2026-12-30）
 

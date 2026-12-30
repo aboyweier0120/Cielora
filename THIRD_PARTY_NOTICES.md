@@ -42,5 +42,24 @@
 | audio_metadata_reader | 音频标签读取 | MIT |
 | shared_preferences / path_provider / permission_handler | 平台能力 | BSD-3 / MIT |
 | lpinyin | 拼音排序 | MIT |
+| **flutter_secure_storage** 9.2.4 | 同步密码写入系统安全存储（Windows 凭据管理器 / macOS Keychain / Linux libsecret） | BSD-3-Clause，版权归 German Saprykin（上游：https://github.com/mogol/flutter_secure_storage） |
+| **file_picker** 11.0.3 | 选择本地文件/目录（导入音源、选下载目录） | MIT，版权归 Miguel Ruivo（上游：https://github.com/miguelpruivo/flutter_file_picker） |
 
 完整清单见 `pubspec.lock`。
+
+## 4. 本项目修改过的第三方代码（须单独声明）
+
+**flutter_secure_storage_windows（补丁版，基于上游 3.1.2）**
+
+- **来源**：pub.dev 上的 `flutter_secure_storage_windows` 3.1.2，上游仓库 https://github.com/mogol/flutter_secure_storage
+- **原许可**：BSD 3-Clause License，Copyright 2017 German Saprykin
+- **落位**：本仓库 `packages/flutter_secure_storage_windows/`，由根 `pubspec.yaml` 的 `dependency_overrides` 指向（不使用 pub 上的同名包）
+- **改了什么**（只改依赖兼容，不改业务逻辑）：
+  1. `windows/flutter_secure_storage_windows_plugin.cpp`：移除 `#include <atlstr.h>`（上游用 ATL 的 `CA2W`/`CW2A` 做宽窄字符串转换），改为 Win32 API `MultiByteToWideChar` / `WideCharToMultiByte` 自写 `Utf8ToWide` / `WideToUtf8`；
+  2. 同文件里 `CREDENTIALW.TargetName` 赋值处补 `const_cast<LPWSTR>`（去掉 ATL 宏后类型不再自动放宽，需显式转换）；
+  3. 其余文件（`lib/`、`windows/CMakeLists.txt`、`windows/include/`）与上游 3.1.2 一致。
+- **改动原因**：构建机未安装 Visual Studio ATL 组件（无 `atlstr.h`），上游实现无法编译；本改动只替换字符串转换实现，不触碰凭据读写逻辑与存储格式。
+- **许可全文位置**：`packages/flutter_secure_storage_windows/LICENSE`（BSD-3 原文，随仓库分发）
+- **改动说明与可删除条件**：`packages/flutter_secure_storage_windows/PATCH-NOTES.md`
+- **再分发义务**：本补丁版仍按 BSD-3-Clause 分发，保留原版权声明；如后续构建环境具备 ATL 或上游改用非 ATL 实现，应删除本目录并回退到 pub 上的正式包。
+

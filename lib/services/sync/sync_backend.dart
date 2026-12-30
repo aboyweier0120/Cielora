@@ -11,8 +11,12 @@ abstract class SyncBackend {
   ///
   /// [ifMatch] 传上一次 [SyncSnapshot.etag]：服务器发现文件已被别的设备改过时
   /// 会返回 412，这里抛 [SyncConflictException]，由上层"重新读 → 再合并 → 再写一次"。
-  /// 不传 [ifMatch] 表示强制覆盖（仅在上层已确认过预览时使用）。
-  Future<void> write(String json, {String? ifMatch});
+  /// 不传 [ifMatch] 表示服务器没给 ETag，只能裸覆盖（已在文档里记为降级路径）。
+  ///
+  /// [createOnly] 为 true 表示"本次认为远端还没有这个文件，只允许创建"：
+  /// 实现必须带 `If-None-Match: *`，让服务器在文件其实已经存在（两台设备同时首同步）
+  /// 时回 412，而不是静默覆盖对方刚写上去的内容。文件已存在时调用方应传 `false`。
+  Future<void> write(String json, {String? ifMatch, bool createOnly = false});
 
   /// 测试连接：只验证"地址可访问 + 账号通过 + 远端路径可作为文件位置"，
   /// 不上传业务数据。
