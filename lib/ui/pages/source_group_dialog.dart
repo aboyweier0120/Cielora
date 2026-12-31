@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,8 @@ class SourceGroupDialog extends StatefulWidget {
     required this.onProbe,
     required this.onDisableNonMusic,
     this.subtitle,
+    this.initialFilter = SourceFilter.all,
+    this.autoProbe = false,
   });
 
   final String title;
@@ -34,24 +37,64 @@ class SourceGroupDialog extends StatefulWidget {
   final Set<String> probing;
   final bool busy;
   final void Function(InstalledPlugin plugin, bool value) onToggle;
-  final ValueChanged<InstalledPlugin> onProbe;
+
+  /// 检测单个源，返回检测结论（面板自己拿返回值刷灯，不依赖外层重建）。
+  final Future<SourceProbe?> Function(InstalledPlugin plugin) onProbe;
   final void Function(List<InstalledPlugin> nonMusic) onDisableNonMusic;
+
+  /// 打开面板时预设的筛选档（黄条「逐个看」直接落到「非音乐」）。
+  final SourceFilter initialFilter;
+
+  /// 打开面板即自动跑一轮「一键检测」（聚合卡右键「一键检测整组」）。
+  final bool autoProbe;
 
   @override
   State<SourceGroupDialog> createState() => _SourceGroupDialogState();
 }
 
-enum _Filter { all, music, nonMusic, failed }
+/// 面板的四档筛选。[all] 档会做「启用优先」的稳定排序。
+enum SourceFilter { all, music, nonMusic, failed }
 
 class _SourceGroupDialogState extends State<SourceGroupDialog> {
   final TextEditingController _query = TextEditingController();
-  _Filter _filter = _Filter.all;
+  late SourceFilter _filter = widget.initialFilter;
+
+  /// 面板自持一份检测结论：一键检测要一行行亮灯，不能等外层 setState。
+  final Map<String, SourceProbe> _probes = <String, SourceProbe>{};
+
+  /// 面板内正在检测的源（含一键检测批量推进的那几个）。
+  final Set<String> _probing = <String>{};
+
+  /// 一键检测：待测队列 / 已完成数 / 成功数 / 失败数 / 是否已请求停止。
+  List<InstalledPlugin> _batchQueue = const <InstalledPlugin>[];
+  int _batchTotal = 0;
+  int _batchDone = 0;
+  int _batchGreen = 0;
+  int _batchRed = 0;
+  bool _batchRunning = false;
+  bool _batchStop = false;
+
+  /// 上一轮一键检测的汇总（结果态文字用）。
+  (int green, int red)? _lastBatchResult;
 
   /// 对话框内的二次确认条（「全部关掉非音乐」不套第二层弹窗）。
   bool _confirmDisable = false;
 
   @override
+  void initState() {
+    super.initState();
+    _probes.addAll(widget.probes);
+    if (widget.autoProbe) {
+      // 右键「一键检测整组」：面板一出现就开始跑，省一次点击。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_runBatch());
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _batchStop = true;
     _query.dispose();
     super.dispose();
   }
@@ -63,35 +106,124 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
   bool _isNonMusic(InstalledPlugin plugin) =>
       _flavorOf(plugin).flavor == SourceFlavor.nonMusic;
 
+  /// 面板里点过开关的源记在这里：members 是打开面板那一刻的快照，
+  /// 不回写的话行内开关与「全部」档排序都不会跟着变。
+  final Map<String, bool> _enabledOverride = <String, bool>{};
+
+  bool _enabledOf(InstalledPlugin plugin) =>
+      _enabledOverride[plugin.id] ?? plugin.enabled;
+
   List<InstalledPlugin> get _nonMusic => widget.members
-      .where((plugin) => _isNonMusic(plugin) && plugin.enabled)
+      .where((plugin) => _isNonMusic(plugin) && _enabledOf(plugin))
       .toList();
 
   List<InstalledPlugin> _visible() {
     final keyword = _query.text.trim().toLowerCase();
-    return widget.members.where((plugin) {
-      if (_filter == _Filter.music && _isNonMusic(plugin)) return false;
-      if (_filter == _Filter.nonMusic && !_isNonMusic(plugin)) return false;
-      if (_filter == _Filter.failed &&
-          widget.probes[plugin.id]?.light != SourceLight.red) {
+    final matched = widget.members.where((plugin) {
+      if (_filter == SourceFilter.music && _isNonMusic(plugin)) return false;
+      if (_filter == SourceFilter.nonMusic && !_isNonMusic(plugin)) {
+        return false;
+      }
+      if (_filter == SourceFilter.failed &&
+          _probes[plugin.id]?.light != SourceLight.red) {
         return false;
       }
       if (keyword.isEmpty) return true;
       return plugin.manifest.name.toLowerCase().contains(keyword) ||
           plugin.manifest.id.toLowerCase().contains(keyword);
     }).toList();
+    // 「全部」档：启用的排前面、停用的排后面，组内各自保持原顺序。
+    // 其它档保持原序，避免行在用户眼前乱跳。
+    if (_filter != SourceFilter.all) return matched;
+    return <InstalledPlugin>[
+      ...matched.where(_enabledOf),
+      ...matched.where((plugin) => !_enabledOf(plugin)),
+    ];
   }
 
   String _stats() {
     final green = widget.members
-        .where((p) => widget.probes[p.id]?.light == SourceLight.green)
+        .where((p) => _probes[p.id]?.light == SourceLight.green)
         .length;
     final red = widget.members
-        .where((p) => widget.probes[p.id]?.light == SourceLight.red)
+        .where((p) => _probes[p.id]?.light == SourceLight.red)
         .length;
     final untested = widget.members.length - green - red;
-    final enabled = widget.members.where((p) => p.enabled).length;
+    final enabled = widget.members.where(_enabledOf).length;
     return '$green 有结果 · $untested 没测 · $red 失败 · $enabled 启用';
+  }
+
+  /// 一键检测：并发 3、只测当前筛选可见的源、随时可停。
+  Future<void> _runBatch() async {
+    if (_batchRunning) return;
+    final targets = _visible().where((p) => !_probing.contains(p.id)).toList();
+    if (targets.isEmpty) return;
+    setState(() {
+      _batchRunning = true;
+      _batchStop = false;
+      _batchQueue = targets;
+      _batchTotal = targets.length;
+      _batchDone = 0;
+      _batchGreen = 0;
+      _batchRed = 0;
+    });
+    var cursor = 0;
+    Future<void> worker() async {
+      while (!_batchStop) {
+        if (cursor >= _batchQueue.length) return;
+        final plugin = _batchQueue[cursor++];
+        if (!mounted) return;
+        setState(() => _probing.add(plugin.id));
+        SourceProbe? probe;
+        try {
+          probe = await widget.onProbe(plugin);
+        } catch (_) {
+          probe = null;
+        }
+        if (!mounted) return;
+        setState(() {
+          if (probe != null) _probes[plugin.id] = probe;
+          _probing.remove(plugin.id);
+          _batchDone += 1;
+          if (probe?.light == SourceLight.red) {
+            _batchRed += 1;
+          } else if (probe != null) {
+            _batchGreen += 1;
+          }
+        });
+      }
+    }
+
+    await Future.wait(<Future<void>>[
+      for (var i = 0; i < math.min(3, targets.length); i++) worker(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _batchRunning = false;
+      _lastBatchResult = (_batchGreen, _batchRed);
+    });
+  }
+
+  void _stopBatch() {
+    if (!_batchRunning) return;
+    setState(() => _batchStop = true);
+  }
+
+  /// 行内单测：拿到结论后就地刷灯，不用关面板重开。
+  Future<void> _probeOne(InstalledPlugin plugin) async {
+    if (_probing.contains(plugin.id)) return;
+    setState(() => _probing.add(plugin.id));
+    SourceProbe? probe;
+    try {
+      probe = await widget.onProbe(plugin);
+    } catch (_) {
+      probe = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      if (probe != null) _probes[plugin.id] = probe;
+      _probing.remove(plugin.id);
+    });
   }
 
   @override
@@ -213,68 +345,161 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
 
   Widget _tools(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final counts = <(_Filter, String)>[
-      (_Filter.all, '全部 ${widget.members.length}'),
+    final counts = <(SourceFilter, String)>[
+      (SourceFilter.all, '全部 ${widget.members.length}'),
       (
-        _Filter.music,
+        SourceFilter.music,
         '音乐 ${widget.members.where((p) => !_isNonMusic(p)).length}',
       ),
-      (_Filter.nonMusic, '非音乐 ${widget.members.where(_isNonMusic).length}'),
       (
-        _Filter.failed,
-        '失败 ${widget.members.where((p) => widget.probes[p.id]?.light == SourceLight.red).length}',
+        SourceFilter.nonMusic,
+        '非音乐 ${widget.members.where(_isNonMusic).length}',
+      ),
+      (
+        SourceFilter.failed,
+        '失败 ${widget.members.where((p) => _probes[p.id]?.light == SourceLight.red).length}',
       ),
     ];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 16, 12),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: 200,
-            height: 30,
-            child: TextField(
-              controller: _query,
-              style: const TextStyle(fontSize: 12.5),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '搜源名',
-                hintStyle: TextStyle(
-                  fontSize: 12.5,
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: .7),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                suffixIcon: _query.text.isEmpty
-                    ? null
-                    : IconButton(
-                        padding: EdgeInsets.zero,
-                        iconSize: 15,
-                        tooltip: '清空',
-                        onPressed: () => setState(_query.clear),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                filled: true,
-                fillColor: colorScheme.onSurface.withValues(alpha: .04),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(15),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
+    final chips = <Widget>[
+      for (final item in counts)
+        _FilterChip(
+          label: item.$2,
+          selected: _filter == item.$1,
+          onTap: () => setState(() {
+            _filter = item.$1;
+            if (!_batchRunning) _lastBatchResult = null;
+          }),
+        ),
+    ];
+    Widget search(double width) => SizedBox(
+      width: width,
+      height: 30,
+      child: TextField(
+        controller: _query,
+        style: const TextStyle(fontSize: 12.5),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: '搜源名',
+          hintStyle: TextStyle(
+            fontSize: 12.5,
+            color: colorScheme.onSurfaceVariant.withValues(alpha: .7),
           ),
-          const Spacer(),
-          for (final item in counts) ...[
-            _FilterChip(
-              label: item.$2,
-              selected: _filter == item.$1,
-              onTap: () => setState(() => _filter = item.$1),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 6,
+          ),
+          suffixIcon: _query.text.isEmpty
+              ? null
+              : IconButton(
+                  padding: EdgeInsets.zero,
+                  iconSize: 15,
+                  tooltip: '清空',
+                  onPressed: () => setState(_query.clear),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+          filled: true,
+          fillColor: colorScheme.onSurface.withValues(alpha: .04),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(15),
+            borderSide: BorderSide.none,
+          ),
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 窄面板放不下一行：搜索框 + 一键检测一行，筛选档换到第二行。
+        if (constraints.maxWidth < 560) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(child: search(double.infinity)),
+                    const SizedBox(width: 8),
+                    _checkButton(context),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: chips),
+              ],
             ),
-            const SizedBox(width: 6),
-          ],
-        ],
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 16, 12),
+          child: Row(
+            children: <Widget>[
+              search(200),
+              const SizedBox(width: 8),
+              const Spacer(),
+              for (final chip in chips) ...<Widget>[
+                chip,
+                const SizedBox(width: 6),
+              ],
+              const SizedBox(width: 2),
+              _checkButton(context),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// 一键检测按钮：待点 → 检测中（带进度、再点即停）→ 结果（点一下只看失败）。
+  Widget _checkButton(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final narrow = MediaQuery.sizeOf(context).width < 760;
+    final targets = _visible().where((p) => !_probing.contains(p.id)).length;
+
+    String label;
+    String tooltip;
+    VoidCallback? onTap;
+    Color? foreground;
+    if (_batchRunning) {
+      label = narrow ? '◌' : '◌ $_batchDone/$_batchTotal';
+      tooltip = '点这里停止检测（已完成 $_batchDone 个）';
+      onTap = _stopBatch;
+      foreground = colorScheme.onSurfaceVariant;
+    } else if (_lastBatchResult != null) {
+      final (green, red) = _lastBatchResult!;
+      label = narrow ? '✓$green ✗$red' : '✓ 成功 $green · ✗ 失败 $red';
+      tooltip = red > 0 ? '点这里只看失败的 $red 个' : '这一轮全部成功';
+      onTap = red > 0 ? () => setState(() => _filter = SourceFilter.failed) : null;
+      foreground = red > 0 ? colorScheme.error : null;
+    } else {
+      label = narrow ? '⚡' : '⚡ 一键检测';
+      tooltip = targets == 0
+          ? '这一档没有可测的源'
+          : '检测当前这档的 $targets 个源（并发 3，可中途停止）';
+      onTap = targets == 0 || widget.busy ? null : _runBatch;
+    }
+
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 350),
+      child: SizedBox(
+        height: 30,
+        child: OutlinedButton(
+          onPressed: onTap,
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(0, 30),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: foreground ?? colorScheme.onSurface,
+            side: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: .70),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+            textStyle: const TextStyle(fontSize: 12),
+          ),
+          child: Text(label, style: const TextStyle(fontSize: 12)),
+        ),
       ),
     );
   }
@@ -287,8 +512,9 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
     final colorScheme = Theme.of(context).colorScheme;
     final flavor = _flavorOf(plugin);
     final nonMusic = flavor.flavor == SourceFlavor.nonMusic;
-    final probe = widget.probes[plugin.id];
-    final probing = widget.probing.contains(plugin.id);
+    final probe = _probes[plugin.id];
+    final probing = _probing.contains(plugin.id);
+    final enabled = _enabledOf(plugin);
     final manifest = plugin.manifest;
     final subParts = <String>[
       manifest.isLxScript ? '洛雪' : 'MF',
@@ -325,7 +551,7 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
-                            color: plugin.enabled
+                            color: enabled
                                 ? colorScheme.onSurface
                                 : colorScheme.onSurfaceVariant,
                           ),
@@ -339,7 +565,7 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    plugin.enabled
+                    enabled
                         ? subParts.join(' · ')
                         : '${subParts.join(' · ')} · 已关闭',
                     maxLines: 1,
@@ -355,7 +581,7 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
             TextButton(
               onPressed: widget.busy || probing
                   ? null
-                  : () => widget.onProbe(plugin),
+                  : () => _probeOne(plugin),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 minimumSize: const Size(0, 30),
@@ -368,10 +594,13 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
             Transform.scale(
               scale: .78,
               child: Switch(
-                value: plugin.enabled,
+                value: enabled,
                 onChanged: widget.busy
                     ? null
-                    : (value) => widget.onToggle(plugin, value),
+                    : (value) {
+                        setState(() => _enabledOverride[plugin.id] = value);
+                        widget.onToggle(plugin, value);
+                      },
               ),
             ),
           ],
@@ -570,9 +799,11 @@ Future<void> showSourceGroupDialog(
   required Set<String> probing,
   required bool busy,
   required void Function(InstalledPlugin plugin, bool value) onToggle,
-  required ValueChanged<InstalledPlugin> onProbe,
+  required Future<SourceProbe?> Function(InstalledPlugin plugin) onProbe,
   required void Function(List<InstalledPlugin> nonMusic) onDisableNonMusic,
   String? subtitle,
+  SourceFilter initialFilter = SourceFilter.all,
+  bool autoProbe = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -588,6 +819,8 @@ Future<void> showSourceGroupDialog(
       onToggle: onToggle,
       onProbe: onProbe,
       onDisableNonMusic: onDisableNonMusic,
+      initialFilter: initialFilter,
+      autoProbe: autoProbe,
     ),
   );
 }

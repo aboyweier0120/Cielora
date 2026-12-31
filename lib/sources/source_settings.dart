@@ -56,8 +56,15 @@ class SourceRouting {
 
   /// 插件被删除后，把它从所有平台的首选里摘掉。
   Future<void> forget(String pluginId) async {
+    await forgetMany(<String>[pluginId]);
+  }
+
+  /// 一次摘掉多个插件（删整组时用，合并成一次写盘）。
+  Future<void> forgetMany(Iterable<String> pluginIds) async {
+    final drop = pluginIds.toSet();
+    if (drop.isEmpty) return;
     final keys = _preferred.entries
-        .where((entry) => entry.value == pluginId)
+        .where((entry) => drop.contains(entry.value))
         .map((entry) => entry.key)
         .toList(growable: false);
     if (keys.isEmpty) return;

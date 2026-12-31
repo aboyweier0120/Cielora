@@ -115,6 +115,17 @@ class SourceProbeStore {
     await _save(current);
   }
 
+  /// 一次清掉多条检测记录（删整组时用，避免逐条写盘）。
+  Future<void> clearMany(Iterable<String> ids) async {
+    final current = load();
+    var changed = false;
+    for (final id in ids) {
+      if (current.remove(id) != null) changed = true;
+    }
+    if (!changed) return;
+    await _save(current);
+  }
+
   Future<void> _save(Map<String, SourceProbe> probes) async {
     _cache = probes;
     await _prefs.setString(

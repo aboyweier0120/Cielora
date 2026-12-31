@@ -82,12 +82,46 @@ class SourceStore {
     await save(current);
   }
 
+  /// 一次删掉多个插件。
+  ///
+  /// 删整组时**必须**走这个方法：逐个 [remove] 会把整份插件表（含全部
+  /// 脚本源码，实测 2.7MB）反复解码 + 编码 + 写盘几十次，主线程直接卡死。
+  Future<void> removeMany(Iterable<String> ids) async {
+    final drop = ids.toSet();
+    if (drop.isEmpty) return;
+    final current = load();
+    final kept = current.where((p) => !drop.contains(p.id)).toList(growable: false);
+    if (kept.length == current.length) return;
+    await save(kept);
+  }
+
   Future<void> setEnabled(String id, bool enabled) async {
     final current = load();
     final index = current.indexWhere((p) => p.id == id);
     if (index < 0) return;
     current[index] = current[index].copyWith(enabled: enabled);
     await save(current);
+  }
+
+  /// 一次开关多个插件（整组开关用）：合并成一次写盘，
+  /// 逐个 [setEnabled] 会把整份插件表反复解码/编码，几十次就卡死。
+  Future<void> setEnabledMany(Iterable<String> ids, bool enabled) async {
+    final target = ids.toSet();
+    if (target.isEmpty) return;
+    final current = load();
+    var changed = false;
+    final next = <InstalledPlugin>[
+      for (final plugin in current)
+        if (target.contains(plugin.id) && plugin.enabled != enabled)
+          () {
+            changed = true;
+            return plugin.copyWith(enabled: enabled);
+          }()
+        else
+          plugin,
+    ];
+    if (!changed) return;
+    await save(next);
   }
 
   /// 调整优先级顺序。

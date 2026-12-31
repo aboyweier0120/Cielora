@@ -8,7 +8,9 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../services/log_service.dart';
 import '../../sources/music_source.dart';
 import '../../sources/lx/lx_source.dart';
 import '../../sources/lx/lx_store.dart';
@@ -22,6 +24,9 @@ import '../../sources/source_probe.dart';
 import '../../sources/source_runtime.dart';
 import '../../sources/source_settings.dart';
 import '../../sources/source_store.dart';
+import '../adaptive_layout.dart';
+import '../widgets/card_menu.dart';
+import '../widgets/choice_dialog.dart';
 import '../widgets/toast.dart';
 import 'source_group_dialog.dart';
 
@@ -85,6 +90,9 @@ class _SourcesPageState extends State<SourcesPage> {
   /// 聚合分组：一次导入多个源时只占一张卡，卡内二级展开。
   List<SourceGroup> _groups = <SourceGroup>[];
   SourceGroupStore? _groupStore;
+
+  /// 触屏端当前左滑打开的那张聚合卡（同一时间只允许一行是开的）。
+  String? _swipeOpenId;
 
   /// 「逐个看」模式：只看非音乐源，方便一条条决定关还是留。
   bool _nonMusicOnly = false;
@@ -1840,8 +1848,12 @@ class _SourcesPageState extends State<SourcesPage> {
             const _SectionTitle('找歌源（MusicFree 插件）'),
             const SizedBox(width: 8),
             Text(
-              '${_plugins.length} 个 · 启用 $enabledCount'
-              ' · 音乐 $musicCount · 非音乐 ${nonMusic.length}',
+              _nonMusicOnly
+                  ? '只看非音乐 ${nonMusic.length} 个'
+                        ' · 启用 ${nonMusic.where((p) => p.enabled).length}'
+                        ' · 聚合卡内只显示这几条'
+                  : '${_plugins.length} 个 · 启用 $enabledCount'
+                        ' · 音乐 $musicCount · 非音乐 ${nonMusic.length}',
               style: TextStyle(
                 fontSize: 12,
                 color: colorScheme.onSurfaceVariant,
@@ -1972,7 +1984,11 @@ class _SourcesPageState extends State<SourcesPage> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              enabled.isEmpty
+              _nonMusicOnly
+                  ? '当前只显示这 ${nonMusic.length} 个非音乐源'
+                        '（其中 ${enabled.length} 个还开着）。'
+                        '聚合卡里也只列这几条，点「回到全部源」看全部。'
+                  : enabled.isEmpty
                   ? '检测到 ${nonMusic.length} 个非音乐源（DJ / 电台 / 听书一类），已全部关闭。'
                         '它们不进搜索，需要时随时可以打开。'
                   : '检测到 ${nonMusic.length} 个非音乐源（DJ / 电台 / 听书一类），'
@@ -2011,7 +2027,7 @@ class _SourcesPageState extends State<SourcesPage> {
   }
 
   Widget _groupCard(SourceGroup group, List<InstalledPlugin> members) {
-    return _GroupCard(
+    final card = _GroupCard(
       group: group,
       members: members,
       busy: _busy,
@@ -2024,14 +2040,320 @@ class _SourcesPageState extends State<SourcesPage> {
       onToggle: (plugin, value) => _toggle(plugin, value),
       onProbe: _probePlugin,
       onDisableNonMusic: _disableAll,
+      onDelete: () => _deleteGroup(group, members),
+      onGroupToggle: (value) => _setGroupEnabled(group, members, value),
+      onContextMenu: (position) => _groupCardMenu(group, members, position),
     );
+    // 触屏端（手机/平板）额外给一条滑动手势：从右向左拖出「删除」块。
+    // 桌面端不启用——鼠标拖拽会和「点卡身进二级」抢手势，桌面有常驻垃圾桶。
+    if (AdaptiveLayout.isDesktop) return card;
+    return _SwipeToDelete(
+      rowId: group.id,
+      openRowId: _swipeOpenId,
+      onOpenChanged: (id, open) =>
+          setState(() => _swipeOpenId = open ? id : null),
+      onDelete: () => _deleteGroup(group, members),
+      child: card,
+    );
+  }
+
+  /// 整组开关：批量一次写盘，先翻列表给反馈、再重建运行时，
+  /// 与整组删除同一套收尾顺序，避免「点了开关界面一动不动」的观感。
+  Future<void> _setGroupEnabled(
+    SourceGroup group,
+    List<InstalledPlugin> members,
+    bool value,
+  ) async {
+    final store = _store;
+    if (store == null || _busy || members.isEmpty) return;
+    final ids = members.map((plugin) => plugin.id).toList(growable: false);
+    final wantEnabled = value ? ids.length : 0;
+    if (members.where((plugin) => plugin.enabled).length == wantEnabled) return;
+    final watch = Stopwatch()..start();
+    setState(() {
+      _busy = true;
+      _plugins = <InstalledPlugin>[
+        for (final plugin in _plugins)
+          if (ids.contains(plugin.id)) plugin.copyWith(enabled: value) else plugin,
+      ];
+    });
+    Toast.show(
+      value ? '已启用这 ${ids.length} 个源' : '已停用这 ${ids.length} 个源',
+    );
+    try {
+      await store.setEnabledMany(ids, value);
+      LogService.instance.record(
+        '整组开关：${group.name} · ${value ? '启用' : '停用'} ${ids.length} 个'
+        '（写表 ${watch.elapsedMilliseconds}ms）',
+        tag: 'source',
+      );
+      await WidgetsBinding.instance.endOfFrame;
+      await _refresh();
+    } catch (error) {
+      LogService.instance.record(
+        '整组开关失败：$error',
+        level: LogLevel.error,
+        tag: 'source',
+      );
+      Toast.show('整组开关失败：$error', type: ToastType.error);
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 聚合卡右键菜单：打开面板 / 整组开关 / 一键检测 / 复制地址 / 上下移 / 删除。
+  Future<void> _groupCardMenu(
+    SourceGroup group,
+    List<InstalledPlugin> members,
+    Offset position,
+  ) async {
+    if (_busy || members.isEmpty) return;
+    final enabled = members.where((p) => p.enabled).length;
+    final allOn = enabled == members.length;
+    final blockIds = group.sourceIds.toSet();
+    final order = _plugins.map((plugin) => plugin.id).toList(growable: false);
+    final firstIndex = order.indexWhere(blockIds.contains);
+    final prevCount = firstIndex < 0
+        ? 0
+        : order.take(firstIndex).where((id) => !blockIds.contains(id)).length;
+    final laterCount = firstIndex < 0
+        ? 0
+        : order.skip(firstIndex).where((id) => !blockIds.contains(id)).length;
+    final canMoveUp = prevCount > 0;
+    final canMoveDown = laterCount > 0;
+    final value = await showCardContextMenu(
+      context,
+      globalPosition: position,
+      items: <CardMenuItem?>[
+        const CardMenuItem(id: 'manage', label: '打开管理面板'),
+        CardMenuItem(
+          id: 'toggle',
+          label: allOn
+              ? '停用整组 ${members.length} 个'
+              : '启用整组 ${members.length} 个',
+          trailing: '开关',
+        ),
+        const CardMenuItem(id: 'probe', label: '一键检测整组', trailing: '⚡'),
+        CardMenuItem(
+          id: 'copy',
+          label: '复制聚合地址',
+          enabled: group.url != null && group.url!.isNotEmpty,
+        ),
+        null,
+        CardMenuItem(
+          id: 'up',
+          label: '上移',
+          enabled: canMoveUp,
+          trailing: '↑',
+        ),
+        CardMenuItem(
+          id: 'down',
+          label: '下移',
+          enabled: canMoveDown,
+          trailing: '↓',
+        ),
+        null,
+        CardMenuItem(
+          id: 'delete',
+          label: '删除整组 ${members.length} 个…',
+          tone: CardMenuTone.danger,
+        ),
+      ],
+    );
+    if (value == null || !mounted) return;
+    switch (value) {
+      case 'manage':
+        await _manageGroup(group, members);
+      case 'toggle':
+        await _setGroupEnabled(group, members, !allOn);
+      case 'probe':
+        await _manageGroup(group, members, autoProbe: true);
+      case 'copy':
+        final url = group.url;
+        if (url == null || url.isEmpty) return;
+        await Clipboard.setData(ClipboardData(text: url));
+        if (mounted) Toast.show('已复制聚合地址');
+      case 'up':
+        await _moveGroup(group, -1);
+      case 'down':
+        await _moveGroup(group, 1);
+      case 'delete':
+        await _deleteGroup(group, members);
+    }
+  }
+
+  /// 聚合卡上移 / 下移：卡片顺序由顺序表里第一个成员的位置决定，
+  /// 所以这里要移动「整组」在优先级顺序表里的位置，而不是组本身的顺序。
+  Future<void> _moveGroup(SourceGroup group, int delta) async {
+    final store = _store;
+    if (store == null || _busy) return;
+    final ids = _plugins.map((plugin) => plugin.id).toList(growable: true);
+    final memberSet = <String>{
+      for (final id in group.sourceIds)
+        if (ids.contains(id)) id,
+    };
+    final firstIndex = ids.indexWhere(memberSet.contains);
+    if (firstIndex < 0) return;
+    final members = <String>[
+      for (final id in ids)
+        if (memberSet.contains(id)) id,
+    ];
+    final seq = <String>[
+      for (final id in ids)
+        if (!memberSet.contains(id)) id,
+    ];
+    var pos = 0;
+    for (var i = 0; i < firstIndex; i++) {
+      if (!memberSet.contains(ids[i])) pos += 1;
+    }
+    final next = delta < 0 ? pos - 1 : pos + 1;
+    if (next < 0 || next > seq.length) return;
+    final order = <String>[
+      ...seq.sublist(0, next),
+      ...members,
+      ...seq.sublist(next),
+    ];
+    setState(() => _busy = true);
+    try {
+      await store.setOrder(order);
+      await _refresh();
+    } catch (error) {
+      Toast.show('调整聚合卡顺序失败：$error', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 删掉一整组聚合音源：组内每个源、检测记录、各平台首选一起清掉，
+  /// 最后删组本身。二次确认走设置页统一的模态对话框（桌面居中 / 窄屏底部面板）。
+  Future<void> _deleteGroup(
+    SourceGroup group,
+    List<InstalledPlugin> members,
+  ) async {
+    final store = _store;
+    if (store == null || _busy) return;
+    final count = group.sourceIds.length;
+    final clearedPlatforms = <PlatformKey>{
+      for (final id in group.sourceIds) ..._preferredPlatformsOf(id),
+    };
+    final confirmed = await showAdaptiveChoice<bool>(
+      context: context,
+      title: '删除整组音源',
+      maxWidth: 460,
+      showCancel: false,
+      builder: (dialogContext, close) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              '「${group.name}」里的 $count 个源会一起从本机移除，'
+              '想找回要重新从${group.url == null ? '原地址' : _hostOf(group.url!)}导入。',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            if (clearedPlatforms.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                '另外会清掉 ${clearedPlatforms.length} 个平台指向它的首选设置。',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.6,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                TextButton(
+                  onPressed: () => close(false),
+                  child: const Text('取消'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: scheme.error,
+                    foregroundColor: scheme.onError,
+                  ),
+                  onPressed: () => close(true),
+                  child: Text('删除整组 $count 个'),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    // 整组删除是重活，分段打点：卡死时能一眼看出卡在哪一步。
+    final watch = Stopwatch()..start();
+    LogService.instance.record(
+      '删除整组开始：${group.name} · $count 个源',
+      tag: 'source',
+    );
+    try {
+      // 批量一次写盘：逐个 remove 会把整份插件表反复解码/编码，几十次就卡死。
+      await store.removeMany(group.sourceIds);
+      LogService.instance.record(
+        '删除整组：插件表已写入（${watch.elapsedMilliseconds}ms）',
+        tag: 'source',
+      );
+      await _probeStore?.clearMany(group.sourceIds);
+      await _routing?.forgetMany(group.sourceIds);
+      await _groupStore?.remove(group.id);
+      LogService.instance.record(
+        '删除整组：检测记录/首选/分组已清理（${watch.elapsedMilliseconds}ms）',
+        tag: 'source',
+      );
+      _syncRouting();
+      // 先让卡片立刻消失、把结果告诉用户，再去重建运行时（QuickJS 初始化较慢，
+      // 放在后面等待，避免「点了确认之后界面一动不动」的卡死观感）。
+      if (mounted) {
+        setState(() {
+          _swipeOpenId = null;
+          _plugins = store.load();
+          _groups = _groupStore?.load() ?? _groups;
+        });
+        Toast.show('已删除「${group.name}」整组 $count 个源');
+      }
+      // 等这一帧真的画出来，再进入较慢的运行时重建。
+      await WidgetsBinding.instance.endOfFrame;
+      await _refresh();
+      LogService.instance.record(
+        '删除整组完成：${group.name} · ${watch.elapsedMilliseconds}ms',
+        tag: 'source',
+      );
+    } catch (error) {
+      LogService.instance.record(
+        '删除整组失败：$error',
+        level: LogLevel.error,
+        tag: 'source',
+      );
+      Toast.show('删除失败：$error', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _hostOf(String url) {
+    final host = Uri.tryParse(url)?.host ?? '';
+    return host.isEmpty ? url : host;
   }
 
   /// 二级视图：一组源浮在模态对话框里，不占版面、不推走下面的分组。
   Future<void> _manageGroup(
     SourceGroup group,
-    List<InstalledPlugin> members,
-  ) async {
+    List<InstalledPlugin> members, {
+    bool autoProbe = false,
+  }) async {
     await showSourceGroupDialog(
       context,
       title: group.name,
@@ -2045,6 +2367,7 @@ class _SourcesPageState extends State<SourcesPage> {
       onToggle: _toggle,
       onProbe: _probePlugin,
       onDisableNonMusic: _disableAll,
+      autoProbe: autoProbe,
     );
     if (mounted) setState(() {});
   }
@@ -2072,8 +2395,10 @@ class _SourcesPageState extends State<SourcesPage> {
   ///
   /// 灯的口径（用户拍板）：绿灯只看「能不能搜到歌」。取链大多靠洛雪兜底，
   /// 把它算进 MF 的灯会把能用的找歌源误判成坏的。
-  Future<void> _probePlugin(InstalledPlugin plugin) async {
-    if (_mfProbing.contains(plugin.id)) return;
+  ///
+  /// 返回这次写下的结论，供二级面板自己刷灯（面板不随页面 setState 重建）。
+  Future<SourceProbe?> _probePlugin(InstalledPlugin plugin) async {
+    if (_mfProbing.contains(plugin.id)) return null;
     setState(() => _mfProbing.add(plugin.id));
     try {
       final songs = await SourceRuntime.searchInSource(
@@ -2083,37 +2408,33 @@ class _SourcesPageState extends State<SourcesPage> {
       );
       if (songs.isEmpty) {
         const reason = '搜不到结果，可能已失效或只支持特定内容';
-        if (!mounted) return;
-        setState(() => _mfProbe[plugin.id] = '搜索没有结果，这个插件可能已失效或只支持特定内容');
-        await _recordProbe(
-          plugin.id,
-          SourceProbe(
-            light: SourceLight.red,
-            reason: reason,
-            at: DateTime.now(),
-          ),
+        final probe = SourceProbe(
+          light: SourceLight.red,
+          reason: reason,
+          at: DateTime.now(),
         );
-        return;
+        if (!mounted) return probe;
+        setState(() => _mfProbe[plugin.id] = '搜索没有结果，这个插件可能已失效或只支持特定内容');
+        await _recordProbe(plugin.id, probe);
+        return probe;
       }
       final track =
           SourceRuntime.trackFor(songs.first) ??
           SourceRuntime.trackFromSongId(songs.first);
       if (track == null) {
         const reason = '搜到结果但曲目信息不完整';
-        if (!mounted) return;
+        final probe = SourceProbe(
+          light: SourceLight.green,
+          reason: reason,
+          at: DateTime.now(),
+          hits: songs.length,
+        );
+        if (!mounted) return probe;
         setState(
           () => _mfProbe[plugin.id] = '搜到 ${songs.length} 首，但曲目信息不完整，取不了地址',
         );
-        await _recordProbe(
-          plugin.id,
-          SourceProbe(
-            light: SourceLight.green,
-            reason: reason,
-            at: DateTime.now(),
-            hits: songs.length,
-          ),
-        );
-        return;
+        await _recordProbe(plugin.id, probe);
+        return probe;
       }
       try {
         final resolved = await SourceRuntime.ensure().then(
@@ -2123,44 +2444,45 @@ class _SourcesPageState extends State<SourcesPage> {
             allowCrossSource: true,
           ),
         );
-        if (!mounted) return;
+        final probe = SourceProbe(
+          light: SourceLight.green,
+          reason: '搜到 ${songs.length} 首，取链成功（${resolved.quality.key}）',
+          at: DateTime.now(),
+          hits: songs.length,
+        );
+        if (!mounted) return probe;
         setState(() {
           _mfProbe[plugin.id] =
               '搜索 ✓ ${songs.length} 首 · 取链 ✓ ${resolved.quality.key}';
         });
-        await _recordProbe(
-          plugin.id,
-          SourceProbe(
-            light: SourceLight.green,
-            reason: '搜到 ${songs.length} 首，取链成功（${resolved.quality.key}）',
-            at: DateTime.now(),
-            hits: songs.length,
-          ),
-        );
+        await _recordProbe(plugin.id, probe);
+        return probe;
       } on SourceFailure catch (failure) {
-        if (!mounted) return;
+        final probe = SourceProbe(
+          light: SourceLight.green,
+          reason: '搜到 ${songs.length} 首，地址取不到：${failure.message}',
+          at: DateTime.now(),
+          hits: songs.length,
+        );
+        if (!mounted) return probe;
         setState(
           () => _mfProbe[plugin.id] =
               '搜索 ✓ ${songs.length} 首 · 取链 ✗ ${failure.message}',
         );
-        await _recordProbe(
-          plugin.id,
-          SourceProbe(
-            light: SourceLight.green,
-            reason: '搜到 ${songs.length} 首，地址取不到：${failure.message}',
-            at: DateTime.now(),
-            hits: songs.length,
-          ),
-        );
+        await _recordProbe(plugin.id, probe);
+        return probe;
       }
     } catch (error) {
       final reason = '检测失败：${SourceRuntime.describeError(error)}';
-      if (!mounted) return;
-      setState(() => _mfProbe[plugin.id] = reason);
-      await _recordProbe(
-        plugin.id,
-        SourceProbe(light: SourceLight.red, reason: reason, at: DateTime.now()),
+      final probe = SourceProbe(
+        light: SourceLight.red,
+        reason: reason,
+        at: DateTime.now(),
       );
+      if (!mounted) return probe;
+      setState(() => _mfProbe[plugin.id] = reason);
+      await _recordProbe(plugin.id, probe);
+      return probe;
     } finally {
       if (mounted) setState(() => _mfProbing.remove(plugin.id));
     }
@@ -2423,6 +2745,37 @@ class _SourceCardState extends State<_SourceCard> {
     return null;
   }
 
+  /// 「⋯」与右键共用的菜单动作（同一份定义，避免两边功能不一致）。
+  _SourceMenuActions _actionsFor({required bool isPreferred}) =>
+      _SourceMenuActions(
+        canUp: widget.canUp,
+        canDown: widget.canDown,
+        isPreferred: isPreferred,
+        isNonMusic: widget.flavor.flavor == SourceFlavor.nonMusic,
+        isManualFlavor: widget.isManualFlavor,
+        onSetFlavor: widget.onSetFlavor,
+        onUp: widget.onUp,
+        onDown: widget.onDown,
+        onPrefer: widget.onPrefer,
+        onClearPrefer: widget.onClearPrefer,
+        onDetail: widget.onDetail,
+        onRemove: widget.onRemove,
+      );
+
+  /// 右键在鼠标位置弹同一套菜单。
+  Future<void> _openContextMenu(Offset position) async {
+    if (widget.busy) return;
+    final actions = _actionsFor(
+      isPreferred: widget.preferredPlatforms.isNotEmpty,
+    );
+    final value = await showCardContextMenu(
+      context,
+      globalPosition: position,
+      items: actions.items(),
+    );
+    if (value != null) actions.handle(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -2431,8 +2784,12 @@ class _SourceCardState extends State<_SourceCard> {
     final blocked = manifest.isLxScript;
     final isPreferred = widget.preferredPlatforms.isNotEmpty;
     final running = plugin.enabled && !blocked;
+    final actions = _actionsFor(isPreferred: isPreferred);
 
-    return MouseRegion(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapDown: (details) => _openContextMenu(details.globalPosition),
+      child: MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -2622,21 +2979,7 @@ class _SourceCardState extends State<_SourceCard> {
                             ? null
                             : (value) => widget.onToggle(value),
                       ),
-                      _CardMenu(
-                        canUp: widget.canUp,
-                        canDown: widget.canDown,
-                        isPreferred: isPreferred,
-                        isNonMusic:
-                            widget.flavor.flavor == SourceFlavor.nonMusic,
-                        isManualFlavor: widget.isManualFlavor,
-                        onSetFlavor: widget.onSetFlavor,
-                        onUp: widget.onUp,
-                        onDown: widget.onDown,
-                        onPrefer: widget.onPrefer,
-                        onClearPrefer: widget.onClearPrefer,
-                        onDetail: widget.onDetail,
-                        onRemove: widget.onRemove,
-                      ),
+                      _CardMenu(actions: actions),
                     ],
                   ),
                 ),
@@ -2658,6 +3001,7 @@ class _SourceCardState extends State<_SourceCard> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -2715,6 +3059,9 @@ class _GroupCard extends StatelessWidget {
     required this.onToggle,
     required this.onProbe,
     required this.onDisableNonMusic,
+    required this.onDelete,
+    required this.onGroupToggle,
+    this.onContextMenu,
   });
 
   final SourceGroup group;
@@ -2727,6 +3074,26 @@ class _GroupCard extends StatelessWidget {
   final void Function(InstalledPlugin plugin, bool value) onToggle;
   final ValueChanged<InstalledPlugin> onProbe;
   final void Function(List<InstalledPlugin> nonMusic) onDisableNonMusic;
+
+  /// 整组删除。桌面上是卡右侧那枚垃圾桶，触屏端是左滑露出的删除块。
+  final VoidCallback onDelete;
+
+  /// 整组开关：半态/全关点一下 = 全开，全开点一下 = 全关。
+  final ValueChanged<bool> onGroupToggle;
+
+  /// 右键菜单（全局坐标），菜单项由页面统一弹。
+  final ValueChanged<Offset>? onContextMenu;
+
+  /// 卡面标题：组名里那对「（N 个）」按当前实际成员数改写，
+  /// 免得「逐个看」只剩 4 个源时标题还写着 18 个。
+  String get _title {
+    final count = members.length;
+    final patched = group.name.replaceFirstMapped(
+      RegExp(r'（\s*\d+\s*个\s*）'),
+      (_) => '（$count 个）',
+    );
+    return patched == group.name ? '${group.name}（$count 个）' : patched;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2743,96 +3110,137 @@ class _GroupCard extends StatelessWidget {
     final untested = members.length - green - red;
     final enabled = members.where((p) => p.enabled).length;
 
-    return Container(
-      height: 84,
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: .40),
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        onTap: onManage,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 窄屏（手机 / 小平板）空间不够：撤掉「N 源」文字按钮，
+        // 卡身点击照样进二级；开关与垃圾桶保留在最右。
+        final narrow = constraints.maxWidth < 560;
+        final card = Container(
+          height: 84,
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow.withValues(alpha: .55),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: colorScheme.outlineVariant.withValues(alpha: .40),
+            ),
+          ),
+          // 卡身（图标 + 文字）点击进二级；右侧按钮各自独立命中，
+          // 不再让整卡的 InkWell 盖住垃圾桶——Windows 上嵌套 InkWell
+          // 会把点击让给外层，删不动的观感就是这么来的。
           child: Row(
             children: <Widget>[
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colorScheme.onSurface.withValues(alpha: .06),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.layers_rounded,
-                  size: 20,
-                  color: colorScheme.onSurface.withValues(alpha: .75),
-                ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
+                child: InkWell(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(12),
+                  ),
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  onTap: onManage,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                    child: Row(
                       children: <Widget>[
-                        Flexible(
-                          child: Text(
-                            group.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
-                            ),
+                        Container(
+                          width: 38,
+                          height: 38,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: colorScheme.onSurface.withValues(alpha: .06),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.layers_rounded,
+                            size: 20,
+                            color: colorScheme.onSurface.withValues(alpha: .75),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        const _Pill(text: '聚合', color: Color(0xFF4A6B8A)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Row(
+                                children: <Widget>[
+                                  Flexible(
+                                    child: Text(
+                                      _title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: colorScheme.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const _Pill(
+                                    text: '聚合',
+                                    color: Color(0xFF4A6B8A),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '音乐 $music · 非音乐 ${members.length - music}'
+                                ' · 启用 $enabled',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              _lightStats(
+                                context,
+                                green: green,
+                                untested: untested,
+                                red: red,
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${members.length} 个源 · 音乐 $music · 非音乐 ${members.length - music}'
-                      ' · 启用 $enabled',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    _lightStats(
-                      context,
-                      green: green,
-                      untested: untested,
-                      red: red,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-              TextButton(
-                onPressed: onManage,
-                child: Text('管理 ${members.length} 个源'),
+              if (!narrow)
+                TextButton(
+                  onPressed: onManage,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 32),
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: Text('${members.length} 源'),
+                ),
+              const SizedBox(width: 8),
+              _GroupSwitch(
+                enabled: enabled,
+                total: members.length,
+                disabled: busy,
+                onChanged: onGroupToggle,
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: colorScheme.onSurfaceVariant,
-              ),
+              const SizedBox(width: 4),
+              _GroupDeleteButton(disabled: busy, onTap: onDelete),
+              const SizedBox(width: 12),
             ],
           ),
-        ),
-      ),
+        );
+        if (onContextMenu == null) return card;
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onSecondaryTapDown: (details) => onContextMenu!(details.globalPosition),
+          child: card,
+        );
+      },
     );
   }
 
@@ -2875,8 +3283,343 @@ class _GroupCard extends StatelessWidget {
   }
 }
 
-class _CardMenu extends StatelessWidget {
-  const _CardMenu({
+/// 聚合卡的整组启用/停用开关（三态）。
+///
+/// 口径（用户拍板）：全开=实心、全关=空、部分=半态（中间横条）；
+/// 点半态或全关 = 全开，点全开 = 全关。命中区 52×32，
+/// 轨道 44×24、圆点 20，跟前后的「N 源」「垃圾桶」同一行不打架。
+class _GroupSwitch extends StatefulWidget {
+  const _GroupSwitch({
+    required this.enabled,
+    required this.total,
+    required this.disabled,
+    required this.onChanged,
+  });
+
+  final int enabled;
+  final int total;
+  final bool disabled;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  State<_GroupSwitch> createState() => _GroupSwitchState();
+}
+
+class _GroupSwitchState extends State<_GroupSwitch> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final total = widget.total;
+    final enabled = widget.enabled;
+    final allOn = total > 0 && enabled == total;
+    final allOff = enabled == 0;
+    final mixed = !allOn && !allOff;
+
+    final accent = scheme.primary;
+    final trackColor = allOn
+        ? accent
+        : mixed
+        ? accent.withValues(alpha: .16)
+        : Colors.transparent;
+    final borderColor = allOn
+        ? Colors.transparent
+        : mixed
+        ? accent.withValues(alpha: .42)
+        : scheme.onSurface.withValues(alpha: _hover ? .45 : .28);
+    final knobColor = allOn
+        ? scheme.onPrimary
+        : allOff
+        ? scheme.onSurface.withValues(alpha: _hover ? .55 : .38)
+        : accent;
+    final barColor = accent;
+    final alignment = allOn
+        ? Alignment.centerRight
+        : allOff
+        ? Alignment.centerLeft
+        : Alignment.center;
+
+    final message = allOn
+        ? '整组 $total 个已全部启用，点一下全关'
+        : allOff
+        ? '整组 $total 个已全部停用，点一下全开'
+        : '组内 $enabled/$total 个启用，点一下全开';
+
+    return Tooltip(
+      message: message,
+      waitDuration: const Duration(milliseconds: 400),
+      child: MouseRegion(
+        cursor: widget.disabled
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.disabled ? null : () => widget.onChanged(!allOn),
+          child: SizedBox(
+            width: 52,
+            height: 32,
+            child: Center(
+              child: Container(
+                width: 44,
+                height: 24,
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  color: trackColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: borderColor,
+                    width: widget.disabled ? 1 : 1.2,
+                  ),
+                ),
+                child: AnimatedAlign(
+                  duration: const Duration(milliseconds: 140),
+                  curve: Curves.easeOut,
+                  alignment: alignment,
+                  child: mixed
+                      ? Container(
+                          width: 10,
+                          height: 2.5,
+                          decoration: BoxDecoration(
+                            color: barColor,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        )
+                      : Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: knobColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 聚合卡的整组删除按钮。
+///
+/// 用 `GestureDetector(behavior: opaque)` 而不是 IconButton：这颗按钮嵌在
+/// 一张本身可点击的卡里，Windows 上嵌套的 InkWell 有时收不到点击、会
+/// 穿透给卡身（实测点它会打开二级对话框）。命中区 48×48、图标 19，
+/// 与洛雪卡那枚删除按钮同一尺寸。
+class _GroupDeleteButton extends StatefulWidget {
+  const _GroupDeleteButton({required this.disabled, required this.onTap});
+
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  State<_GroupDeleteButton> createState() => _GroupDeleteButtonState();
+}
+
+class _GroupDeleteButtonState extends State<_GroupDeleteButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = widget.disabled
+        ? scheme.onSurface.withValues(alpha: .28)
+        : (_hover ? scheme.error : scheme.onSurface.withValues(alpha: .55));
+    return Tooltip(
+      message: '删除整组',
+      child: MouseRegion(
+        cursor: widget.disabled
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.disabled ? null : widget.onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _hover && !widget.disabled
+                      ? scheme.error.withValues(alpha: .10)
+                      : Colors.transparent,
+                ),
+                child: Icon(
+                  Icons.delete_forever_rounded,
+                  size: 19,
+                  color: color,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 触屏端的「从右向左滑出删除块」。
+///
+/// 只在手机 / 平板上包住聚合卡（桌面端有常驻垃圾桶，鼠标拖拽会和
+/// 「点卡身进二级」抢手势）。露出宽 88，拖过一半或速度超 300 就停在
+/// 全开位，否则回弹；打开状态下点卡身先收起，不进二级。
+class _SwipeToDelete extends StatefulWidget {
+  const _SwipeToDelete({
+    required this.rowId,
+    required this.openRowId,
+    required this.onOpenChanged,
+    required this.onDelete,
+    required this.child,
+  });
+
+  final String rowId;
+
+  /// 父级记录的唯一「打开中」行，保证同一时间只有一行是开的。
+  final String? openRowId;
+  final void Function(String rowId, bool open) onOpenChanged;
+  final VoidCallback onDelete;
+  final Widget child;
+
+  @override
+  State<_SwipeToDelete> createState() => _SwipeToDeleteState();
+}
+
+class _SwipeToDeleteState extends State<_SwipeToDelete> {
+  static const double _actionWidth = 88;
+  static const double _velocityThreshold = 300;
+
+  double _offset = 0;
+  bool _dragging = false;
+
+  bool get _shouldOpen => widget.openRowId == widget.rowId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_shouldOpen) _offset = -_actionWidth;
+  }
+
+  @override
+  void didUpdateWidget(covariant _SwipeToDelete oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.openRowId != widget.openRowId) {
+      _offset = _shouldOpen ? -_actionWidth : 0;
+    }
+  }
+
+  void _update(DragUpdateDetails details) {
+    final delta = details.primaryDelta ?? 0;
+    setState(() {
+      _dragging = true;
+      _offset = (_offset + delta).clamp(-_actionWidth, 0).toDouble();
+    });
+  }
+
+  void _end(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    final open = _offset < -_actionWidth / 2 || velocity < -_velocityThreshold;
+    setState(() {
+      _dragging = false;
+      _offset = open ? -_actionWidth : 0;
+    });
+    widget.onOpenChanged(widget.rowId, open);
+  }
+
+  void _reset() {
+    setState(() {
+      _dragging = false;
+      _offset = 0;
+    });
+    widget.onOpenChanged(widget.rowId, false);
+  }
+
+  void _close() {
+    setState(() => _offset = 0);
+    widget.onOpenChanged(widget.rowId, false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final open = _offset < 0;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onHorizontalDragUpdate: _update,
+        onHorizontalDragEnd: _end,
+        onHorizontalDragCancel: _reset,
+        child: Stack(
+          children: <Widget>[
+            if (open)
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Material(
+                    color: scheme.error,
+                    child: InkWell(
+                      onTap: widget.onDelete,
+                      child: SizedBox(
+                        width: _actionWidth,
+                        height: double.infinity,
+                        child: Center(
+                          child: Text(
+                            '删除',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onError,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            AnimatedContainer(
+              duration: _dragging
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              transform: Matrix4.translationValues(_offset, 0, 0),
+              child: Stack(
+                fit: StackFit.passthrough,
+                children: <Widget>[
+                  widget.child,
+                  if (open)
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _close,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 单源卡的菜单内容与动作。
+///
+/// 「⋯」按钮与右键共用这一份：右键不再另做一套，免得两边功能走形。
+class _SourceMenuActions {
+  const _SourceMenuActions({
     required this.canUp,
     required this.canDown,
     required this.isPreferred,
@@ -2904,70 +3647,90 @@ class _CardMenu extends StatelessWidget {
   final ValueChanged<SourceFlavor?>? onSetFlavor;
   final VoidCallback? onDetail;
 
+  void handle(String value) {
+    switch (value) {
+      case 'detail':
+        onDetail?.call();
+      case 'up':
+        onUp();
+      case 'down':
+        onDown();
+      case 'prefer':
+        onPrefer();
+      case 'unprefer':
+        onClearPrefer();
+      case 'music':
+        onSetFlavor?.call(SourceFlavor.music);
+      case 'nonMusic':
+        onSetFlavor?.call(SourceFlavor.nonMusic);
+      case 'autoFlavor':
+        onSetFlavor?.call(null);
+      case 'remove':
+        onRemove();
+    }
+  }
+
+  List<CardMenuItem?> items() => <CardMenuItem?>[
+    if (onDetail != null)
+      const CardMenuItem(id: 'detail', label: '音源详情'),
+    if (onDetail != null) null,
+    CardMenuItem(id: 'up', label: '提高优先级', enabled: canUp, trailing: '↑'),
+    CardMenuItem(id: 'down', label: '降低优先级', enabled: canDown, trailing: '↓'),
+    null,
+    const CardMenuItem(id: 'prefer', label: '设为各平台首选'),
+    if (isPreferred) const CardMenuItem(id: 'unprefer', label: '取消首选'),
+    null,
+    if (!isNonMusic)
+      const CardMenuItem(id: 'nonMusic', label: '标为非音乐源（不进搜索）'),
+    if (isNonMusic) const CardMenuItem(id: 'music', label: '标为音乐源（进搜索）'),
+    if (isManualFlavor)
+      const CardMenuItem(id: 'autoFlavor', label: '恢复自动判定'),
+    null,
+    const CardMenuItem(
+      id: 'remove',
+      label: '删除音源…',
+      tone: CardMenuTone.danger,
+    ),
+  ];
+}
+
+class _CardMenu extends StatelessWidget {
+  const _CardMenu({required this.actions});
+
+  final _SourceMenuActions actions;
+
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      tooltip: '更多',
-      icon: const Icon(Icons.more_vert_rounded, size: 18),
-      onSelected: (value) {
-        switch (value) {
-          case 'detail':
-            onDetail?.call();
-          case 'up':
-            onUp();
-          case 'down':
-            onDown();
-          case 'prefer':
-            onPrefer();
-          case 'unprefer':
-            onClearPrefer();
-          case 'music':
-            onSetFlavor?.call(SourceFlavor.music);
-          case 'nonMusic':
-            onSetFlavor?.call(SourceFlavor.nonMusic);
-          case 'autoFlavor':
-            onSetFlavor?.call(null);
-          case 'remove':
-            onRemove();
-        }
-      },
-      itemBuilder: (context) => <PopupMenuEntry<String>>[
-        if (onDetail != null)
-          const PopupMenuItem<String>(value: 'detail', child: Text('音源详情')),
-        if (onDetail != null) const PopupMenuDivider(),
-        PopupMenuItem<String>(
-          value: 'up',
-          enabled: canUp,
-          child: const Text('提高优先级'),
+    return Builder(
+      builder: (inner) => Tooltip(
+        message: '更多',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () async {
+              final box = inner.findRenderObject() as RenderBox?;
+              final origin = box?.localToGlobal(Offset.zero) ?? Offset.zero;
+              final anchor = box == null
+                  ? origin
+                  : origin + Offset(0, box.size.height);
+              final value = await showCardContextMenu(
+                context,
+                globalPosition: anchor,
+                items: actions.items(),
+              );
+              if (value != null) actions.handle(value);
+            },
+            child: const SizedBox(
+              width: 36,
+              height: 36,
+              child: Center(
+                child: Icon(Icons.more_vert_rounded, size: 18),
+              ),
+            ),
+          ),
         ),
-        PopupMenuItem<String>(
-          value: 'down',
-          enabled: canDown,
-          child: const Text('降低优先级'),
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem<String>(value: 'prefer', child: const Text('设为各平台首选')),
-        if (isPreferred)
-          PopupMenuItem<String>(value: 'unprefer', child: const Text('取消首选')),
-        const PopupMenuDivider(),
-        if (!isNonMusic)
-          const PopupMenuItem<String>(
-            value: 'nonMusic',
-            child: Text('标为非音乐源（不进搜索）'),
-          ),
-        if (isNonMusic)
-          const PopupMenuItem<String>(
-            value: 'music',
-            child: Text('标为音乐源（进搜索）'),
-          ),
-        if (isManualFlavor)
-          const PopupMenuItem<String>(
-            value: 'autoFlavor',
-            child: Text('恢复自动判定'),
-          ),
-        const PopupMenuDivider(),
-        const PopupMenuItem<String>(value: 'remove', child: Text('删除音源')),
-      ],
+      ),
     );
   }
 }
