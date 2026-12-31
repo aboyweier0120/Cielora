@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app_theme.dart';
 import '../design_tokens.dart';
 
 /// 统一的分区标题（标题 + 可选尾部操作）。
@@ -151,7 +152,7 @@ class AppPanel extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? colorScheme.surface,
         borderRadius: radius,
-        border: Border.all(color: borderColor ?? colorScheme.outlineVariant),
+        border: Border.all(color: borderColor ?? context.glass.border),
       ),
       child: body,
     );
@@ -160,7 +161,7 @@ class AppPanel extends StatelessWidget {
       margin: margin,
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: AppShadow.card,
+        boxShadow: AppShadow.cardOf(context),
       ),
       child: onTap == null
           ? decorated
@@ -171,7 +172,7 @@ class AppPanel extends StatelessWidget {
                   color: color ?? colorScheme.surface,
                   borderRadius: radius,
                   border: Border.all(
-                    color: borderColor ?? colorScheme.outlineVariant,
+                    color: borderColor ?? context.glass.border,
                   ),
                 ),
                 child: InkWell(borderRadius: radius, onTap: onTap, child: body),

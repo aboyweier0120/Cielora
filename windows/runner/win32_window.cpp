@@ -21,6 +21,14 @@ namespace {
 #ifndef DWMWA_BORDER_COLOR
 #define DWMWA_BORDER_COLOR 34
 #endif
+
+// Win11 22H2 起可用：窗口圆角偏好。
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
 #ifndef DWMWA_CAPTION_COLOR
 #define DWMWA_CAPTION_COLOR 35
 #endif
@@ -324,4 +332,10 @@ void Win32Window::SetFrameColors(bool dark) {
   COLORREF border = kDwmColorNone;
   DwmSetWindowAttribute(window_handle_, DWMWA_BORDER_COLOR, &border,
                         sizeof(border));
+
+  // 圆角：系统只提供固定 8px（DWMWCP_ROUND）。观感规范定的 16px 需要
+  // 透明窗口自绘，单独评估；这里先把系统圆角显式打开，避免退成直角。
+  DWORD corner = DWMWCP_ROUND;
+  DwmSetWindowAttribute(window_handle_, DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner, sizeof(corner));
 }

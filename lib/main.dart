@@ -30,6 +30,7 @@ import 'services/window_bridge.dart';
 import 'sources/source_runtime.dart';
 import 'services/local_playback_path.dart';
 import 'services/macos_system_service.dart';
+import 'ui/design_tokens.dart';
 import 'services/search_ui_settings.dart';
 import 'services/playback_tap_settings.dart';
 import 'services/download_service.dart';
@@ -716,17 +717,33 @@ class _AppBackgroundState extends State<_AppBackground> {
   Widget build(BuildContext context) {
     final enabled = widget.themeController.backgroundEnabled;
     final path = widget.themeController.backgroundImagePath;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // 观感规范 v1 §2：页底是 135° 极淡渐变（浅 6% / 深 8%），不是纯白/纯黑平色。
+    // 玻璃要「有光可折」——底太平，卡片和背景就会糊成一块。
+    final canvas = DecoratedBox(
+      key: const ValueKey('app-canvas-gradient'),
+      decoration: BoxDecoration(
+        gradient: isDark ? AppGradient.canvasDark : AppGradient.canvasLight,
+      ),
+      child: const SizedBox.expand(),
+    );
 
     if (!enabled || path == null || _imageProvider == null) {
-      return widget.child;
+      return Stack(
+        children: [
+          Positioned.fill(child: canvas),
+          widget.child,
+        ],
+      );
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final overlayColor = isDark ? const Color(0xFF06070A) : Colors.white;
     final opacity = widget.themeController.backgroundOpacity;
 
     return Stack(
       children: [
+        Positioned.fill(child: canvas),
         // 背景图层（复用同一个 FileImage provider，避免重复解码）
         Positioned.fill(
           child: Image(

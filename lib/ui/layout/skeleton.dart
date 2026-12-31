@@ -88,15 +88,16 @@ class LayoutSkeleton {
 
   /// 搜索框宽度规则：内容区宽 × 比例，再夹到上下限。
   ///
-  /// 不占满整行——右边要留给主题、设置、三窗口按钮。
+  /// 三按钮换成圆点后单组从 138 宽收到 60，顶栏右侧松出 78px，
+  /// 这段余量按观感规范 v1 §4 交给搜索框吃掉。
   static const double searchWidthMin = 200;
-  static const double searchWidthMax = 400;
-  static const double searchWidthRatio = .30;
+  static const double searchWidthMax = 470;
+  static const double searchWidthRatio = .34;
 
   /// 结果页里搜索框略宽一档（有关键词要看），但仍不占满。
   static const double searchWidthMinSearching = 220;
-  static const double searchWidthMaxSearching = 460;
-  static const double searchWidthRatioSearching = .44;
+  static const double searchWidthMaxSearching = 530;
+  static const double searchWidthRatioSearching = .48;
 
   /// 内容区窄于此值时，问候行换成紧凑格式，避免 1024 宽被省略号截断。
   static const double greetingCompactBreakpoint = 860;

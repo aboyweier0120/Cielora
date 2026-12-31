@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../ui/adaptive_layout.dart';
 import '../ui/app_theme.dart';
+import '../ui/design_tokens.dart';
 
 /// 全局个性化设置控制器。
 ///
@@ -36,6 +37,7 @@ class ThemeController extends ChangeNotifier {
   static const _landscapeEnabledKey = 'theme.landscape_enabled';
   static const _fontScaleKey = 'theme.font_scale';
   static const _themeModeKey = 'theme.mode';
+  static const _titleBarStyleKey = 'theme.title_bar_style';
   static const _liquidGlassEnabledKey = 'theme.liquid_glass_enabled';
 
   /// 全局字体大小档位（1.0 = 标准，1.1 = 大，1.2 = 特大）。
@@ -70,6 +72,7 @@ class ThemeController extends ChangeNotifier {
 
   Color _seedColor = AppTheme.monochromeSeed;
   ThemeMode _themeMode = ThemeMode.system;
+  TitleBarStyle _titleBarStyle = TitleBarStyle.apple;
   bool _backgroundEnabled = false;
   String? _backgroundImagePath;
   double _backgroundOpacity = 0.15;
@@ -89,8 +92,7 @@ class ThemeController extends ChangeNotifier {
     ThemeMode.light => '白天（白）',
     ThemeMode.dark => '夜间（黑）',
   };
-  bool get backgroundEnabled => _backgroundEnabled;
-  String? get backgroundImagePath => _backgroundImagePath;
+  bool get backgroundEnabled => _backgroundEnabled;  String? get backgroundImagePath => _backgroundImagePath;
   double get backgroundOpacity => _backgroundOpacity;
 
   /// 播放器背景模糊半径（px）。0 表示不模糊。
@@ -106,6 +108,14 @@ class ThemeController extends ChangeNotifier {
 
   double get fontScale => _fontScale;
   bool get liquidGlassEnabled => _liquidGlassEnabled;
+
+  /// 窗口标题栏风格：windows 方块 / 苹果三圆点（观感规范 v1 §4）。
+  TitleBarStyle get titleBarStyle => _titleBarStyle;
+
+  String get titleBarStyleLabel => switch (_titleBarStyle) {
+    TitleBarStyle.windows => 'Windows 方块',
+    TitleBarStyle.apple => '苹果三圆点',
+  };
 
   /// 是否使用了非默认（黑白）强调色。
   bool get hasCustomSeedColor => _seedColor != AppTheme.monochromeSeed;
@@ -131,6 +141,9 @@ class ThemeController extends ChangeNotifier {
       _backgroundOpacity = opacity.clamp(0.0, 0.8);
     }
     final themeModeValue = prefs.getString(_themeModeKey);
+    _titleBarStyle = prefs.getString(_titleBarStyleKey) == 'windows'
+        ? TitleBarStyle.windows
+        : TitleBarStyle.apple;
     _liquidGlassEnabled = prefs.getBool(_liquidGlassEnabledKey) ?? true;
     final blur = prefs.get(_playerBgBlurKey);
     _playerBackgroundBlur = blur is num && blur.isFinite
@@ -180,6 +193,15 @@ class ThemeController extends ChangeNotifier {
     _themeMode = mode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_themeModeKey, mode.name);
+    notifyListeners();
+  }
+
+  /// 切换窗口标题栏风格，立即生效并持久化。
+  Future<void> setTitleBarStyle(TitleBarStyle style) async {
+    if (_titleBarStyle == style) return;
+    _titleBarStyle = style;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_titleBarStyleKey, style.name);
     notifyListeners();
   }
 

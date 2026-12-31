@@ -448,7 +448,7 @@ class _SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return LiquidGlassCard(
-      blurSigma: 18,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -589,7 +589,7 @@ class _UpdateCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return LiquidGlassCard(
-      blurSigma: 18,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -645,7 +645,7 @@ class _DonateCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return LiquidGlassCard(
-      blurSigma: 18,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -729,7 +729,7 @@ class _LicenseCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return LiquidGlassCard(
-      blurSigma: 18,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
       onTap: onOpen,
       child: Row(

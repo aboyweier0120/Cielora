@@ -223,16 +223,7 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
       margin: widget.margin,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(widget.borderRadius),
-        boxShadow: isLiquidGlass
-            ? [
-                BoxShadow(
-                  color: glass.shadow,
-                  blurRadius: 26,
-                  spreadRadius: -6,
-                  offset: const Offset(0, 10),
-                ),
-              ]
-            : AppShadow.card,
+        boxShadow: AppShadow.cardOf(context),
       ),
       child: hasBlur
           ? ClipRRect(

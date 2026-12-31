@@ -6,6 +6,7 @@ abstract final class AppRadius {
   static const double xs = 6;
   static const double sm = 8;
   static const double md = 12;
+  static const double listRow = 9;
   static const double lg = 16;
   static const double xl = 20;
   static const double xxl = 24;
@@ -22,10 +23,33 @@ abstract final class AppSpacing {
 }
 
 abstract final class AppShadow {
-  /// 常规面板阴影：保持克制，避免卡片漂浮感。
-  static const List<BoxShadow> card = [
-    BoxShadow(color: Color(0x12000000), blurRadius: 18, offset: Offset(0, 6)),
+  /// 干净层卡片阴影（浅色）：0 6 18 -10 rgba(0,0,0,.14)。
+  /// 批 2 起全站卡片只用这一个来源，不再各写各的模糊半径。
+  static const List<BoxShadow> cardLight = [
+    BoxShadow(
+      color: Color(0x24000000),
+      blurRadius: 18,
+      spreadRadius: -10,
+      offset: Offset(0, 6),
+    ),
   ];
+
+  /// 干净层卡片阴影（深色）：0 10 26 -14 rgba(0,0,0,.85)。
+  static const List<BoxShadow> cardDark = [
+    BoxShadow(
+      color: Color(0xD9000000),
+      blurRadius: 26,
+      spreadRadius: -14,
+      offset: Offset(0, 10),
+    ),
+  ];
+
+  /// 按当前明暗取干净层卡片阴影。
+  static List<BoxShadow> cardOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? cardDark : cardLight;
+
+  /// 常规面板阴影：保持克制，避免卡片漂浮感。
+  static const List<BoxShadow> card = cardLight;
 
   /// 悬浮导航、播放器等高层组件的深阴影。
   static const List<BoxShadow> floating = [
@@ -76,6 +100,76 @@ abstract final class AppPalette {
   }
 
   static Color coverOf(String title) => coverPalette[coverIndex(title)];
+}
+
+/// 窗口标题栏风格（观感规范 v1 §4）。设置页可切换，默认苹果三圆点。
+enum TitleBarStyle {
+  /// Windows 方块：46 宽、贴窗口右上角，和系统原生一致。
+  windows,
+
+  /// 苹果三圆点：直径 12、间隙 8，悬停整组才浮出符号。
+  apple,
+}
+
+/// 窗口底渐变（观感规范 v1 §2 · 中间档：浅 6% / 深 8%，135°）。
+///
+/// 玻璃要"有光可折"，页底就不能是纯白或纯黑的平色；
+/// 但差值必须小到看不出"有颜色"，所以两端只差 6%/8%。
+abstract final class AppGradient {
+  static const LinearGradient canvasLight = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFCFDFF), Color(0xFFEDF1F9)],
+  );
+
+  static const LinearGradient canvasDark = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF0A0B0F), Color(0xFF161922)],
+  );
+
+  /// 页面自己铺底时用的中间色：不透明的 Scaffold 也不会退回纯白/纯黑。
+  static const Color canvasFallbackLight = Color(0xFFF3F6FC);
+  static const Color canvasFallbackDark = Color(0xFF12141A);
+
+  /// 亮层表面的顶部高光：模拟受光面，覆盖上方约 40% 高度。
+  static const LinearGradient glassSheen = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x14FFFFFF), Color(0x00FFFFFF)],
+  );
+}
+
+/// 窗口三按钮的尺寸规格（观感规范 v1 §4）。
+///
+/// 不是照抄苹果：圆点 12 是顶栏图标 24 的一半，间隙 8 与顶栏图标间隙同一套，
+/// 命中区宽 20 刚好相切不打架、高 28 与图标命中区齐平。
+abstract final class AppWindowChrome {
+  static const double dotDiameter = 12;
+  static const double dotGap = 8;
+  static const double hitWidth = 20;
+  static const double hitHeight = 28;
+
+  /// 整组宽 = 3 × 命中区宽，别再按 3 × 46 的方块算。
+  static const double groupWidth = hitWidth * 3;
+
+  /// 距窗口右边：与卡片内留白 16 同节奏，不贴边。
+  static const double rightInset = 12;
+
+  /// 与左侧功能键之间。顶栏已有 spaceXs(8)，这里再加 8 凑成 16。
+  static const double gapToIcons = 8;
+
+  /// 浅色主题用原色，深色主题用压一档，避免在近黑底上变成红绿灯。
+  static const List<Color> trafficLoud = [
+    Color(0xFFFF5F57),
+    Color(0xFFFEBC2E),
+    Color(0xFF28C840),
+  ];
+  static const List<Color> trafficSoft = [
+    Color(0xFFC7554F),
+    Color(0xFFC29A48),
+    Color(0xFF4E9A5C),
+  ];
 }
 
 abstract final class AppLayout {

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 
 import '../adaptive_layout.dart';
+import '../design_tokens.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/choice_dialog.dart';
 import '../widgets/settings_tiles.dart';
@@ -69,12 +70,12 @@ class AppearanceSettingsPage extends StatelessWidget {
         ChoiceOption(
           value: ThemeMode.light,
           label: '白天（白）',
-          subtitle: '纯白底 + 黑色主色的白玻璃',
+          subtitle: '浅色渐变底 + 白玻璃',
         ),
         ChoiceOption(
           value: ThemeMode.dark,
           label: '夜间（黑）',
-          subtitle: '纯黑底 + 白色主色的黑玻璃',
+          subtitle: '深色渐变底 + 黑玻璃',
         ),
       ],
       current: theme.themeMode,
@@ -82,6 +83,19 @@ class AppearanceSettingsPage extends StatelessWidget {
     if (selected != null) {
       await theme.setThemeMode(selected);
     }
+  }
+
+  /// 窗口右上角三按钮的形态（观感规范 v1 §4）。
+  ///
+  /// 这里刻意**不用弹层二选一**：这台 Windows 上弹层里的行点不动
+  /// （playlists_hub / local_songs 两处已实测记录），而设置页里的行一点就灵。
+  /// 只有两个取值，改成「点一下翻转」既少一层弹层，也不踩那个坑。
+  Future<void> _toggleTitleBarStyle() async {
+    await theme.setTitleBarStyle(
+      theme.titleBarStyle == TitleBarStyle.apple
+          ? TitleBarStyle.windows
+          : TitleBarStyle.apple,
+    );
   }
 
   /// 视觉特效总开关：同时控制液态玻璃动效与歌词景深模糊。
@@ -155,6 +169,15 @@ class AppearanceSettingsPage extends StatelessWidget {
                 ),
                 const SettingsDivider(),
               ],
+              if (defaultTargetPlatform == TargetPlatform.windows)
+                SettingsTile(
+                  icon: Icons.web_asset_rounded,
+                  title: '标题栏风格',
+                  subtitle: theme.titleBarStyle == TitleBarStyle.apple
+                      ? '当前：苹果三圆点 · 点一下换成 Windows 方块'
+                      : '当前：Windows 方块 · 点一下换成苹果三圆点',
+                  onTap: _toggleTitleBarStyle,
+                ),
             ],
           ),
           const SizedBox(height: 24),

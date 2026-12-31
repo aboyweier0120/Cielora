@@ -94,20 +94,23 @@ class AppTheme {
   static const darkGlass = AppGlassTheme(
     fill: Color(0xB30F1012),
     fillStrong: Color(0xE6141517),
-    border: Color(0x26FFFFFF),
+    border: Color(0x13FFFFFF),
     highlight: Color(0x1FFFFFFF),
     shadow: Color(0x66000000),
-    blurSigma: 24,
+    // 批 2：干净层一律不模糊。这里只保留给「雾层」组件（弹层/播放详情底板）
+    // 显式传值时参考，主题不再把 22/24 当默认值往内容卡上抹。
+    blurSigma: 0,
   );
 
   /// 浅色（白天）主题的玻璃参数。
   static const lightGlass = AppGlassTheme(
     fill: Color(0xB8FFFFFF),
     fillStrong: Color(0xEDFFFFFF),
-    border: Color(0x14000000),
+    border: Color(0x0D000000),
     highlight: Color(0xCCFFFFFF),
     shadow: Color(0x1A000000),
-    blurSigma: 22,
+    // 同上：干净层不模糊，白天的内容卡靠不透明底色 + 1px 亮边立住。
+    blurSigma: 0,
   );
 
   /// 全局界面字体：拉丁与中文都随应用打包。
@@ -164,9 +167,13 @@ class AppTheme {
         ? _monochromeScheme(isDark)
         : _accentScheme(isDark, seedColor);
 
+    // 观感规范 v1 §2：页底不再用纯白/纯黑。
+    // 真渐变画在 `_AppBackground`，这里只让不透明的 Scaffold 也不退回纯色。
     final canvas = transparentBackground
         ? Colors.transparent
-        : (isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF));
+        : (isDark
+              ? AppGradient.canvasFallbackDark
+              : AppGradient.canvasFallbackLight);
 
     final base = ThemeData(
       useMaterial3: true,
@@ -478,14 +485,16 @@ class AppTheme {
         onError: Color(0xFF1A0000),
         errorContainer: Color(0xFF3A1414),
         onErrorContainer: Color(0xFFFFD9D9),
-        surface: Color(0xFF0B0B0C),
+        // 批 2：深色卡底色整体提亮一档，并保持「底 → 卡 → 浮层」的层次顺序，
+        // 让内容卡在深色页底之上立得住，不必等批 3 的光来救层次。
+        surface: Color(0xFF171A21),
         onSurface: Color(0xFFFFFFFF),
         onSurfaceVariant: Color(0xFF9A9BA2),
-        surfaceContainerLowest: Color(0xFF000000),
-        surfaceContainerLow: Color(0xFF0E0E10),
-        surfaceContainer: Color(0xFF131315),
-        surfaceContainerHigh: Color(0xFF191A1C),
-        surfaceContainerHighest: Color(0xFF212124),
+        surfaceContainerLowest: Color(0xFF0A0B0E),
+        surfaceContainerLow: Color(0xFF15181F),
+        surfaceContainer: Color(0xFF1B1F26),
+        surfaceContainerHigh: Color(0xFF21252C),
+        surfaceContainerHighest: Color(0xFF282C34),
         outline: Color(0xFF3A3B40),
         outlineVariant: Color(0xFF1E1F22),
         shadow: Color(0xFF000000),
