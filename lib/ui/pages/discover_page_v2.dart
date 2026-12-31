@@ -1519,7 +1519,11 @@ class _RankBars extends StatelessWidget {
   }
 }
 
-/// 「搜歌手」的图标：浅底 + 人形 + 右下角放大镜（线稿 D-1 备选 1）。
+/// 「搜歌手」的图标：三个人形，前排一个实心、身后两个淡影。
+///
+/// 画法与右列「全部榜单」的四根竖条是同一套：实心块、一组同类形状、
+/// 由大到小、透明度递减、底对齐。只是把「竖条」换成「人」——
+/// 竖条说的是「一批榜」，这里说的是「一批歌手」。
 class _SingerSearchIcon extends StatelessWidget {
   const _SingerSearchIcon();
 
@@ -1528,51 +1532,69 @@ class _SingerSearchIcon extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final side = constraints.maxWidth;
         return DecoratedBox(
           decoration: BoxDecoration(
             color: scheme.onSurface.withValues(alpha: .05),
             borderRadius: BorderRadius.circular(9),
           ),
-          child: Stack(
-            children: [
-              Positioned(
-                left: side * .16,
-                top: side * .14,
-                child: Icon(
-                  Icons.person,
-                  size: side * .52,
-                  color: scheme.onSurface.withValues(alpha: .55),
-                ),
-              ),
-              Positioned(
-                right: side * .05,
-                bottom: side * .05,
-                child: Container(
-                  width: side * .38,
-                  height: side * .38,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: scheme.surface,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: scheme.onSurface.withValues(alpha: .45),
-                      width: side * .03,
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.search,
-                    size: side * .24,
-                    color: scheme.onSurface.withValues(alpha: .6),
-                  ),
-                ),
-              ),
-            ],
+          child: CustomPaint(
+            size: Size.square(constraints.maxWidth),
+            painter: _SingerGroupPainter(scheme.onSurface),
           ),
         );
       },
     );
   }
+}
+
+/// 把三个「人」画进 24 格坐标系，再等比缩到实际边长。
+class _SingerGroupPainter extends CustomPainter {
+  _SingerGroupPainter(this.color);
+
+  final Color color;
+
+  /// 三个人的 (起点 x, 底边 y, 缩放, 透明度)，坐标以 24 为单位。
+  /// 顺序即绘制顺序：两个淡影先画，前排实心的最后压上去。
+  static const List<(double, double, double, double)> _people =
+      <(double, double, double, double)>[
+    (3.0, 17.8, .70, .26),
+    (16.6, 17.8, .66, .22),
+    (8.7, 19.8, 1.0, .58),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final u = size.width / 24;
+    for (final (x, bottom, k, alpha) in _people) {
+      final paint = Paint()..color = color.withValues(alpha: alpha);
+      canvas.save();
+      canvas.translate(x * u, bottom * u);
+      canvas.scale(k);
+      // 头
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(3.1 * u, -8.5 * u),
+          width: 4.7 * u,
+          height: 4.7 * u,
+        ),
+        paint,
+      );
+      // 肩：两侧收上、底边是平的，才不会缩到 56 时糊成两个圆蛋
+      final shoulder = Path()
+        ..moveTo(0, 0)
+        ..lineTo(0, -2.2 * u)
+        ..cubicTo(0, -4.9 * u, 1.3 * u, -6.1 * u, 3.1 * u, -6.1 * u)
+        ..cubicTo(4.9 * u, -6.1 * u, 6.2 * u, -4.9 * u, 6.2 * u, -2.2 * u)
+        ..lineTo(6.2 * u, 0)
+        ..close();
+      canvas.drawPath(shoulder, paint);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SingerGroupPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 // ==================================================================== 标签块
