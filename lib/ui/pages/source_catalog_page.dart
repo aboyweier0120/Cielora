@@ -10,6 +10,7 @@ import '../../sources/music_source.dart';
 import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
 import '../../services/local_library_service.dart';
+import '../../services/source_catalog_service.dart';
 import '../design_tokens.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
@@ -49,19 +50,6 @@ class SourceCatalogPage extends StatefulWidget {
 
   @override
   State<SourceCatalogPage> createState() => _SourceCatalogPageState();
-}
-
-/// 一个插件一次拿到的榜单与推荐分类。
-class _SourceCatalog {
-  const _SourceCatalog({
-    required this.source,
-    required this.tops,
-    required this.tags,
-  });
-
-  final MusicSource source;
-  final List<SourceCollection> tops;
-  final List<SourceCollection> tags;
 }
 
 class _SourceCatalogPageState extends State<SourceCatalogPage> {
@@ -126,82 +114,40 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
 
   Future<T> _guard<T>(Future<T> future) => future.timeout(_sourceTimeout);
 
-  /// 首屏：并发问每一家插件（同一插件内部仍是串行），失败的插件直接跳过。
+  /// 首屏：向服务要一次源目录（服务内部并发问每一家插件，失败的跳过）。
   Future<void> _loadCatalog({bool force = false}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
-    if (force) CatalogCache.clear();
-    try {
-      final sources = await SourceRuntime.catalogSources();
-      if (!mounted) return;
-      if (sources.isEmpty) {
-        setState(() {
-          _loading = false;
-          _sources = const <MusicSource>[];
-          _error = '还没有可用的音源插件。\n到「设置 → 音源」里粘贴插件地址导入后再回来。';
-        });
-        return;
-      }
-      final results = await Future.wait(
-        sources.map((source) => _fetchSource(source, force: force)),
-      );
-      if (!mounted) return;
-      final usable = results.whereType<_SourceCatalog>().toList(
-        growable: false,
-      );
-      _sources = sources;
-      _rankBuckets = groupTopLists(<(MusicSource, List<SourceCollection>)>[
-        for (final item in usable) (item.source, item.tops),
-      ]);
-      // 推荐分类按「先音乐后有声」排：听书/电台插件也有每日推荐，
-      // 但内容是儿童故事和评书，占满整屏会让用户以为推错了。
-      final tagOrder = <_SourceCatalog>[...usable]
-        ..sort((a, b) => _musicRank(a.source).compareTo(_musicRank(b.source)));
-      _tagBuckets = groupTags(<(MusicSource, List<SourceCollection>)>[
-        for (final item in tagOrder) (item.source, item.tags),
-      ]);
-      _dailyAvailable = _tagBuckets.any(
-        (bucket) => bucket.title.contains('每日'),
-      );
-
-      if (_rankBuckets.isEmpty && _tagBuckets.isEmpty) {
-        setState(() {
-          _loading = false;
-          _error = '你导入的插件都没有提供榜单或推荐歌单。\n可以在「设置 → 音源」里再导入一个，或者直接用搜索找歌。';
-        });
-        return;
-      }
-
+    final snapshot = await SourceCatalogService.instance.load(force: force);
+    if (!mounted) return;
+    _sources = snapshot.sources;
+    if (snapshot.error != null) {
       setState(() {
         _loading = false;
-        _error = null;
-        _rankIndex = _rankBuckets.isEmpty ? 0 : _pickRank();
-        _rankSourceIndex = 0;
-        _tagIndex = _tagBuckets.isEmpty ? 0 : _pickTag();
-        _sheets = const <CatalogItem>[];
+        _error = snapshot.error;
       });
-
-      if (_tab == 0) {
-        final collection = _rankCollection;
-        if (collection != null) await _loadSongs(collection);
-      } else {
-        await _loadSheets();
-      }
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = SourceRuntime.describeError(error);
-      });
+      return;
     }
-  }
+    setState(() {
+      _loading = false;
+      _error = null;
+      _rankBuckets = snapshot.rankBuckets;
+      _tagBuckets = snapshot.tagBuckets;
+      _dailyAvailable = snapshot.dailyAvailable;
+      _rankIndex = _rankBuckets.isEmpty ? 0 : _pickRank();
+      _rankSourceIndex = 0;
+      _tagIndex = _tagBuckets.isEmpty ? 0 : _pickTag();
+      _sheets = const <CatalogItem>[];
+    });
 
-  /// 推荐内容里音乐插件优先，听书/有声/电台类排到最后。
-  static int _musicRank(MusicSource source) {
-    const hints = <String>['听书', '有声', '评书', '相声', '小说', '电台'];
-    return hints.any(source.name.contains) ? 1 : 0;
+    if (_tab == 0) {
+      final collection = _rankCollection;
+      if (collection != null) await _loadSongs(collection);
+    } else {
+      await _loadSheets();
+    }
   }
 
   /// 默认榜单：优先多家共有的（chip 上带角标的）。
@@ -218,35 +164,6 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       if (_tagBuckets[i].title.contains('每日')) return i;
     }
     return 0;
-  }
-
-  Future<_SourceCatalog?> _fetchSource(
-    MusicSource source, {
-    bool force = false,
-  }) async {
-    final key = 'catalog:${source.id}';
-    if (!force) {
-      final cached = CatalogCache.read<_SourceCatalog>(key);
-      if (cached != null) return cached;
-    }
-    List<SourceCollection> tops = const <SourceCollection>[];
-    List<SourceCollection> tags = const <SourceCollection>[];
-    try {
-      final groups = await _guard(SourceRuntime.topListsOf(source));
-      tops = groups.expand((group) => group.items).toList(growable: false);
-    } catch (_) {
-      // 这家插件没实现榜单，或者榜单接口挂了：不影响其它插件
-    }
-    try {
-      final groups = await _guard(SourceRuntime.tagsOf(source));
-      tags = groups.expand((group) => group.items).toList(growable: false);
-    } catch (_) {
-      // 推荐分类取不到不影响榜单
-    }
-    if (tops.isEmpty && tags.isEmpty) return null;
-    final data = _SourceCatalog(source: source, tops: tops, tags: tags);
-    CatalogCache.write(key, data);
-    return data;
   }
 
   Future<void> _switchTab(int tab) async {
