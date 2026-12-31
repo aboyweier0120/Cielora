@@ -45,6 +45,39 @@ abstract final class AppMotion {
   static const Curve ease = Cubic(0.2, 0.8, 0.2, 1);
 }
 
+/// 封面缺省色板（2026-12-31 · 发现页 C-1 线稿 §5.6 ④）。
+///
+/// 没有封面图的集合用一个「首字色块」顶上：深底 + 白色首字。
+/// 颜色按标题哈希从固定 8 色里取位，**同一个标题永远同一色**，
+/// 切页、重进都不闪；色板本身都是深色，白字对比度稳定在 4.5 以上。
+abstract final class AppPalette {
+  /// 首字色块的基准深色（线稿指定的 #20242C，收成 token 不散裸 hex）。
+  static const Color coverFallback = Color(0xFF20242C);
+
+  static const List<Color> coverPalette = <Color>[
+    Color(0xFF20242C),
+    Color(0xFF26313A),
+    Color(0xFF2C2A38),
+    Color(0xFF33291F),
+    Color(0xFF1F3230),
+    Color(0xFF31262B),
+    Color(0xFF242C33),
+    Color(0xFF2B2B2B),
+  ];
+
+  /// 标题 → 色板下标。用自算哈希而不是 `String.hashCode`：
+  /// 后者在 Dart 各实现间不保证一致，跨端会同一首歌两个颜色。
+  static int coverIndex(String title) {
+    var hash = 0;
+    for (final unit in title.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return hash % coverPalette.length;
+  }
+
+  static Color coverOf(String title) => coverPalette[coverIndex(title)];
+}
+
 abstract final class AppLayout {
   static const double miniPlayerHeight = 68;
   static const double miniPlayerGap = 10;

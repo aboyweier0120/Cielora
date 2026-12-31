@@ -99,6 +99,13 @@ class HomeFeedService {
 
   HomeFeed? _memory;
 
+  /// 已经加载过的首页内容（**不触发新请求**）。
+  ///
+  /// 发现页的 Hero 要显示「当前源这个榜的前几首」，如果首页已经算过同一份，
+  /// 直接拿走就行——发现页不该为了三行曲目在首帧再打一圈插件。
+  HomeFeed? get cached =>
+      _memory ?? CatalogCache.read<HomeFeed>(_cacheKey);
+
   /// 首页首屏用：有缓存直接给，没有就现取一次。
   Future<HomeFeed> load({bool force = false}) async {
     if (!force) {
