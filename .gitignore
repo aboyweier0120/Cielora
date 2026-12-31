@@ -74,3 +74,6 @@ shots/
 
 # 字体调研工作区（原始 zip / 九档 otf / 渲染脚本），不进仓库
 _fontkit/
+
+# 线稿发布成品：单文件已内嵌字体/图片（每份 700KB~900KB），可由同名源 html 重新生成，只留源版
+docs/wireframes/*.final.html

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>榜单封面 · 书法标题排版线稿</title>
+<style>
+  :root{
+    --ink:#101114; --sub:#6b7078; --line:#e6e7ea; --bg:#f6f7f8; --card:#ffffff;
+    --accent:#101114;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"未来荧黑 Normal Regular","未来荧黑 Normal Medium","Glow Sans SC",
+                -apple-system,"PingFang SC","Microsoft YaHei UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:56px 32px 96px;
+  }
+  .wrap{max-width:1080px;margin:0 auto;}
+  header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:34px;}
+  .eyebrow{font-size:12px;letter-spacing:.18em;color:var(--sub);text-transform:uppercase;}
+  h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:10px 0 8px;font-weight:700;}
+  .lede{font-size:14px;line-height:1.7;color:var(--sub);max-width:720px;margin:0;}
+  h2{font-size:15px;letter-spacing:.04em;margin:44px 0 14px;font-weight:700;}
+  h2 .n{color:var(--sub);font-weight:500;margin-right:10px;}
+
+  table.spec{width:100%;border-collapse:collapse;font-size:13px;background:var(--card);
+             border:1px solid var(--line);border-radius:12px;overflow:hidden;}
+  table.spec th,table.spec td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;}
+  table.spec th{font-weight:500;color:var(--sub);width:170px;background:#fbfbfc;}
+  table.spec tr:last-child th,table.spec tr:last-child td{border-bottom:0;}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+       background:#eceef1;padding:2px 6px;border-radius:5px;}
+
+  .plans{display:flex;flex-direction:column;gap:34px;margin-top:8px;}
+  .plan{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;
+        display:grid;grid-template-columns:470px 1fr;gap:26px;align-items:start;}
+  .plan .tag{display:inline-block;font-size:11px;letter-spacing:.12em;color:#fff;background:var(--accent);
+             padding:3px 9px;border-radius:20px;margin-bottom:12px;}
+  .plan .tag.warn{background:#9a6a12;}
+  .plan h3{font-size:17px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em;}
+  .plan .desc{font-size:13px;line-height:1.7;color:var(--sub);margin:0 0 14px;}
+  .kv{font-size:12.5px;line-height:1.85;}
+  .kv b{font-weight:500;display:inline-block;min-width:78px;color:var(--sub);}
+  .note{font-size:12px;color:var(--sub);margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);line-height:1.7;}
+  .verdict{font-size:12.5px;margin-top:10px;}
+  .verdict.good{color:#1c6b3a;}
+  .verdict.bad{color:#9a3b3b;}
+
+  /* 卡片：真实尺寸 214×238，用 zoom 放大 1.9 倍看细节 */
+  .stage{display:flex;gap:22px;align-items:flex-start;}
+  .frame{position:relative;}
+  .frame .label{font-size:10.5px;color:var(--sub);margin-bottom:6px;letter-spacing:.06em;}
+  .cover{
+    width:214px;height:238px;border-radius:14px;overflow:hidden;position:relative;
+    background:#111;zoom:1.9;
+  }
+  .cover .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+  .cover .shade{position:absolute;inset:0;background:rgba(0,0,0,.34);}
+  .cover .shade.light{background:rgba(0,0,0,.20);}
+  .cover .grad{position:absolute;inset:0;
+    background:linear-gradient(to bottom,rgba(0,0,0,0) 45%,rgba(0,0,0,.42) 100%);}
+  .cover .titletext{position:absolute;left:12px;right:52px;bottom:12px;
+    color:#fff;font-size:20px;line-height:1.15;font-weight:700;letter-spacing:.5px;
+    text-shadow:0 0 6px rgba(0,0,0,.4);}
+  .cover .brush{position:absolute;display:block;}
+  .cover .btn{position:absolute;width:34px;height:34px;border-radius:50%;background:#fff;
+    display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+  .cover .btn svg{width:12px;height:12px;fill:#111;}
+  .cover .btn.dim{background:rgba(255,255,255,.62);}
+  .ruler{border-left:1px solid #cfd2d6;margin-left:2px;padding-left:8px;font-size:10px;color:#8d939b;
+    line-height:238px;zoom:1.9;height:238px;}
+  .ruler span{display:inline-block;}
+
+  .swatches{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;}
+  .sw{font-size:11.5px;color:var(--sub);border:1px solid var(--line);border-radius:8px;
+      padding:6px 9px;background:#fbfbfc;}
+  .sw b{color:var(--ink);font-weight:500;}
+
+  footer{margin-top:52px;padding-top:22px;border-top:1px solid var(--line);
+    font-size:12.5px;color:var(--sub);line-height:1.9;}
+  ul.todo{margin:8px 0 0;padding-left:18px;}
+  ul.todo li{margin-bottom:5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">Cielora · Wireframe · 2026-12-31</div>
+  <h1>榜单封面：书法标题怎么排</h1>
+  <p class="lede">
+    你把「热歌榜」那三个字做出来了，我先把它抠成透明文字层（白字、飞白和毛边都保住了），
+    再按榜单卡的真实尺寸排几版位置给你挑。下面每个预览都是 <b>214 × 238 的真实像素</b>，显示时放大 1.9 倍便于看细节，
+    标注里的数字是落进代码的真实值。
+  </p>
+</header>
+
+<h2><span class="n">00</span>硬规格（这些不能改）</h2>
+<table class="spec">
+  <tr><th>封面区</th><td><code>214 × 238</code>，圆角 <code>AppRadius.lg</code>，图片 <code>BoxFit.cover</code> 铺满</td></tr>
+  <tr><th>播放圆钮</th><td>直径 <code>34</code>，视觉半径 17，实际命中区 <code>44</code>；默认位置右下 <code>right 12 / bottom 12</code></td></tr>
+  <tr><th>现在的文字层</th><td>白字 <code>20px / w700 / letterSpacing .5</code>，<code>left 12 / right 52 / bottom 12</code>，带 <code>shadow blur 6</code></td></tr>
+  <tr><th>灰罩</th><td><code>Colors.black alpha .34</code> 全幅 + 底部渐变到 <code>.40</code>，作用是让任何封面图都能压出白字对比度</td></tr>
+  <tr><th>书法字素材</th><td>热歌榜 <code>1837 × 726</code>（宽高比 <b>2.53</b>）；新歌榜 <code>1482 × 666</code>（<b>2.23</b>）——<b>两者比例不一样</b>，同宽时新歌榜要矮约 12%，排位必须分别算</td></tr>
+</table>
+
+<h2><span class="n">01</span>四版位置方案</h2>
+<div class="plans">
+
+  <!-- A -->
+  <div class="plan">
+    <div class="stage">
+      <div class="frame">
+        <div class="label">方案 A · 原位替换</div>
+        <div class="cover">
+          <img class="bg" src="{{COVER}}" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <img class="brush" src="{{HOT}}" style="left:12px;bottom:12px;width:150px;" alt="">
+          <div class="btn" style="right:12px;bottom:12px;"><svg viewBox="0 0 12 12"><path d="M3 1.6v8.8l7-4.4z"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <span class="tag">A</span>
+      <h3>原位替换：只把 20px 白字换成书法图</h3>
+      <p class="desc">位置、内边距完全沿用现在的文字层，改动量最小，图层顺序不用动。</p>
+      <div class="kv">
+        <b>字宽</b> 150px（left 12 / right 52，52 是给圆钮让位）<br>
+        <b>字高</b> 约 59px（150 ÷ 2.53）<br>
+        <b>圆钮</b> 不动，仍在 right 12 / bottom 12<br>
+        <b>灰罩</b> .34 不变
+      </div>
+      <div class="verdict bad">不推荐：字压到 59px 高，飞白会碎成噪点，书法最有味道的枯笔全丢了 —— 等于花力气做了张字，却在界面上看不出是书法。</div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="plan">
+    <div class="stage">
+      <div class="frame">
+        <div class="label">方案 B · 满宽压底 + 圆钮上移</div>
+        <div class="cover">
+          <img class="bg" src="{{COVER}}" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <img class="brush" src="{{HOT}}" style="left:12px;bottom:10px;width:190px;" alt="">
+          <div class="btn" style="right:10px;top:10px;"><svg viewBox="0 0 12 12"><path d="M3 1.6v8.8l7-4.4z"/></svg></div>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="label">同方案 · 新歌榜</div>
+        <div class="cover">
+          <img class="bg" src="{{COVER2}}" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <img class="brush" src="{{NEW}}" style="left:12px;bottom:10px;width:190px;" alt="">
+          <div class="btn" style="right:10px;top:10px;"><svg viewBox="0 0 12 12"><path d="M3 1.6v8.8l7-4.4z"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <span class="tag warn">B · 推荐</span>
+      <h3>满宽压底，圆钮挪到右上</h3>
+      <p class="desc">字宽吃到 190px（左右各 12），是"不被圆钮切"这个前提下能拿到的最大宽度；圆钮从右下挪到右上，让出底部整条给字。</p>
+      <div class="kv">
+        <b>字宽</b> 190px（left 12 / right 12）<br>
+        <b>字高</b> 约 75px（热歌榜）／约 85px（新歌榜，同宽更高）<br>
+        <b>圆钮</b> 移到 <code>right 10 / top 10</code><br>
+        <b>灰罩</b> .34 不变
+      </div>
+      <div class="note">
+        代价是圆钮换位置。好处是"点封面播放整榜"这件事仍然成立，只是手指要去右上角。<br>
+        如果不想动圆钮，B 的另一半是：字宽仍 190，但圆钮保持右下、字右侧留 52 —— 那就是方案 A 的尺寸，回到"字太小"的老问题。
+      </div>
+      <div class="verdict good">推荐：字够大、飞白看得见，圆钮不挡字，改动只在圆钮位置与文字层。</div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="plan">
+    <div class="stage">
+      <div class="frame">
+        <div class="label">方案 C · 居中主视觉</div>
+        <div class="cover">
+          <img class="bg" src="{{COVER}}" alt="">
+          <div class="shade"></div><div class="grad"></div>
+          <img class="brush" src="{{HOT}}" style="left:22px;top:85px;width:170px;" alt="">
+          <div class="btn" style="right:12px;bottom:12px;"><svg viewBox="0 0 12 12"><path d="M3 1.6v8.8l7-4.4z"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <span class="tag">C</span>
+      <h3>居中做视觉主体，圆钮不动</h3>
+      <p class="desc">字放在封面正中（垂直居中），圆钮保持在右下，两者不打架。整张封面变成"字 + 图"的海报关系。</p>
+      <div class="kv">
+        <b>字宽</b> 170px（left 22，水平居中）<br>
+        <b>字高</b> 约 67px，<code>top 85</code>（(238−67)÷2）<br>
+        <b>圆钮</b> 不动，right 12 / bottom 12<br>
+        <b>灰罩</b> .34，但底部渐变可以撤掉（字不在底部，不需要垫底）
+      </div>
+      <div class="note">
+        字居中后，封面上下都露图；但圆钮在右下角会显得孤立 —— 视觉重心会被拉到中上，圆钮像多出来的一个点。<br>
+        需要配一次真机看，尤其浅色主题下白字压亮图的对比度。
+      </div>
+      <div class="verdict">中性：海报感最强，但圆钮的归属感变弱。</div>
+    </div>
+  </div>
+
+  <!-- D -->
+  <div class="plan">
+    <div class="stage">
+      <div class="frame">
+        <div class="label">方案 D · 出血压底</div>
+        <div class="cover">
+          <img class="bg" src="{{COVER}}" alt="">
+          <div class="shade light"></div>
+          <img class="brush" src="{{HOT}}" style="left:0;bottom:-8px;width:214px;" alt="">
+          <div class="btn dim" style="right:10px;top:10px;"><svg viewBox="0 0 12 12"><path d="M3 1.6v8.8l7-4.4z"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <span class="tag">D</span>
+      <h3>字出血铺满整宽，灰罩减到 .20</h3>
+      <p class="desc">字宽等于封面宽 214，底部故意溢出 8px 被卡片圆角切掉一点，像印在封面上的字，而不是贴在角上的标签。</p>
+      <div class="kv">
+        <b>字宽</b> 214px（left 0，左右满宽）<br>
+        <b>字高</b> 约 85px，<code>bottom −8</code>（底部裁切）<br>
+        <b>圆钮</b> right 10 / top 10，半透明白 <code>.62</code><br>
+        <b>灰罩</b> 降到 <code>.20</code>（字本身够重，不需要压那么黑）
+      </div>
+      <div class="note">
+        这版最像"唱片封面"而不是"信息卡"。风险两点：①字被裁切的比例要试，裁多了认不出；②灰罩减到 .20 后，
+        遇到很亮的封面图白字可能糊 —— 需要挑几张亮图实测。<br>
+        另外满宽出血后，字与卡片的圆角是对齐的，做不好会有"字被门框夹住"的感觉。
+      </div>
+      <div class="verdict">好看但风险最高，建议先在真机上试再定。</div>
+    </div>
+  </div>
+
+</div>
+
+<h2><span class="n">02</span>两榜字素材的差异（这段要一起定）</h2>
+<div class="swatches">
+  <div class="sw">热歌榜 <b>1837×726</b> · 比例 2.53</div>
+  <div class="sw">新歌榜 <b>1482×666</b> · 比例 2.23</div>
+  <div class="sw">同宽 190px 时，热歌榜高 <b>75px</b>，新歌榜高 <b>85px</b></div>
+  <div class="sw">新歌榜为 <b>AI 仿写</b>，待你确认或重出</div>
+</div>
+
+<footer>
+  <b>这版需要你拍板的：</b>
+  <ul class="todo">
+    <li>四版里选一版（或不满意就说明想要的方向，我按你说的再排）。</li>
+    <li>圆钮能不能从右下挪走：B/A 方案需要挪到右上，C 方案不动。这是命中区与操作习惯的改动，得你点头。</li>
+    <li>新歌榜那三个字：现在的图是按你给的「热歌榜」仿写的，字形对但笔迹比原图规整、飞白更少。你要是有同一套字的新歌榜原图，直接给我替换；没有的话我先按这张落地，后续再换。</li>
+  </ul>
+</footer>
+
+</div>
+</body>
+</html>
