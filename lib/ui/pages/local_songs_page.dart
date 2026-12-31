@@ -61,6 +61,37 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
   String? _cachedSearchQuery;
   List<Song> _cachedFilteredSongs = const [];
 
+  /// 待确认的删除请求：右键菜单只「问」，确认条才真动手。
+  _PendingRemoval? _pendingRemoval;
+
+  void _askRemoveFromLibrary(Song song) {
+    setState(() => _pendingRemoval = _PendingRemoval(song, deleteFile: false));
+  }
+
+  void _askDeleteFile(Song song) {
+    setState(() => _pendingRemoval = _PendingRemoval(song, deleteFile: true));
+  }
+
+  Future<void> _confirmRemoval() async {
+    final request = _pendingRemoval;
+    if (request == null) return;
+    setState(() => _pendingRemoval = null);
+    final song = request.song;
+    if (!request.deleteFile) {
+      await widget.localMusic.removeFromLibrary(song);
+      if (!mounted) return;
+      Toast.success('已从音乐库移除「${song.title}」');
+      return;
+    }
+    final deleted = await widget.localMusic.deleteSongFile(song);
+    if (!mounted) return;
+    if (deleted) {
+      Toast.success('已删除「${song.title}」及本地文件');
+    } else {
+      Toast.error('没删掉：文件可能正在播放，或被其他程序占用');
+    }
+  }
+
   List<Song> _filteredLocalSongs(List<Song> allSongs) {
     if (identical(allSongs, _cachedSourceSongs) &&
         _searchQuery == _cachedSearchQuery) {
@@ -698,6 +729,48 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
                       ),
                     ),
                   ),
+                // 删除确认（页内内联，不用对话框：Windows 下 AlertDialog 的按钮点不动）
+                if (_pendingRemoval != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _pendingRemoval!.deleteFile
+                              ? Icons.delete_forever_rounded
+                              : Icons.remove_circle_outline_rounded,
+                          size: 18,
+                          color: colorScheme.error,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _pendingRemoval!.deleteFile
+                                ? '删除「${_pendingRemoval!.song.title}」？会同时删掉磁盘上的音频文件，不可恢复。'
+                                : '从音乐库移除「${_pendingRemoval!.song.title}」？文件仍留在磁盘，重新导入即可恢复。',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: _confirmRemoval,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colorScheme.error,
+                            foregroundColor: colorScheme.onError,
+                            minimumSize: const Size(0, 38),
+                          ),
+                          child: Text(_pendingRemoval!.deleteFile ? '删除' : '移除'),
+                        ),
+                        const SizedBox(width: 4),
+                        TextButton(
+                          onPressed: () => setState(() => _pendingRemoval = null),
+                          child: const Text('取消'),
+                        ),
+                      ],
+                    ),
+                  ),
                 // 歌曲列表
                 Expanded(
                   child: widget.localMusic.isScanning
@@ -733,6 +806,9 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
                               player: widget.player,
                               auth: widget.auth,
                               onTap: () => _playLocalSong(song, filteredSongs),
+                              onRemoveFromLibrary: () =>
+                                  _askRemoveFromLibrary(song),
+                              onDeleteFile: () => _askDeleteFile(song),
                             );
                           },
                         ),
@@ -879,18 +955,35 @@ String _folderDisplayName(String folder) {
   return last;
 }
 
+class _PendingRemoval {
+  const _PendingRemoval(this.song, {required this.deleteFile});
+
+  final Song song;
+
+  /// true = 连磁盘文件一起删；false = 只从音乐库移除。
+  final bool deleteFile;
+}
+
 class _LocalSongTile extends StatelessWidget {
   const _LocalSongTile({
     super.key,
     required this.song,
     required this.player,
     required this.onTap,
+    required this.onRemoveFromLibrary,
+    required this.onDeleteFile,
     this.auth,
   });
 
   final Song song;
   final PlayerController player;
   final VoidCallback onTap;
+
+  /// 仅从音乐库移除（不动磁盘文件），由页面弹页内确认条。
+  final VoidCallback onRemoveFromLibrary;
+
+  /// 从音乐库移除并删除磁盘文件，由页面弹页内确认条。
+  final VoidCallback onDeleteFile;
   final AuthController? auth;
 
   /// 右键菜单里的「在所在文件夹中显示」：本地歌曲的 id 就是文件路径。
@@ -947,6 +1040,18 @@ class _LocalSongTile extends StatelessWidget {
                 icon: Icons.folder_open_rounded,
                 title: Platform.isMacOS ? '在访达中显示' : '在所在文件夹中显示',
                 onTap: _revealInFolder,
+              ),
+              SongSheetAction(
+                icon: Icons.remove_circle_outline_rounded,
+                title: '从音乐库移除',
+                danger: true,
+                onTap: onRemoveFromLibrary,
+              ),
+              SongSheetAction(
+                icon: Icons.delete_forever_rounded,
+                title: '从音乐库移除并删掉文件',
+                danger: true,
+                onTap: onDeleteFile,
               ),
             ],
           ),

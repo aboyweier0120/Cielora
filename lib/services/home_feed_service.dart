@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../models/music_models.dart';
 import '../sources/catalog_aggregator.dart';
 import '../sources/music_source.dart';
@@ -69,6 +71,11 @@ class HomeFeedService {
 
   /// 取一个榜单前若干首的预算（含插件侧网络往返）。
   static const Duration _listBudget = Duration(seconds: 6);
+
+  /// 探一张歌单能不能出曲目的预算（每源探两张，并发）。
+  ///
+  /// 给到 8 秒：酷狗这类源的首张歌单要连两次接口，5 秒会稳定判超时。
+  static const Duration _probeBudget = Duration(seconds: 8);
 
   /// 每排摆多少张卡。
   static const int hotCount = 10;
@@ -150,7 +157,11 @@ class HomeFeedService {
 
     final hotBucket = _pick(rankBuckets, _hotWords);
     final newBucket = _pick(rankBuckets, _newWords);
-    final sheetTag = _pick(tagBuckets, _sheetWords);
+    final sheetBuckets = _pickAll(tagBuckets, _sheetWords);
+    final sheetTag = sheetBuckets.isEmpty ? null : sheetBuckets.first;
+    debugPrint(
+      '[home-feed] tagBuckets: ${tagBuckets.map((b) => '${b.title}(${b.items.length})').join(' / ')}',
+    );
 
     // 三块并发：任何一块慢都只影响自己那一排，不排队等前一块。
     final boards = Future.wait<_BoardSongs>([
@@ -163,7 +174,7 @@ class HomeFeedService {
     ]);
     final sheetsFuture = sheetTag == null
         ? Future.value(const <CatalogItem>[])
-        : _sheetsOf(sheetTag, sheetCount);
+        : _sheetsOf([for (final bucket in sheetBuckets) ...bucket.items], sheetCount);
 
     final results = await boards;
     final sheets = await sheetsFuture;
@@ -195,6 +206,17 @@ class HomeFeedService {
     }
     return null;
   }
+
+  /// 所有命中关键词的分类都算候选（不再只认第一个）。
+  ///
+  /// 各家的推荐分类叫法不一样（酷我「推荐歌单」、汽水「每日推荐」、
+  /// 网易「精选歌单」……），只取第一个匹配到的桶，等于把别的源全丢了。
+  /// 推荐歌单尤其需要多家兜底：一家的歌单详情接口挂了还有别家。
+  List<CatalogBucket> _pickAll(List<CatalogBucket> buckets, List<String> words) =>
+      [
+        for (final bucket in buckets)
+          if (words.any(bucket.title.contains)) bucket,
+      ];
 
   /// 一个榜单前列：桶内按音源优先级逐家试。
   ///
@@ -228,28 +250,133 @@ class HomeFeedService {
   }
 
   /// 推荐歌单：这个分类下各家的歌单合并、跨源去重。
-  Future<List<CatalogItem>> _sheetsOf(CatalogBucket tag, int count) async {
-    final lists = await Future.wait(
-      tag.items.map((item) async {
+  ///
+  /// 但歌单卡点进去要能出曲目才算「能用的卡」：汽水这类插件只给歌单标题和
+  /// 封面，`getMusicSheetInfo` 返回空列表，卡摆上去点开就是一张空页。
+  /// 所以每家先探自己前两张，探空就整源丢弃；全部源都探空时退回原样，
+  /// 免得整排推荐歌单直接消失。
+  Future<List<CatalogItem>> _sheetsOf(
+    List<CatalogItem> candidates,
+    int count,
+  ) async {
+    // 同一家可能命中多个分类，按 (源, 源内序号) 分组：探测以源为单位，
+    // 一家探一次就够，别对同一个插件重复开请求。
+    final bySource = <String, List<CatalogItem>>{};
+    for (final item in candidates) {
+      bySource.putIfAbsent(item.source.id, () => []).add(item);
+    }
+    final perSource = await Future.wait(
+      bySource.entries.map((entry) async {
+        final items = entry.value;
+        final first = items.first;
         try {
+          // 每家只用它第一个命中的分类：同一个源开多个分类请求没意义。
           final sheets = await SourceRuntime.recommendSheets(
-            item.collection,
+            first.collection,
           ).timeout(_listBudget);
-          return sheets
-              .map(
-                (sheet) => CatalogItem(
-                  source: item.source,
-                  sourceName: item.sourceName,
-                  collection: sheet,
-                ),
-              )
-              .toList(growable: false);
+          if (sheets.isEmpty) return const _SheetSource();
+          final probe = await _probeSheets(sheets);
+          debugPrint(
+            '[home-feed] sheets src=${first.source.id} (${first.sourceName}) '
+            'count=${sheets.length} playable=${probe.playable} '
+            'unknown=${probe.unknown}',
+          );
+          return _SheetSource(
+            source: first.source,
+            sourceName: first.sourceName,
+            sheets: sheets,
+            playable: probe.playable,
+            unknown: probe.unknown,
+          );
         } catch (_) {
-          return const <CatalogItem>[];
+          return const _SheetSource();
         }
       }),
     );
-    final merged = dedupeSheets(lists.expand((list) => list).toList());
+    /// 只留「点开真能出曲目」的源；探不出结论的（超时/接口临时炸）也留着，
+    /// 因为不能证明它是空的。汽水这种明确返回 0 首的就不摆了。
+    List<CatalogItem> flatten({required bool keepUnknown}) {
+      final items = <CatalogItem>[];
+      for (final group in perSource) {
+        final source = group.source;
+        if (source == null || group.sheets.isEmpty) continue;
+        if (!group.playable && !(keepUnknown && group.unknown)) continue;
+        for (final sheet in group.sheets) {
+          items.add(
+            CatalogItem(
+              source: source,
+              sourceName: group.sourceName ?? '',
+              collection: sheet,
+            ),
+          );
+        }
+      }
+      return items;
+    }
+
+    var merged = dedupeSheets(flatten(keepUnknown: true));
+    if (merged.isEmpty) {
+      // 一家都没探出歌：连「未知」都没有，说明这批源确实是空壳。
+      // 宁可这一排不摆，也不给一排点开全空的卡。
+      final anyUnknown = perSource.any(
+        (group) => group.sheets.isNotEmpty && group.unknown,
+      );
+      debugPrint(
+        '[home-feed] sheets: 无可用源（unknown=$anyUnknown），'
+        '候选 ${flatten(keepUnknown: false).length} 张',
+      );
+      if (anyUnknown) merged = dedupeSheets(flatten(keepUnknown: false));
+    }
     return merged.length <= count ? merged : merged.sublist(0, count);
   }
+
+  /// 这个源的歌单能不能出曲目：探前两张，任一张有歌就算能用。
+  ///
+  /// 探测和列表取数一样有独立预算，慢插件不会把首屏拖住。
+  /// 超时/异常算「没结论」（unknown），和「明确 0 首」分开记：
+  /// 前者不该让整排卡被判定为废卡。
+  Future<({bool playable, bool unknown})> _probeSheets(
+    List<SourceCollection> sheets,
+  ) async {
+    var unknown = false;
+    final probes = await Future.wait(
+      sheets.take(2).map((sheet) async {
+        try {
+          final songs = await SourceRuntime.collectionSongs(
+            sheet,
+          ).timeout(_probeBudget);
+          return songs.isNotEmpty;
+        } catch (e) {
+          // 探测失败值得留档：这类源往往就是「首页能摆出来、点开是空的」。
+          unknown = true;
+          debugPrint(
+            '[home-feed] probe src=${sheet.sourceId} id=${sheet.id} 失败: $e',
+          );
+          return false;
+        }
+      }),
+    );
+    return (playable: probes.contains(true), unknown: unknown);
+  }
+}
+
+/// 一家音源的推荐歌单取数结果（探测结论一并带回，供过滤用）。
+class _SheetSource {
+  const _SheetSource({
+    this.source,
+    this.sourceName,
+    this.sheets = const <SourceCollection>[],
+    this.playable = false,
+    this.unknown = false,
+  });
+
+  final MusicSource? source;
+  final String? sourceName;
+  final List<SourceCollection> sheets;
+
+  /// 该源的歌单点开真能出曲目。
+  final bool playable;
+
+  /// 探测过程中出现超时/异常，结论不可信。
+  final bool unknown;
 }

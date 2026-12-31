@@ -172,6 +172,10 @@ class LocalMusicController extends ChangeNotifier {
   static const _excludedFoldersKey = 'settings.local_music_excluded_folders';
   static const _customFoldersKey = 'settings.local_music_custom_folders';
 
+  /// 用户从音乐库里移除掉的单曲（绝对路径）。文件可能还在盘上，只是不再列出；
+  /// 重新导入同一个文件就等于恢复。
+  static const _removedFilesKey = 'settings.local_music_removed_files';
+
   /// 手动「导入音频文件」进来的单曲（绝对路径），不依赖所在目录被扫描。
   static const _importedFilesKey = 'settings.local_music_imported_files';
   static const _desktopInitializedKey =
@@ -218,6 +222,9 @@ class LocalMusicController extends ChangeNotifier {
   /// 手动导入的单曲。
   List<Song> _importedSongs = [];
   final Set<String> _excludedFolders = {};
+
+  /// 已从音乐库移除的路径（规范化小写），列表生成时过滤掉。
+  final Set<String> _removedFiles = {};
   final List<String> _customFolders = [];
   final List<String> _importedFiles = [];
   List<String> _unavailableFolders = const [];
@@ -295,6 +302,7 @@ class LocalMusicController extends ChangeNotifier {
 
   Future<void> _init() async {
     await _loadExcludedFolders();
+    await _loadRemovedFiles();
     if (isDesktopMode) {
       await _initDesktopFolders();
       return;
@@ -435,6 +443,15 @@ class LocalMusicController extends ChangeNotifier {
       accepted.add(path);
     }
     if (accepted.isNotEmpty) {
+      // 之前被「从库移除」过的文件，重新导入就等于恢复，要从移除清单里删掉。
+      final restored = accepted
+          .map(_libraryKey)
+          .where(_removedFiles.contains)
+          .toList(growable: false);
+      if (restored.isNotEmpty) {
+        _removedFiles.removeAll(restored);
+        await _persistRemovedFiles();
+      }
       await _persistImportedFiles();
     }
     if (_importedFiles.isNotEmpty) {
@@ -460,6 +477,8 @@ class LocalMusicController extends ChangeNotifier {
   /// 添加单个文件并返回读到的歌曲（供导入后立即播放）。
   Future<Song?> importSingleFile(String path) async {
     if (!isSupportedAudioPath(path) || !File(path).existsSync()) return null;
+    final key = _libraryKey(path);
+    if (_removedFiles.remove(key)) await _persistRemovedFiles();
     if (!_importedFiles.contains(path)) {
       _importedFiles.add(path);
       await _persistImportedFiles();
@@ -583,7 +602,104 @@ class LocalMusicController extends ChangeNotifier {
 
   /// 应用排除规则：从原始扫描结果生成展示列表。
   void _applyFolderFilter() {
-    _songs = FolderFilter.filterSongs(_rawSongs, _excludedFolders);
+    final filtered = FolderFilter.filterSongs(_rawSongs, _excludedFolders);
+    _songs = _removedFiles.isEmpty
+        ? filtered
+        : filtered
+              .where((song) => !_removedFiles.contains(_libraryKey(song.id)))
+              .toList(growable: false);
+  }
+
+  /// 路径在「已移除」清单里的比对键：分隔符统一，大小写不敏感的平台折小写。
+  String _libraryKey(String path) {
+    final normalized = path.trim().replaceAll('\\', '/');
+    return (Platform.isWindows || Platform.isMacOS)
+        ? normalized.toLowerCase()
+        : normalized;
+  }
+
+  Future<void> _loadRemovedFiles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getStringList(_removedFilesKey) ?? const [];
+      _removedFiles
+        ..clear()
+        ..addAll(
+          stored.map((path) => _libraryKey(path)).where((key) => key.isNotEmpty),
+        );
+    } catch (e) {
+      debugPrint('Error loading removed local files: $e');
+    }
+  }
+
+  Future<void> _persistRemovedFiles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _removedFilesKey,
+        _removedFiles.toList(growable: false),
+      );
+    } catch (e) {
+      debugPrint('Error persisting removed local files: $e');
+    }
+  }
+
+  /// 仅从音乐库移除：不碰磁盘文件，扫描目录下次也扫不回来，
+  /// 直到用户重新导入同一个文件（重新导入即恢复）。
+  Future<void> removeFromLibrary(Song song) async {
+    final key = _libraryKey(song.id);
+    if (key.isEmpty) return;
+    _removedFiles.add(key);
+    await _persistRemovedFiles();
+    // 手动导入进来的那条也要一起摘掉，否则导入清单还留着它。
+    final before = _importedFiles.length;
+    _importedFiles.removeWhere((path) => _libraryKey(path) == key);
+    if (_importedFiles.length != before) {
+      await _persistImportedFiles();
+      _importedSongs = await _readImportedSongs(_importedFiles);
+    }
+    _applyFolderFilter();
+    notifyListeners();
+  }
+
+  /// 从音乐库移除并删除磁盘上的音频文件。返回 true 表示文件确实删掉了；
+  /// 删不掉（被占用、无权限）时只报错，不改清单。
+  Future<bool> deleteSongFile(Song song) async {
+    final path = song.id.trim();
+    if (path.isEmpty) return false;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) {
+        // 文件已经不在盘上：等价于删成功，顺手把它从库里清掉。
+        await _forgetRemoved(path);
+        return true;
+      }
+      await file.delete();
+    } catch (e) {
+      debugPrint('Error deleting local file: $e');
+      return false;
+    }
+    await _forgetRemoved(path);
+    return true;
+  }
+
+  /// 文件消失后的收尾：移出导入清单、落进移除清单、刷新列表。
+  Future<void> _forgetRemoved(String path) async {
+    final key = _libraryKey(path);
+    _removedFiles.add(key);
+    await _persistRemovedFiles();
+    final before = _importedFiles.length;
+    _importedFiles.removeWhere((item) => _libraryKey(item) == key);
+    if (_importedFiles.length != before) {
+      await _persistImportedFiles();
+      _importedSongs = await _readImportedSongs(_importedFiles);
+    }
+    _rawSongs = [
+      for (final item in _rawSongs)
+        if (_libraryKey(item.id) != key) item,
+    ];
+    _applyFolderFilter();
+    notifyListeners();
   }
 
   int _permissionGeneration = 0;

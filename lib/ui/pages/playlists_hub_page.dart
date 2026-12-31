@@ -7,6 +7,7 @@ import '../../services/local_library_service.dart';
 import '../../services/music_api.dart';
 import '../design_tokens.dart';
 import '../navigation/content_route.dart';
+import '../widgets/artwork.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/song_action_sheets.dart';
@@ -660,7 +661,6 @@ class _PlaylistTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final cover = playlist.coverUrl;
     return Material(
       color: scheme.onSurface.withValues(alpha: .045),
       borderRadius: BorderRadius.circular(AppRadius.md),
@@ -678,25 +678,7 @@ class _PlaylistTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadius.sm),
                 child: AspectRatio(
                   aspectRatio: 1,
-                  child: cover == null || cover.isEmpty
-                      ? Container(
-                          color: scheme.onSurface.withValues(alpha: .06),
-                          child: Icon(
-                            Icons.queue_music_rounded,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        )
-                      : Image.network(
-                          cover,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            color: scheme.onSurface.withValues(alpha: .06),
-                            child: Icon(
-                              Icons.queue_music_rounded,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
+                  child: _PlaylistCover(playlist: playlist),
                 ),
               ),
               const SizedBox(height: 8),
@@ -720,6 +702,175 @@ class _PlaylistTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 歌单卡封面：从歌单里的曲目抽封面拼成图案，卡外框尺寸不变。
+///
+/// 以前只取第一首的 [LocalPlaylist.coverUrl]，本地歌单（本地音频常无内嵌封面）
+/// 一多半直接是个空白灰块。现在按顺序收集去重后的前 4 张：
+/// 4 张拼 2×2、2~3 张上下/田字、1 张贴满；一张都取不到时用歌单名首字压一层
+/// 中性玻璃渐变兜底，至少能认出是哪个歌单。
+class _PlaylistCover extends StatelessWidget {
+  const _PlaylistCover({required this.playlist});
+
+  final LocalPlaylist playlist;
+
+  static const int _maxCovers = 4;
+
+  /// 拼贴格之间的细缝（1 逻辑像素）：太小看不出分界，太大会像散开的图。
+  static const double _gap = 1;
+
+  /// 往歌单里最多看多少首去找封面：混源歌单常出现「前几首没图、后面有图」，
+  /// 只看前四首会白白退回文字兜底。
+  static const int _scanLimit = 40;
+
+  List<String> get _covers {
+    final urls = <String>[];
+    for (final song in playlist.songs.take(_scanLimit)) {
+      final url = song.coverUrl?.trim() ?? '';
+      if (url.isEmpty || urls.contains(url)) continue;
+      urls.add(url);
+      if (urls.length == _maxCovers) break;
+    }
+    return urls;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final covers = _covers;
+    if (covers.isEmpty) return _PlaylistInitialCover(name: playlist.name);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = constraints.maxWidth;
+        if (covers.length == 1) {
+          return Artwork(url: covers.first, size: side, borderRadius: 0);
+        }
+        Widget cell(String url, double width, double height) =>
+            SizedBox(width: width, height: height, child: Artwork(url: url, size: width, borderRadius: 0));
+
+        if (covers.length == 2) {
+          final half = (side - _gap) / 2;
+          return ColoredBox(
+            color: scheme.surface,
+            child: Column(
+              children: [
+                cell(covers[0], side, half),
+                const SizedBox(height: _gap),
+                cell(covers[1], side, half),
+              ],
+            ),
+          );
+        }
+        // 3 张时第 4 格重复第一张，凑满田字；比留一格空更好看。
+        final tiles = [covers[0], covers[1], covers[2], covers.length > 3 ? covers[3] : covers[0]];
+        final cellSide = (side - _gap) / 2;
+        return ColoredBox(
+          color: scheme.surface,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  cell(tiles[0], cellSide, cellSide),
+                  const SizedBox(width: _gap),
+                  cell(tiles[1], cellSide, cellSide),
+                ],
+              ),
+              const SizedBox(height: _gap),
+              Row(
+                children: [
+                  cell(tiles[2], cellSide, cellSide),
+                  const SizedBox(width: _gap),
+                  cell(tiles[3], cellSide, cellSide),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 一张封面都没有时的兜底：歌单名首字 + 中性玻璃渐变。
+class _PlaylistInitialCover extends StatelessWidget {
+  const _PlaylistInitialCover({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final trimmed = name.trim();
+    final initial = trimmed.isEmpty ? '歌' : trimmed.characters.first;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            scheme.onSurface.withValues(alpha: isDark ? .16 : .09),
+            scheme.surfaceContainerHigh,
+            scheme.onSurface.withValues(alpha: isDark ? .05 : .03),
+          ],
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final side = constraints.maxWidth;
+          return Stack(
+            children: [
+              // 一条斜向高光带，让纯色底不至于像没加载出来的占位块。
+              Positioned(
+                left: -side * .35,
+                top: -side * .1,
+                width: side * .8,
+                height: side * 1.2,
+                child: Transform.rotate(
+                  angle: -.55,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.white.withValues(alpha: isDark ? .05 : .38),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: side * .1,
+                bottom: side * .08,
+                child: Icon(
+                  Icons.queue_music_rounded,
+                  size: side * .17,
+                  color: scheme.onSurface.withValues(alpha: isDark ? .22 : .16),
+                ),
+              ),
+              Center(
+                child: Text(
+                  initial,
+                  style: TextStyle(
+                    fontSize: side * .44,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
+                    color: scheme.onSurface.withValues(alpha: isDark ? .48 : .34),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
