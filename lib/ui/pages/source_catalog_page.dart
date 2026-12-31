@@ -8,6 +8,7 @@ import '../../models/music_models.dart';
 import '../../sources/catalog_aggregator.dart';
 import '../../sources/music_source.dart';
 import '../../sources/source_collection.dart';
+import '../../sources/source_display_name.dart';
 import '../../sources/source_runtime.dart';
 import '../../services/local_library_service.dart';
 import '../../services/source_catalog_service.dart';
@@ -37,6 +38,7 @@ class SourceCatalogPage extends StatefulWidget {
     this.initialTab = 0,
     this.initialRankKey,
     this.initialTagKey,
+    this.initialSourceId,
   });
 
   final PlayerController player;
@@ -60,6 +62,12 @@ class SourceCatalogPage extends StatefulWidget {
   /// 初始推荐分类桶（[CatalogBucket.key]），语义同上。
   final String? initialTagKey;
 
+  /// 进来之前用户在发现页顶上选中的是哪一家源（插件 id）。
+  ///
+  /// 同一张热歌榜常常有 7 家都给了，发现页选了酷狗、点进来看的还是酷我，
+  /// 就等于用户那次选择白点了。这里只决定「进来先落在哪一家」。
+  final String? initialSourceId;
+
   @override
   State<SourceCatalogPage> createState() => _SourceCatalogPageState();
 }
@@ -81,6 +89,11 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
 
   /// 当前榜单选的是哪一家出的那份（换源用）。
   int _rankSourceIndex = 0;
+
+  /// 用户偏好的那一家源（插件 id）：进页面时来自发现页顶上选的那家，
+  /// 用户在这里的下拉里手动换过之后以手动为准。换榜时也照它定位，
+  /// 免得「选了酷狗、换个榜又跳回酷我」。
+  String? _preferredSourceId;
 
   int _tagIndex = 0;
   List<CatalogItem> _sheets = const <CatalogItem>[];
@@ -104,6 +117,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   void initState() {
     super.initState();
     _tab = widget.initialTab == 1 ? 1 : 0;
+    _preferredSourceId = widget.initialSourceId;
     _loadCatalog();
   }
 
@@ -122,6 +136,16 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     if (bucket == null || bucket.items.isEmpty) return null;
     final index = _rankSourceIndex.clamp(0, bucket.items.length - 1);
     return bucket.items[index].collection;
+  }
+
+  /// 换榜时该落在哪一家：优先用户偏好的那家，桶里没有就退回第一家。
+  int _sourceIndexOf(List<CatalogBucket> buckets, int bucketIndex) {
+    if (bucketIndex < 0 || bucketIndex >= buckets.length) return 0;
+    final items = buckets[bucketIndex].items;
+    return resolveSourceIndex(
+      items.map((item) => item.source.id).toList(growable: false),
+      _preferredSourceId,
+    );
   }
 
   Future<T> _guard<T>(Future<T> future) => future.timeout(_sourceTimeout);
@@ -155,7 +179,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
               widget.initialRankKey,
               defaultRankIndex(_rankBuckets),
             );
-      _rankSourceIndex = 0;
+      _rankSourceIndex = _sourceIndexOf(_rankBuckets, _rankIndex);
       _tagIndex = _tagBuckets.isEmpty
           ? 0
           : resolveBucketIndex(
@@ -203,7 +227,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     if (index == _rankIndex && _selectedSheet == null) return;
     setState(() {
       _rankIndex = index;
-      _rankSourceIndex = 0;
+      _rankSourceIndex = _sourceIndexOf(_rankBuckets, index);
       _selectedSheet = null;
       _tab = 0;
     });
@@ -216,7 +240,11 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     final bucket = _rankBucket;
     if (bucket == null || index == _rankSourceIndex) return;
     if (index < 0 || index >= bucket.items.length) return;
-    setState(() => _rankSourceIndex = index);
+    setState(() {
+      _rankSourceIndex = index;
+      // 手动换过就以手动为准：再点别的榜也停在这一家。
+      _preferredSourceId = bucket.items[index].source.id;
+    });
     await _loadSongs(bucket.items[index].collection);
   }
 
@@ -895,10 +923,16 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   }
 
   /// 同一份内容在多家的换源下拉：替代原来那一长排音源 chip。
+  ///
+  /// 名字一律走 [shortSourceNames]，和发现页顶上那排 chip 同一套字（含
+  /// 重名编号：两家都叫「咪咕」时后来那个带「·2」），不能一层短名一层长名。
   Widget _sourcePicker(CatalogBucket bucket) {
     final scheme = Theme.of(context).colorScheme;
     final index = _rankSourceIndex.clamp(0, bucket.items.length - 1);
-    final current = bucket.items[index].sourceName;
+    final labels = shortSourceNames(
+      bucket.items.map((item) => item.sourceName).toList(growable: false),
+    );
+    final current = labels[index];
     return PopupMenuButton<int>(
       tooltip: '换音源',
       position: PopupMenuPosition.under,
@@ -921,7 +955,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    bucket.items[i].sourceName,
+                    labels[i],
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -987,7 +1021,8 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final meta = <String>[
-      if (sourceName != null && sourceName.isNotEmpty) sourceName,
+      if (sourceName != null && sourceName.isNotEmpty)
+        shortSourceName(sourceName),
       if (count != null) '$count 首',
     ].join(' · ');
 
@@ -1311,8 +1346,8 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   sheet.description?.isNotEmpty == true
-                      ? '${item.sourceName} · ${sheet.description}'
-                      : item.sourceName,
+                      ? '${shortSourceName(item.sourceName)} · ${sheet.description}'
+                      : shortSourceName(item.sourceName),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.bodySmall?.copyWith(

@@ -56,4 +56,41 @@ void main() {
     expect(defaultRankIndex(buckets), 0);
     expect(defaultRankIndex(const <CatalogBucket>[]), 0);
   });
+
+  // 2026-12-31：发现页顶上选了酷狗、点热歌榜进去还是酷我。
+  // 崩点在「桶内落在第几家」这个下标硬写 0，这里守门。
+  group('resolveSourceIndex 桶内落哪一家', () {
+    const ids = <String>['kuwo-nianxin', 'one-kugou', 'one-netease'];
+
+    test('用户在哪家就落哪家', () {
+      expect(resolveSourceIndex(ids, 'kuwo-nianxin'), 0);
+      expect(resolveSourceIndex(ids, 'one-kugou'), 1);
+      expect(resolveSourceIndex(ids, 'one-netease'), 2);
+    });
+
+    test('那家没给这张榜时退回第一家，不越界', () {
+      expect(resolveSourceIndex(ids, 'one-migu'), 0);
+      expect(resolveSourceIndex(const <String>[], 'one-kugou'), 0);
+    });
+
+    test('没选中源（null / 空串）用第一家', () {
+      expect(resolveSourceIndex(ids, null), 0);
+      expect(resolveSourceIndex(ids, ''), 0);
+    });
+  });
+
+  // 2026-12-31：榜名后缀统一用精简名，且榜名已含平台名时不再重复。
+  group('bucketTitleWithSource 榜名后缀', () {
+    test('榜名不含平台名时补后缀', () {
+      expect(bucketTitleWithSource('儿童歌曲榜', '酷我'), '儿童歌曲榜 · 酷我');
+    });
+
+    test('榜名已含平台名、后缀带备注时只留备注', () {
+      expect(bucketTitleWithSource('酷我综艺榜', '酷我(念心)'), '酷我综艺榜 · 念心');
+    });
+
+    test('榜名已含平台名、后缀没备注时不重复', () {
+      expect(bucketTitleWithSource('酷我综艺榜', '酷我'), '酷我综艺榜');
+    });
+  });
 }

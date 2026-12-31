@@ -283,7 +283,9 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
       return;
     }
     widget.player.playSong(playable.first, queue: playable);
-    Toast.success('${item.sourceName} · ${item.collection.title}：${playable.length} 首');
+    Toast.success(
+      '${shortSourceName(item.sourceName)} · ${item.collection.title}：${playable.length} 首',
+    );
   }
 
   void _openCatalog({
@@ -302,6 +304,8 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
           initialTab: tab,
           initialRankKey: rankKey,
           initialTagKey: tagKey,
+          // 顶上选了哪家源，进二级页就该是哪家出的那份，不能又跳回默认。
+          initialSourceId: _sourceId,
           embedded: true,
         ),
       ),
@@ -716,7 +720,8 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
 
     final subtitle = hasItem
         ? <String>[
-            item.sourceName,
+            // 和顶上的源 chip 同一套字，别这里长名那里短名。
+            shortSourceName(item.sourceName),
             if ((item.collection.subtitle ?? '').trim().isNotEmpty)
               item.collection.subtitle!.trim(),
           ].join(' · ')

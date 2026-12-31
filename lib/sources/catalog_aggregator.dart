@@ -8,6 +8,7 @@ library;
 
 import 'music_source.dart';
 import 'source_collection.dart';
+import 'source_display_name.dart';
 
 /// 一个聚合条目：同一内容在不同音源下的若干份取法。
 class CatalogBucket {
@@ -155,8 +156,11 @@ List<CatalogBucket> groupTopLists(
       title = names.isEmpty ? first.collection.title : _modeTitle(names);
     } else {
       // 对不上名的榜单：标题带来源后缀，用户一眼知道这是哪家的榜。
-      title =
-          '${names.isEmpty ? first.collection.title : names.first} · ${first.sourceName}';
+      // 后缀用精简名，和顶上那排源 chip 同一套字（「one-酷我」→「酷我」）。
+      title = bucketTitleWithSource(
+        names.isEmpty ? first.collection.title : names.first,
+        shortSourceName(first.sourceName),
+      );
     }
     result.add(
       CatalogBucket(
@@ -262,6 +266,35 @@ int resolveBucketIndex(
   if (key == null || key.isEmpty) return fallback;
   final index = buckets.indexWhere((bucket) => bucket.key == key);
   return index < 0 ? fallback : index;
+}
+
+/// 对不上名的榜单标题：榜名 + 来源后缀。
+///
+/// 榜名里已经写了这家平台（「酷我综艺榜」）时，后缀只留备注（「· 念心」），
+/// 不再重复一遍主名——否则会出现「酷我综艺榜 · 酷我(念心)」这种一句话说两遍。
+String bucketTitleWithSource(String baseName, String shortSource) {
+  final open = shortSource.indexOf('(');
+  if (open < 0) {
+    return baseName.contains(shortSource) ? baseName : '$baseName · $shortSource';
+  }
+  final main = shortSource.substring(0, open);
+  final note = shortSource.substring(open + 1, shortSource.length - 1);
+  if (!baseName.contains(main)) return '$baseName · $shortSource';
+  return note.isEmpty ? baseName : '$baseName · $note';
+}
+
+/// 同一张榜有 N 家各给一份时，进来该落在哪一家。
+///
+/// 参数是桶内各家的来源 id（顺序即 [CatalogBucket.items] 的顺序），
+/// 返回下标。规则：用户在哪家就落哪家；那家没给这张榜就退回第一家。
+///
+/// 背景（2026-12-31）：发现页顶上选了酷狗、点「热歌榜」进去却还是酷我，
+/// 用户那次选择等于白点。这个下标以前硬写 0，等于「永远第一家的榜」。
+int resolveSourceIndex(List<String> sourceIds, String? preferredId) {
+  if (sourceIds.isEmpty) return 0;
+  if (preferredId == null || preferredId.isEmpty) return 0;
+  final index = sourceIds.indexOf(preferredId);
+  return index < 0 ? 0 : index;
 }
 
 /// 跨音源去重推荐歌单：同一张歌单在两家都有时只留优先级高的那份。
