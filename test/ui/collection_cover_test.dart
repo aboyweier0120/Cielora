@@ -117,5 +117,16 @@ void main() {
         expect(find.byType(Image), findsWidgets);
       }
     });
+
+    testWidgets('图没到之前框里不能是空白色块，要先挂首字', (tester) async {
+      // 2026-12-31 单源实测：慢网下封面先空一块，观感像坏图。
+      await tester.pumpWidget(
+        _host(const CollectionCover(title: '热歌榜', covers: <String?>[
+          'https://example.invalid/one.jpg',
+        ])),
+      );
+      // 首帧：图还没解码，必须已有首字顶住。
+      expect(find.text('热'), findsWidgets, reason: '加载期封面框是空的');
+    });
   });
 }

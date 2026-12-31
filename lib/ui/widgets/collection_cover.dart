@@ -108,6 +108,11 @@ class CollectionCover extends StatelessWidget {
       fit: BoxFit.cover,
       cacheWidth: cacheWidth,
       gaplessPlayback: true,
+      // 图没到之前先挂首字色块：慢网下不至于先空一块（2026-12-31 单源实测踩到）。
+      frameBuilder: (context, child, frame, wasSyncLoaded) {
+        if (wasSyncLoaded || frame != null) return child;
+        return _mono();
+      },
       // 断网/图挂了不能留破图，退到首字色块。
       errorBuilder: (_, _, _) => _mono(),
     );
