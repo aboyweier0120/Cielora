@@ -230,6 +230,40 @@ List<CatalogBucket> groupTags(
   return result;
 }
 
+/// 默认榜单：优先多家共有的那一个（多家都给了同一个榜，说明它是主流榜）。
+///
+/// 首页「热歌榜」「新歌榜」和发现页各入口点进二级页时都要落到某个榜上，
+/// 没有指定 key 时就落这里——不是「第 0 个」：桶经过排序后第 0 个往往是
+/// 某个源自己独有的榜，落到那里等于换了内容。
+int defaultRankIndex(List<CatalogBucket> buckets) {
+  for (var i = 0; i < buckets.length; i++) {
+    if (buckets[i].multi) return i;
+  }
+  return 0;
+}
+
+/// 默认推荐分类：带「每日」的第一个（各家都有每日推荐，落这里最稳）。
+int defaultTagIndex(List<CatalogBucket> buckets) {
+  for (var i = 0; i < buckets.length; i++) {
+    if (buckets[i].title.contains('每日')) return i;
+  }
+  return 0;
+}
+
+/// 定位初始分组：命中 [key] 就用它的下标，未命中一律落回 [fallback]。
+///
+/// 不抛错、不写日志噪音——桶 key 由标题归一化得出，插件改写法后 key 会变，
+/// 那种时候静默回到默认桶才是正确行为（用户只是看到默认榜，不是看到报错）。
+int resolveBucketIndex(
+  List<CatalogBucket> buckets,
+  String? key,
+  int fallback,
+) {
+  if (key == null || key.isEmpty) return fallback;
+  final index = buckets.indexWhere((bucket) => bucket.key == key);
+  return index < 0 ? fallback : index;
+}
+
 /// 跨音源去重推荐歌单：同一张歌单在两家都有时只留优先级高的那份。
 ///
 /// 判定用「封面地址」优先，没有封面就退回归一化标题；仅凭标题会把

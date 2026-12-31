@@ -218,7 +218,15 @@ class _HomePageV2State extends State<HomePageV2> {
     }
   }
 
-  void _openCatalog({required int tab, required String title}) {
+  /// 进内容二级页。
+  ///
+  /// [rankKey] 是榜单桶的 key：带上它页面才落得到「热歌榜」「新歌榜」各自
+  /// 那个桶上，否则两个入口都落到默认桶（多源共有的那个），看起来一样。
+  void _openCatalog({
+    required int tab,
+    required String title,
+    String? rankKey,
+  }) {
     Navigator.of(context).push(
       contentRoute<void>(
         title: title,
@@ -227,6 +235,7 @@ class _HomePageV2State extends State<HomePageV2> {
           auth: widget.auth,
           title: title,
           initialTab: tab,
+          initialRankKey: rankKey,
           embedded: true,
         ),
       ),
@@ -632,7 +641,8 @@ class _HomePageV2State extends State<HomePageV2> {
       maxRows: _panelRows,
       hoverMarquee: hoverMarquee,
       emptyHint: '等音源就绪后拉真实榜单',
-      onMore: () => _openCatalog(tab: 0, title: '热歌榜'),
+      onMore: () =>
+          _openCatalog(tab: 0, title: '热歌榜', rankKey: _feed?.hotBucketKey),
       onPlayAt: (i) => _playFromRow(songs, i),
       onPlayAll: songs.isEmpty ? null : () => _playFromRow(songs, 0),
       onOpenBoard: _feed?.hotBoard == null
@@ -660,7 +670,8 @@ class _HomePageV2State extends State<HomePageV2> {
       maxRows: _panelRows,
       hoverMarquee: hoverMarquee,
       emptyHint: '等音源就绪后拉真实榜单',
-      onMore: () => _openCatalog(tab: 0, title: '新歌榜'),
+      onMore: () =>
+          _openCatalog(tab: 0, title: '新歌榜', rankKey: _feed?.newBucketKey),
       onPlayAt: (i) => _playFromRow(songs, i),
       onPlayAll: songs.isEmpty ? null : () => _playFromRow(songs, 0),
       onOpenBoard: _feed?.newBoard == null

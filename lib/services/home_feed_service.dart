@@ -16,9 +16,11 @@ class HomeFeed {
     this.hotSongs = const <Song>[],
     this.hotTitle = '热歌榜',
     this.hotBoard,
+    this.hotBucketKey,
     this.newSongs = const <Song>[],
     this.newTitle = '新歌榜',
     this.newBoard,
+    this.newBucketKey,
     this.sheets = const <CatalogItem>[],
     this.sheetsTitle = '推荐歌单',
   });
@@ -33,10 +35,19 @@ class HomeFeed {
   /// 大多带一张封面，拿它做左端一张大卡，0 额外请求就能把整排立起来。
   final CatalogItem? hotBoard;
 
+  /// 热歌榜所在桶的 key。
+  ///
+  /// 首页「更多 →」点进二级页时带上它，页面才能精确落到热歌榜这个桶；
+  /// 只传 tab 的话，热歌/新歌两个入口会落到同一个默认桶上。
+  final String? hotBucketKey;
+
   /// 新歌榜前列。
   final List<Song> newSongs;
   final String newTitle;
   final CatalogItem? newBoard;
+
+  /// 新歌榜所在桶的 key，用途同 [hotBucketKey]。
+  final String? newBucketKey;
 
   /// 推荐歌单封面墙（跨源去重后）。
   final List<CatalogItem> sheets;
@@ -185,9 +196,11 @@ class HomeFeedService {
       hotSongs: hotResult.songs,
       hotTitle: hotBucket == null ? '热歌榜' : _shortTitle(hotBucket.title),
       hotBoard: hotResult.board,
+      hotBucketKey: hotBucket?.key,
       newSongs: newResult.songs,
       newTitle: newBucket == null ? '新歌榜' : _shortTitle(newBucket.title),
       newBoard: newResult.board,
+      newBucketKey: newBucket?.key,
       sheets: sheets,
       sheetsTitle: sheetTag == null ? '推荐歌单' : _shortTitle(sheetTag.title),
     );

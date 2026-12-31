@@ -35,6 +35,8 @@ class SourceCatalogPage extends StatefulWidget {
     this.embedded = false,
     this.title = '发现',
     this.initialTab = 0,
+    this.initialRankKey,
+    this.initialTagKey,
   });
 
   final PlayerController player;
@@ -47,6 +49,16 @@ class SourceCatalogPage extends StatefulWidget {
 
   /// 初始分页：0 = 榜单，1 = 推荐歌单。
   final int initialTab;
+
+  /// 初始榜单桶（[CatalogBucket.key]）。
+  ///
+  /// 首页「热歌榜 / 新歌榜」与发现页各榜单入口都进来这一页，只靠 [initialTab]
+  /// 的话六个入口落在同一屏同一个默认桶上——这是本轮要修的缺陷。
+  /// null 或未命中时落回默认桶（多源共有的那个），不报错。
+  final String? initialRankKey;
+
+  /// 初始推荐分类桶（[CatalogBucket.key]），语义同上。
+  final String? initialTagKey;
 
   @override
   State<SourceCatalogPage> createState() => _SourceCatalogPageState();
@@ -136,9 +148,21 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
       _rankBuckets = snapshot.rankBuckets;
       _tagBuckets = snapshot.tagBuckets;
       _dailyAvailable = snapshot.dailyAvailable;
-      _rankIndex = _rankBuckets.isEmpty ? 0 : _pickRank();
+      _rankIndex = _rankBuckets.isEmpty
+          ? 0
+          : resolveBucketIndex(
+              _rankBuckets,
+              widget.initialRankKey,
+              defaultRankIndex(_rankBuckets),
+            );
       _rankSourceIndex = 0;
-      _tagIndex = _tagBuckets.isEmpty ? 0 : _pickTag();
+      _tagIndex = _tagBuckets.isEmpty
+          ? 0
+          : resolveBucketIndex(
+              _tagBuckets,
+              widget.initialTagKey,
+              defaultTagIndex(_tagBuckets),
+            );
       _sheets = const <CatalogItem>[];
     });
 
@@ -151,21 +175,10 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
   }
 
   /// 默认榜单：优先多家共有的（chip 上带角标的）。
-  int _pickRank() {
-    for (var i = 0; i < _rankBuckets.length; i++) {
-      if (_rankBuckets[i].multi) return i;
-    }
-    return 0;
-  }
-
   /// 默认推荐分类：带「每日」的第一个。
-  int _pickTag() {
-    for (var i = 0; i < _tagBuckets.length; i++) {
-      if (_tagBuckets[i].title.contains('每日')) return i;
-    }
-    return 0;
-  }
-
+  ///
+  /// 两个默认值现在由 [defaultRankIndex] / [defaultTagIndex] 提供，
+  /// 页面只负责「有没有指定 initialXxxKey」这一层。
   Future<void> _switchTab(int tab) async {
     if (_tab == tab) return;
     setState(() {
