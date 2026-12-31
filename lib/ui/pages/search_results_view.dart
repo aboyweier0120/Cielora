@@ -64,6 +64,8 @@ class SearchResultsView extends StatefulWidget {
     this.refreshTick,
     this.onSearchKeyword,
     this.onRequestSearchFocus,
+    this.initialType,
+    this.typeTick = 0,
   });
 
   final PlayerController player;
@@ -82,6 +84,12 @@ class SearchResultsView extends StatefulWidget {
 
   /// 空态里的「换个关键词」：把焦点交回顶栏搜索框，不让用户自己去找。
   final VoidCallback? onRequestSearchFocus;
+
+  /// 首次挂载时默认停在哪个分类（发现页「搜歌手」会传 artist）。
+  final SearchResultType? initialType;
+
+  /// 每次从别的入口要求切分类时自增，靠它把已保活的 State 拨到目标分类。
+  final int typeTick;
 
   @override
   State<SearchResultsView> createState() => _SearchResultsViewState();
@@ -151,6 +159,8 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   @override
   void initState() {
     super.initState();
+    // 发现页「搜歌手」进来时默认停在歌手，普通搜索仍是歌曲。
+    _type = widget.initialType ?? SearchResultType.song;
     widget.refreshTick?.addListener(_onRefreshRequested);
     // 先把连败记录读进内存，_runSearch 选第一批源时才是准的。
     unawaited(_health.warmUp());
@@ -170,6 +180,12 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     if (oldWidget.refreshTick != widget.refreshTick) {
       oldWidget.refreshTick?.removeListener(_onRefreshRequested);
       widget.refreshTick?.addListener(_onRefreshRequested);
+    }
+    // 这一页在 IndexedStack 里保活，换入口不会重建 State，
+    // 所以靠 typeTick 自增把分类拨过去（didUpdateWidget 之后必有 build，不必 setState）。
+    // 入口没指定分类时按「单曲」落，这样上次的歌手锁不会粘到下一次搜索。
+    if (widget.typeTick != oldWidget.typeTick) {
+      _type = widget.initialType ?? SearchResultType.song;
     }
     // 提交式：关键词变了就是用户回车了，立刻搜。
     if (oldWidget.query != widget.query) _runSearch();

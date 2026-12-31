@@ -8,6 +8,7 @@ import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import '../../sources/catalog_aggregator.dart';
 import '../../sources/music_source.dart';
+import '../../sources/source_display_name.dart';
 import '../../sources/source_runtime.dart';
 import '../../services/home_feed_service.dart';
 import '../../services/source_catalog_service.dart';
@@ -32,10 +33,18 @@ import 'source_catalog_page.dart';
 /// Hero 664×300、右列 364×92×3、标签块 164×80 六列三行。断点按**可用宽**判，
 /// 不新造阈值：≥1044 原尺寸 / ≥900 收起一档 / ≥700 上下排 / 余下单列。
 class DiscoverPageV2 extends StatefulWidget {
-  const DiscoverPageV2({super.key, required this.player, required this.auth});
+  const DiscoverPageV2({
+    super.key,
+    required this.player,
+    required this.auth,
+    this.onSearchSinger,
+  });
 
   final PlayerController player;
   final AuthController auth;
+
+  /// 「搜歌手」卡的点击出口：由外壳拉起搜索框、并把结果分类锁在歌手。
+  final VoidCallback? onSearchSinger;
 
   @override
   State<DiscoverPageV2> createState() => _DiscoverPageV2State();
@@ -48,6 +57,9 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
 
   /// 曲目预览的预算，跟二级页单源预算同一档。
   static const Duration _previewBudget = Duration(seconds: 6);
+
+  /// Hero 预览取几首：宽屏要填满 5 行，取 6 首留一档余量（窄屏少显示几行）。
+  static const int _heroPreviewLimit = 6;
 
   CatalogSnapshot? _snapshot;
   bool _loading = true;
@@ -64,6 +76,9 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
 
   /// 切源时自增，丢弃过期的预览回调。
   int _heroSeq = 0;
+
+  /// Hero 卡的悬停态（整卡可点，鼠标进来给一点底色，让人看得出能点）。
+  bool _heroHover = false;
 
   @override
   void initState() {
@@ -187,7 +202,7 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
         feed.hotBoard?.source.id == item.source.id &&
         feed.hotBoard?.collection.id == item.collection.id &&
         feed.hotSongs.isNotEmpty) {
-      final preview = feed.hotSongs.take(3).toList(growable: false);
+      final preview = feed.hotSongs.take(_heroPreviewLimit).toList(growable: false);
       CatalogCache.write(cacheKey, preview);
       setState(() {
         _heroSongs = preview;
@@ -204,7 +219,7 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
         item.collection,
       ).timeout(_previewBudget);
       if (!mounted || seq != _heroSeq) return;
-      final preview = songs.take(3).toList(growable: false);
+      final preview = songs.take(_heroPreviewLimit).toList(growable: false);
       CatalogCache.write(cacheKey, preview);
       setState(() {
         _heroSongs = preview;
@@ -496,22 +511,29 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
     final cards = <Widget>[
       _SideCard(
         metrics: metrics,
-        icon: const _PointGrid(),
+        icon: const _RankBars(),
         title: '全部榜单',
         subtitle: '${snapshot.rankBuckets.length} 个榜 · '
             '${_usableSources(snapshot).length} 个源 · 按源分组',
-        hint: '每源缺哪个榜、哪个降权，这里一眼看完',
         trailing: '进入 →',
         onTap: () => _openCatalog(tab: 0, title: '全部榜单'),
       ),
       _SideCard(
         metrics: metrics,
-        icon: const _AzBlock(),
-        title: '歌手',
-        subtitle: '按字母 / 地区 · 首页没有入口',
-        hint: '接入后与「全部榜单」共用二级筛选页',
-        badge: '待接入',
-        onTap: () => Toast.info('歌手分类需要源支持歌手目录，接入后开放'),
+        icon: const _SingerSearchIcon(),
+        title: '搜歌手',
+        subtitle: '按名字搜 · 直接看 TA 的歌',
+        trailing: '进入 →',
+        onTap: () {
+          // 协议里没有「按字母列歌手」这种接口，只有「给名字找这个人」。
+          // 所以这张卡做的是：拉起搜索框并把结果分类锁在歌手。
+          final open = widget.onSearchSinger;
+          if (open != null) {
+            open();
+          } else {
+            Toast.info('在顶栏搜索框输入歌手名，结果里选「歌手」分类');
+          }
+        },
       ),
       _SideCard(
         metrics: metrics,
@@ -527,7 +549,6 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
         subtitle: surge == null
             ? '当前源未提供此榜'
             : '24 小时涨幅 · ${surge.items.length}/${_usableSources(snapshot).length} 源提供',
-        hint: surge == null ? '点开看全部榜单' : '缺这个榜的源直接标出来',
         warning: surge == null || surgeItem == null,
         onTap: () => surge == null
             ? _openCatalog(tab: 0, title: '全部榜单')
@@ -701,14 +722,32 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
           ].join(' · ')
         : '当前源未提供此榜';
 
-    return Container(
-      height: metrics.heroHeight,
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: .6)),
-      ),
-      child: LayoutBuilder(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _heroHover = true),
+      onExit: (_) => setState(() => _heroHover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onOpen,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.ease,
+          height: metrics.heroHeight,
+          decoration: BoxDecoration(
+            color: _heroHover
+                ? Color.alphaBlend(
+                    scheme.onSurface.withValues(alpha: .04),
+                    scheme.surface,
+                  )
+                : scheme.surface,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(
+              color: _heroHover
+                  ? scheme.onSurface.withValues(alpha: .18)
+                  : scheme.outlineVariant.withValues(alpha: .6),
+            ),
+          ),
+          child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           final textWidth = math.max(0.0, width - textLeft - metrics.heroPadding);
@@ -716,7 +755,8 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
             children: [
               Positioned(
                 left: metrics.heroPadding,
-                top: metrics.heroPadding,
+                // 封面比文本列矮的时候上下居中，不做「上贴边、下留空」。
+                top: math.max(0, (metrics.heroHeight - metrics.heroCover) / 2),
                 child: CollectionCover(
                   title: title,
                   covers: covers,
@@ -738,6 +778,27 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
                       children: [
                         _Kicker(hasItem ? '榜单 · 按源' : '榜单 · 缺'),
                         const Spacer(),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onOpen,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                                vertical: 2,
+                              ),
+                              child: Text(
+                                '查看全部 ›',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         _StatusDot(ok: hasItem),
                       ],
                     ),
@@ -804,6 +865,8 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
             ],
           );
         },
+          ),
+        ),
       ),
     );
   }
@@ -859,28 +922,14 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final title = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text(
-          '热榜 · 按源',
-          style: TextStyle(
-            fontSize: 15,
-            height: 1.2,
-            fontWeight: FontWeight.w700,
-            letterSpacing: .2,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Text(
-            '同一个榜，${sources.length} 个源各自怎么排',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-          ),
-        ),
-      ],
+    const title = Text(
+      '热榜 · 按源',
+      style: TextStyle(
+        fontSize: 15,
+        height: 1.2,
+        fontWeight: FontWeight.w700,
+        letterSpacing: .2,
+      ),
     );
 
     final chips = _chipStrip(scheme);
@@ -888,9 +937,9 @@ class _Header extends StatelessWidget {
       height: 40,
       child: Row(
         children: [
-          Flexible(flex: 4, child: title),
-          const SizedBox(width: 12),
-          Expanded(flex: 6, child: chips),
+          title,
+          const SizedBox(width: 14),
+          Expanded(child: chips),
         ],
       ),
     );
@@ -898,6 +947,11 @@ class _Header extends StatelessWidget {
 
   Widget _chipStrip(ColorScheme scheme) {
     final status = _statusLine(scheme);
+    // 插件里的名字太长（「【推荐】酷我(念心音源)」「migu(Domdkw)」），
+    // 这里只把显示名缩短，原始 name 仍原样保留在插件里。
+    final labels = shortSourceNames(
+      sources.map((source) => source.name).toList(growable: false),
+    );
     return Row(
       children: [
         // chips 占满左侧剩余宽度、多了就横滚；状态与刷新固定贴右，窄窗口也不会压到 chip 上。
@@ -906,11 +960,12 @@ class _Header extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final source in sources) ...[
+                for (var i = 0; i < sources.length; i++) ...[
                   _SourceChip(
-                    label: source.name,
-                    selected: source.id == selectedId,
-                    onTap: () => onSelect(source.id),
+                    label: labels[i],
+                    fullLabel: sources[i].name,
+                    selected: sources[i].id == selectedId,
+                    onTap: () => onSelect(sources[i].id),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -963,9 +1018,13 @@ class _SourceChip extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.fullLabel,
   });
 
   final String label;
+
+  /// 插件里的原始名字，悬停时用 tooltip 露出来（精简过就看不出是哪个源了）。
+  final String? fullLabel;
   final bool selected;
   final VoidCallback onTap;
 
@@ -986,7 +1045,7 @@ class _SourceChipState extends State<_SourceChip> {
         ? scheme.onSurface.withValues(alpha: .06)
         : Colors.transparent;
     final textColor = selected ? scheme.surface : scheme.onSurfaceVariant;
-    return MouseRegion(
+    final chip = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -1022,6 +1081,9 @@ class _SourceChipState extends State<_SourceChip> {
         ),
       ),
     );
+    final full = widget.fullLabel;
+    if (full == null || full == widget.label) return chip;
+    return Tooltip(message: full, waitDuration: const Duration(milliseconds: 400), child: chip);
   }
 }
 
@@ -1282,10 +1344,8 @@ class _SideCard extends StatefulWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.hint,
     required this.onTap,
     this.trailing,
-    this.badge,
     this.warning = false,
   });
 
@@ -1293,10 +1353,8 @@ class _SideCard extends StatefulWidget {
   final Widget icon;
   final String title;
   final String subtitle;
-  final String hint;
   final VoidCallback onTap;
   final String? trailing;
-  final String? badge;
   final bool warning;
 
   @override
@@ -1370,9 +1428,7 @@ class _SideCardState extends State<_SideCard> {
                                 ),
                               ),
                             ),
-                            if (widget.badge != null)
-                              _Kicker(widget.badge!)
-                            else if (widget.trailing != null)
+                            if (widget.trailing != null)
                               Text(
                                 widget.trailing!,
                                 style: TextStyle(
@@ -1394,16 +1450,6 @@ class _SideCardState extends State<_SideCard> {
                             color: scheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(height: 5),
-                        Text(
-                          widget.hint,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: scheme.onSurfaceVariant.withValues(alpha: .7),
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -1417,9 +1463,12 @@ class _SideCardState extends State<_SideCard> {
   }
 }
 
-/// 「全部榜单」的九宫格点阵图标块。
-class _PointGrid extends StatelessWidget {
-  const _PointGrid();
+/// 「全部榜单」的图标：四根从高到低的圆头竖条（排行榜）。
+///
+/// 2026-12-31 换掉原来的 9 个灰方块九宫格 —— 那个看不出是什么，
+/// 用户拍板用这一版竖条（线稿 D-1 备选 A）。
+class _RankBars extends StatelessWidget {
+  const _RankBars();
 
   @override
   Widget build(BuildContext context) {
@@ -1427,54 +1476,98 @@ class _PointGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final side = constraints.maxWidth;
-        final cell = (side - 4) / 3;
-        return Wrap(
-          spacing: 2,
-          runSpacing: 2,
-          children: [
-            for (var i = 0; i < 9; i++)
-              SizedBox(
-                width: cell,
-                height: cell,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: scheme.onSurface.withValues(alpha: i == 4 ? .30 : .14),
-                    borderRadius: BorderRadius.circular(2),
+        final barWidth = side * .11;
+        final gap = side * .06;
+        final heights = <double>[
+          side * .50,
+          side * .38,
+          side * .26,
+          side * .15,
+        ];
+        final alphas = <double>[.58, .36, .27, .20];
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: scheme.onSurface.withValues(alpha: .05),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(bottom: side * .21),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < heights.length; i++) ...[
+                  if (i > 0) SizedBox(width: gap),
+                  Container(
+                    width: barWidth,
+                    height: heights[i],
+                    decoration: BoxDecoration(
+                      color: scheme.onSurface.withValues(alpha: alphas[i]),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(barWidth / 2),
+                        bottom: Radius.circular(barWidth / 4),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ],
+                ],
+              ],
+            ),
+          ),
         );
       },
     );
   }
 }
 
-/// 「歌手」的字母块（深底浅字）。
-class _AzBlock extends StatelessWidget {
-  const _AzBlock();
+/// 「搜歌手」的图标：浅底 + 人形 + 右下角放大镜（线稿 D-1 备选 1）。
+class _SingerSearchIcon extends StatelessWidget {
+  const _SingerSearchIcon();
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         final side = constraints.maxWidth;
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: AppPalette.coverFallback,
+            color: scheme.onSurface.withValues(alpha: .05),
             borderRadius: BorderRadius.circular(9),
           ),
-          child: Center(
-            child: Text(
-              'AZ',
-              style: TextStyle(
-                fontSize: math.max(12, side * .28),
-                height: 1,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1,
-                color: const Color(0xFFEEF1F5),
+          child: Stack(
+            children: [
+              Positioned(
+                left: side * .16,
+                top: side * .14,
+                child: Icon(
+                  Icons.person,
+                  size: side * .52,
+                  color: scheme.onSurface.withValues(alpha: .55),
+                ),
               ),
-            ),
+              Positioned(
+                right: side * .05,
+                bottom: side * .05,
+                child: Container(
+                  width: side * .38,
+                  height: side * .38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: scheme.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: scheme.onSurface.withValues(alpha: .45),
+                      width: side * .03,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.search,
+                    size: side * .24,
+                    color: scheme.onSurface.withValues(alpha: .6),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -1673,11 +1766,11 @@ class _C1Metrics {
       final columns = ((usableWidth + tagGap) / (164 + tagGap)).floor().clamp(6, 8);
       return _C1Metrics(
         usableWidth: usableWidth,
-        heroCover: 200,
+        heroCover: 224,
         heroHeight: 300,
-        heroTitleSize: 28,
+        heroTitleSize: 30,
         heroPadding: 26,
-        heroSongRows: 3,
+        heroSongRows: 5,
         sideWidth: 364,
         sideIcon: 68,
         tagColumns: columns,
@@ -1694,7 +1787,7 @@ class _C1Metrics {
         heroHeight: 280,
         heroTitleSize: 26,
         heroPadding: 22,
-        heroSongRows: 3,
+        heroSongRows: 4,
         sideWidth: 364,
         sideIcon: 68,
         tagColumns: 5,

@@ -108,6 +108,18 @@ class _AppShellState extends State<AppShell>
   bool _searchMode = false;
   String _searchQuery = '';
 
+  /// 搜索结果的默认分类：发现页「搜歌手」会把它设成歌手，退出搜索后复位。
+  SearchResultType? _searchInitialType;
+
+  /// 每次要求切分类时自增，交给结果页的 didUpdateWidget 消费。
+  int _searchTypeTick = 0;
+
+  /// [_searchInitialType] 是否由「搜歌手」这一类入口刚设下的、还没被这次搜索用掉。
+  ///
+  /// 用它区分「这次回车是在搜歌手入口里搜」和「用户自己点了搜索框重新搜」：
+  /// 后者要把分类放回单曲，否则上一次的歌手锁会一直粘着。
+  bool _searchTypePending = false;
+
   /// 搜索页要拿的关键词。挂在 ValueNotifier 上而不是直接传字段：
   /// 内容区在 Nested Navigator 的路由里，父层 setState 不保证穿透到路由内部，
   /// 用 notifier 才能保证「词变了 → 结果视图重搜」这件事一定发生。
@@ -152,6 +164,7 @@ class _AppShellState extends State<AppShell>
     final discoverPage = DiscoverPageV2(
       player: widget.player,
       auth: widget.auth,
+      onSearchSinger: _openSingerSearch,
     );
     final historyPage = PlaybackHistoryPage(
       api: widget.api,
@@ -229,12 +242,26 @@ class _AppShellState extends State<AppShell>
     if (nav != null && nav.canPop()) unawaited(nav.maybePop());
   }
 
+  /// 发现页「搜歌手」：拉起顶栏搜索框，并把结果分类锁到歌手。
+  void _openSingerSearch() {
+    _openSearch(context, type: SearchResultType.artist);
+  }
+
   /// 进入搜索态：不 push 路由，只把内容区换成搜索结果。
   ///
   /// 桌面形态（有顶栏、有导航栏）下，点顶栏搜索框只聚焦、只让光标闪，
   /// 内容区一点不动（PRD FR-04.1）；回车后才由 [submitSearch] 切换到结果页。
   /// 窄屏没有顶栏输入框，仍然沿用旧的「进搜索态 + 自动聚焦」。
-  void _openSearch(BuildContext context, {String initialKeyword = ''}) {
+  void _openSearch(
+    BuildContext context, {
+    String initialKeyword = '',
+    SearchResultType? type,
+  }) {
+    if (type != null) {
+      _searchInitialType = type;
+      _searchTypeTick++;
+      _searchTypePending = true;
+    }
     _closePlayer();
     final keyword = initialKeyword.trim();
     if (!_desktopSearchEnabled) {
@@ -281,6 +308,14 @@ class _AppShellState extends State<AppShell>
       return;
     }
     _lastSubmitAt = now;
+    // 换了关键词 = 新的一次搜索：分类回入口指定的那个（搜歌手 → 歌手），
+    // 没指定就回「单曲」。同一个词再回车不算，免得把用户手选的 tab 冲掉。
+    final newQuery = keyword != _searchQuery;
+    if (newQuery) {
+      if (!_searchTypePending) _searchInitialType = null;
+      _searchTypeTick++;
+    }
+    _searchTypePending = false;
     _closePlayer();
     // 记下进来前那一格：离开结果页时回这里，左栏高亮也用它。
     if (!_onSearchPage) {
@@ -319,7 +354,12 @@ class _AppShellState extends State<AppShell>
     if (!_onSearchPage) return;
     debugPrint('[Cielora][search] leave-page (snapshot kept)');
     final tab = _lastTabIndex.clamp(0, _portraitPages.length - 1);
-    setState(() => _index = tab);
+    setState(() {
+      _index = tab;
+      // 退出搜索后把默认分类复位，下一次普通搜索仍从「歌曲」开始。
+      _searchInitialType = null;
+      _searchTypePending = false;
+    });
     _navIndexNotifier.value = tab;
     _searchFocusNode.unfocus();
   }
@@ -431,6 +471,8 @@ class _AppShellState extends State<AppShell>
         refreshTick: _searchRefresh,
         onSearchKeyword: _submitSearch,
         onRequestSearchFocus: () => _searchFocusNode.requestFocus(),
+        initialType: _searchInitialType,
+        typeTick: _searchTypeTick,
       ),
     );
   }
