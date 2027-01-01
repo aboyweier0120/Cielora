@@ -186,3 +186,12 @@ python tool\render_icon.py
 
 `Inter`（OFL-1.1）承载拉丁字母与数字，中文走系统字体回退链，详见 `docs/typography.md`。
 代码入口：`AppTheme.fontFamily` / `AppTheme.fontFamilyFallback`。
+
+## 6. 设置页三栏（2027-01-01 定稿）
+
+- 结构：左栏 = 书的目录（9 章，每章实心 icon）→ 章内小节列（`_indexWidth=168`、`_indexGap=20`，只显示当前章的小节）→ 正文把整章平铺、可滚到底、可通过小节列快速定位。
+- 只有一个 pane 的章隐藏小节列（`AnimatedSize` 160ms），不做「仅一个小节」的孤列。
+- 设置态顶栏：齿轮 `AnimatedSize` 收成 0（月亮自动右移 34 落到原齿轮位）、搜索框 hint 改「搜索设置项…」、Enter 不再提交搜索。
+- 设置搜索跨全部九章；结果按「章 › 段」分组，点结果 = 切章 + 清词 + 落到该段（`focusPaneId`）；搜索态隐藏小节列、左栏高亮淡出（`highlightCurrent`）。
+- 材料全走 `GlassSurface`；段内自带大标题靠 `SettingsPaneHeaderScope(hidden:true)` 收起，禁止 12px 段头 + 20px 同名标题套娃。
+- 中文小字：小节列 13px w400 + 整数行高 16；12.5px + w500/w700 合成粗体会糊。
