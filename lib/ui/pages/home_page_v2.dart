@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/auth_controller.dart';
@@ -8,6 +9,7 @@ import '../../controllers/download_controller.dart';
 import '../../controllers/local_music_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../controllers/theme_controller.dart';
+import '../widgets/glass_surface.dart';
 import '../../models/music_models.dart';
 import '../../services/app_events.dart';
 import '../../services/cache_service.dart';
@@ -1054,13 +1056,10 @@ class _BoardPanel extends StatelessWidget {
           builder: (context, hovered) => Container(
             height: height,
             padding: const EdgeInsets.all(_pad),
-            decoration: BoxDecoration(
-              color: scheme.onSurface.withValues(alpha: hovered ? .055 : .045),
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(
-                color: scheme.onSurface.withValues(alpha: hovered ? .12 : .07),
-              ),
-              boxShadow: hovered ? AppShadow.cardOf(context) : null,
+            decoration: glassCardDecoration(
+              context,
+              hovered: hovered,
+              radius: AppRadius.lg,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -337,10 +337,10 @@ class PlayerProgressFramePainter extends CustomPainter {
 
   /// 未亮整圈：玻璃自己已有一道 1px 棱边，这里只补一点重量，
   /// 两套圆角同心才不会叠出「透镜」双线。
-  double get _dimTop => dark ? .10 : .30;
-  double get _dimLeft => dark ? .09 : .26;
-  double get _dimRight => dark ? .07 : .20;
-  double get _dimBottom => dark ? .05 : .16;
+  double get _dimTop => dark ? .26 : .30;
+  double get _dimLeft => dark ? .24 : .26;
+  double get _dimRight => dark ? .17 : .20;
+  double get _dimBottom => dark ? .11 : .16;
 
   /// 头部化开的长度：圆角处不再被一刀竖切。
   static const double _feather = 24;

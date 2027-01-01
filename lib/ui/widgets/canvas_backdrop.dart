@@ -45,10 +45,10 @@ class CanvasBackdrop extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: RadialGradient(
                 center: const Alignment(-.75, -.9),
-                radius: 1.75,
+                radius: 1.35,
                 colors: [
                   (isDark ? const Color(0xFF3E6BD0) : const Color(0xFF8FB4FF))
-                      .withValues(alpha: isDark ? .38 : .85),
+                      .withValues(alpha: isDark ? .44 : .85),
                   const Color(0x00000000),
                 ],
               ),
@@ -60,10 +60,10 @@ class CanvasBackdrop extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: RadialGradient(
                 center: const Alignment(.55, .10),
-                radius: 1.55,
+                radius: 1.18,
                 colors: [
                   (isDark ? const Color(0xFF7B4BC4) : const Color(0xFFCFAEFF))
-                      .withValues(alpha: isDark ? .30 : .62),
+                      .withValues(alpha: isDark ? .34 : .62),
                   const Color(0x00000000),
                 ],
               ),
@@ -75,7 +75,7 @@ class CanvasBackdrop extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: RadialGradient(
                 center: const Alignment(.85, 1.05),
-                radius: 1.15,
+                radius: .98,
                 colors: [
                   (isDark ? const Color(0xFF4A3F8C) : const Color(0xFFB7C8FF))
                       .withValues(alpha: isDark ? .26 : .50),

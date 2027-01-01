@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'glass_surface.dart';
+
 import '../app_theme.dart';
 import '../design_tokens.dart';
 
@@ -148,12 +150,16 @@ class AppPanel extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(borderRadius);
     final body = Padding(padding: padding, child: child);
-    final decorated = DecoratedBox(
-      decoration: BoxDecoration(
-        color: color ?? colorScheme.surface,
-        borderRadius: radius,
-        border: Border.all(color: borderColor ?? context.glass.border),
-      ),
+    // 内容卡是 L3：底仍实心（可读性第一），但吃同一套「光从左上来」
+    // ——斜向高光带 + 上左亮、下右暗的内侧斜面。
+    // 外壳的折射棱边和两层投影这里都关掉：卡片自己已经有 1px 边框和
+    // AppShadow 那层，再叠一道就成双线双影了。
+    Widget glass({Color? fill}) => GlassSurface(
+      radius: borderRadius,
+      weight: GlassWeight.card,
+      solidFill: fill ?? color ?? colorScheme.surface,
+      shadow: false,
+      rimColor: borderColor ?? context.glass.border,
       child: body,
     );
 
@@ -164,18 +170,13 @@ class AppPanel extends StatelessWidget {
         boxShadow: AppShadow.cardOf(context),
       ),
       child: onTap == null
-          ? decorated
+          ? glass()
           : Material(
               color: Colors.transparent,
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: color ?? colorScheme.surface,
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: borderColor ?? context.glass.border,
-                  ),
-                ),
-                child: InkWell(borderRadius: radius, onTap: onTap, child: body),
+              child: InkWell(
+                borderRadius: radius,
+                onTap: onTap,
+                child: glass(),
               ),
             ),
     );
