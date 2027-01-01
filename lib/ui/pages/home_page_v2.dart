@@ -492,8 +492,20 @@ class _HomePageV2State extends State<HomePageV2> {
         // 先扣掉再按 32.5% : 45.5% : 22% 分给三块；窗口变高时按上限停。
         const fixedChrome = 176.0;
         final fit = (constraints.maxHeight - fixedChrome).clamp(300.0, 560.0);
-        final panelH = (fit * .455).clamp(196.0, 240.0);
-        final playH = (fit * .325).clamp(140.0, 180.0);
+        // 矮窗口（1024×720 这类）下三块的最小值加起来会超过可用高，
+        // 推荐歌单那行的歌名被播放条压掉。所以矮窗口直接把「推荐歌单」整行收掉，
+        // 高度让给上面两块——和成熟软件一样：装不下就降级，不留半截。
+        final compactRows = fit < 430;
+        // 矮窗口下不再用「fit 的比例」分配，而是按真实可用高把两块撑满：
+        // 上面还有一个区块标题（约 34）和块间 16 的空档，其余全部给榜单大卡与可播卡，
+        // 否则会在面板底部留一条空带（1024×720 实测遗留 100+ 空档）。
+        final avail = constraints.maxHeight;
+        final panelH = compactRows
+            ? (avail - (avail * .34).clamp(120.0, 190.0) - 82).clamp(176.0, 320.0)
+            : (fit * .455).clamp(196.0, 260.0);
+        final playH = compactRows
+            ? (avail * .34).clamp(120.0, 190.0)
+            : (fit * .325).clamp(140.0, 196.0);
         final cardSize = (fit * .22).clamp(96.0, 124.0);
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -573,25 +585,27 @@ class _HomePageV2State extends State<HomePageV2> {
                 Expanded(child: _newPanel(newSongs, hoverMarquee, panelH)),
               ],
             ),
-          const SizedBox(height: _rowGap),
-          _ModuleRow(
-            title: '推荐歌单',
-            subtitle: _feedReady ? '${_feed!.sheetsTitle} · 跨源去重' : '封面墙',
-            dense: true,
-            cardSize: cardSize,
-            textHeight: _cardTextHeight,
-            count: 8,
-            items: <_RowItem>[
-              for (final item in _feed?.sheets ?? const <CatalogItem>[])
-                _RowItem(
-                  title: item.collection.title,
-                  subtitle: item.sourceName,
-                  coverUrl: item.collection.coverUrl,
-                  onTap: () => _openSheet(item),
-                ),
-            ],
-            onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
-          ),
+          if (!compactRows) ...[
+            const SizedBox(height: _rowGap),
+            _ModuleRow(
+              title: '推荐歌单',
+              subtitle: _feedReady ? '${_feed!.sheetsTitle} · 跨源去重' : '封面墙',
+              dense: true,
+              cardSize: cardSize,
+              textHeight: _cardTextHeight,
+              count: 8,
+              items: <_RowItem>[
+                for (final item in _feed?.sheets ?? const <CatalogItem>[])
+                  _RowItem(
+                    title: item.collection.title,
+                    subtitle: item.sourceName,
+                    coverUrl: item.collection.coverUrl,
+                    onTap: () => _openSheet(item),
+                  ),
+              ],
+              onMore: () => _openCatalog(tab: 1, title: '推荐歌单'),
+            ),
+          ],
         ],
       ),
         );
@@ -801,6 +815,34 @@ class _PlayCardState extends State<_PlayCard> {
           fit: StackFit.expand,
           children: [
             _PlayCardBackdrop(colors: data.colors, coverUrls: data.coverUrls),
+            // 卡面自己也要吃光：这张图的左上角有和外壳同一条斜向光，
+            // 上沿有一道软光带。少了这两笔，三张封面卡就是三块「贴上去的
+            // 照片」，和下面榜单大卡的玻璃完全不是一种材质——用户这次抓的
+            // 就是这个断层。全部 IgnorePointer，不抢命中区。
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0x1FFFFFFF), Color(0x0DFFFFFF), Color(0x00FFFFFF)],
+                    stops: [0, .34, .72],
+                  ),
+                ),
+              ),
+            ),
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x30FFFFFF), Color(0x0FFFFFFF), Color(0x00FFFFFF)],
+                    stops: [0, .16, .30],
+                  ),
+                ),
+              ),
+            ),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -888,7 +930,13 @@ class _PlayCardState extends State<_PlayCard> {
         curve: Curves.easeOut,
         builder: (context, dy, child) =>
             Transform.translate(offset: Offset(0, dy), child: child),
-        child: card,
+        // 卡外面套一层同款玻璃：棱线（左上亮、右下归零）、上沿软光、
+        // 上左受光全部和外壳、榜单大卡一模一样，三张封面卡才落在同一套材料里。
+        child: GlassSurface(
+          radius: AppRadius.lg,
+          weight: GlassWeight.card,
+          child: card,
+        ),
       ),
     );
   }
@@ -1067,54 +1115,63 @@ class _BoardPanel extends StatelessWidget {
               hovered: hovered,
               radius: AppRadius.lg,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: height - _pad * 2,
-                  child: _BoardCover(
-                    title: title,
-                    coverUrls: coverUrls,
-                    fallbackCoverUrl: board?.collection.coverUrl,
-                    titleArtAsset: titleArtAsset,
-                    titleArtBottom: titleArtBottom,
-                    onTap: onOpenBoard ?? onPlayAll,
-                    onPlay: onPlayAll,
-                  ),
-                ),
-                const SizedBox(width: _coverGap),
-                Expanded(
-                  child: rows.isEmpty
-                      ? Center(
-                          child: Text(
-                            emptyHint,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.5,
-                              color: scheme.onSurfaceVariant.withValues(
-                                alpha: .75,
-                              ),
-                            ),
-                          ),
-                        )
-                      : Column(
-                          children: [
-                            for (var i = 0; i < rows.length; i++)
-                              Expanded(
-                                child: _BoardSongRow(
-                                  number: i + 1,
-                                  title: rows[i].title,
-                                  artist: rows[i].artist,
-                                  songHash: rows[i].hash,
-                                  hoverMarquee: hoverMarquee,
-                                  onTap: () => onPlayAt(i),
+            child: LayoutBuilder(
+              builder: (context, panelBox) {
+                // 左侧封面按卡高走（高 = 宽），但必须给右侧歌单列留够位置：
+                // 矮窗口下卡变高后「高即宽」会把文字列挤成 0（1024 实测只剩序号）。
+                final coverW = (height - _pad * 2)
+                    .clamp(96.0, (panelBox.maxWidth - 176).clamp(96.0, 999.0))
+                    .toDouble();
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: coverW,
+                      child: _BoardCover(
+                        title: title,
+                        coverUrls: coverUrls,
+                        fallbackCoverUrl: board?.collection.coverUrl,
+                        titleArtAsset: titleArtAsset,
+                        titleArtBottom: titleArtBottom,
+                        onTap: onOpenBoard ?? onPlayAll,
+                        onPlay: onPlayAll,
+                      ),
+                    ),
+                    const SizedBox(width: _coverGap),
+                    Expanded(
+                      child: rows.isEmpty
+                          ? Center(
+                              child: Text(
+                                emptyHint,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.5,
+                                  color: scheme.onSurfaceVariant.withValues(
+                                    alpha: .75,
+                                  ),
                                 ),
                               ),
-                          ],
-                        ),
-                ),
-              ],
+                            )
+                          : Column(
+                              children: [
+                                for (var i = 0; i < rows.length; i++)
+                                  Expanded(
+                                    child: _BoardSongRow(
+                                      number: i + 1,
+                                      title: rows[i].title,
+                                      artist: rows[i].artist,
+                                      songHash: rows[i].hash,
+                                      hoverMarquee: hoverMarquee,
+                                      onTap: () => onPlayAt(i),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),

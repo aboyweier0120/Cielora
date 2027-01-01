@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'glass_surface.dart';
+
 /// 浮在内容上的小菜单（右键 / 「⋯」共用）。
 ///
 /// 没用 `showMenu`：Material 的 PopupMenu 行高 48、圆角与外边距都改不动，
@@ -138,22 +140,10 @@ class _MenuLayerState extends State<_MenuLayer> {
               autofocus: true,
               child: Material(
                 type: MaterialType.transparency,
-                child: Container(
+                child: GlassSurface(
+                  radius: widget.radius,
+                  weight: GlassWeight.panel,
                   padding: EdgeInsets.all(widget.padding),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(widget.radius),
-                    border: Border.all(
-                      color: scheme.outlineVariant.withValues(alpha: .85),
-                    ),
-                    boxShadow: <BoxShadow>[
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: .34),
-                        blurRadius: 22,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -36,16 +36,35 @@ class CanvasBackdrop extends StatelessWidget {
         //
         // 上一版把主光场挂在「每日推荐」卡的 boxShadow 上，结果是那团光
         // 只围着一张卡、到导航栏边界就断——一眼就看得出是画的。
-        // 现在三团光全部铺在底色层（L1），上面三块玻璃各自透自己的那一截：
-        // ① 主光：左上大方圆，窗口左上到中部都在亮；
-        // ② 副光：中部偏右的紫，让内容区右下也有颜色可吸，光不再只贴一个角；
-        // ③ 底光：底部一条暖，把播放条那一带的玻璃托起来。
+        // 现在全部铺在底色层（L1），上面三块玻璃各自透自己的那一截：
+        // ① 主光：左上，收得比以前紧，才像一盏灯而不是一片雾；
+        // ② 斜向光束：再加一条从左上扫到右下的白，全窗统一「光从哪来」。
+        //    没有这一条，三团圆光各自为政，读起来像印刷渐变；有了它，
+        //    每块玻璃左上的棱、上沿的软光带和背景光就落在同一条方向上。
+        // ③ 副光：右下偏弱的一团紫，当反弹光用，不能和主光一样重；
+        // ④ 底光：底部一条，把播放条那一带的玻璃托起来。
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: const Alignment(-1, -1),
+                end: const Alignment(.55, .75),
+                colors: [
+                  Colors.white.withValues(alpha: isDark ? .050 : .34),
+                  Colors.white.withValues(alpha: isDark ? .020 : .14),
+                  Colors.white.withValues(alpha: 0),
+                ],
+                stops: const [0, .28, .72],
+              ),
+            ),
+          ),
+        ),
         IgnorePointer(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: RadialGradient(
-                center: const Alignment(-.75, -.9),
-                radius: 1.35,
+                center: const Alignment(-.78, -.95),
+                radius: 1.18,
                 colors: [
                   (isDark ? const Color(0xFF3E6BD0) : const Color(0xFF8FB4FF))
                       .withValues(alpha: isDark ? .44 : .85),
@@ -63,11 +82,11 @@ class CanvasBackdrop extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: RadialGradient(
-                center: const Alignment(.55, .10),
-                radius: 1.18,
+                center: const Alignment(.72, .18),
+                radius: 1.02,
                 colors: [
                   (isDark ? const Color(0xFF7B4BC4) : const Color(0xFFCFAEFF))
-                      .withValues(alpha: isDark ? .34 : .62),
+                      .withValues(alpha: isDark ? .20 : .38),
                   (isDark ? const Color(0xFF7B4BC4) : const Color(0xFFCFAEFF))
                       .withValues(alpha: 0),
                 ],

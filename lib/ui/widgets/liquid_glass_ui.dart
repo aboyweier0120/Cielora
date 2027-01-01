@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../../controllers/theme_controller.dart';
+import 'glass_surface.dart';
 
 /// 全局中性背景：只叠"环境光"，**不再铺纯黑/纯白底**。
 ///
@@ -161,18 +162,7 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final glass = context.glass;
-
-    final effectiveBgColor = widget.backgroundColor ?? glass.fill;
-
-    final effectiveBorderColor = widget.borderColor ?? glass.border;
     final hovered = _isHovered && widget.onTap != null;
-    final borderColor = hovered
-        ? Color.alphaBlend(
-            colorScheme.onSurface.withValues(alpha: .16),
-            effectiveBorderColor,
-          )
-        : effectiveBorderColor;
 
     Widget cardBody = Container(
       width: widget.width,
@@ -196,58 +186,30 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
 
     final isLiquidGlass = ThemeController.instance.liquidGlassEnabled;
     final hasBlur = isLiquidGlass && widget.blurSigma > 0;
-    // 玻璃质感：底色 + 顶部斜向高光 + 1px 亮边，三层叠加后接近 iOS 液态玻璃。
-    final cardDecoration = BoxDecoration(
-      borderRadius: BorderRadius.circular(widget.borderRadius),
-      border: Border.all(color: borderColor, width: 1),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color.alphaBlend(glass.highlight, effectiveBgColor),
-          effectiveBgColor,
-          effectiveBgColor,
-        ],
-        stops: const [0, .42, 1],
-      ),
+
+    // 材料统一：不自己拼「底色 + 顶部高光 + 1px 亮边」，
+    // 直接走 GlassSurface 那一套（方向性棱边 + 上左软受光 + 落影）。
+    // 以前这里是一圈亮度均匀的 1px 边，和外壳玻璃不是同一种东西。
+    Widget innerContent = cardBody;
+    if (hasBlur) {
+      innerContent = BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: widget.blurSigma,
+          sigmaY: widget.blurSigma,
+        ),
+        child: innerContent,
+      );
+    }
+
+    final surface = GlassSurface(
+      radius: widget.borderRadius,
+      weight: GlassWeight.card,
+      solidFill: widget.backgroundColor,
+      rimColor: widget.borderColor,
+      child: innerContent,
     );
 
-    final Widget innerContent = DecoratedBox(
-      decoration: cardDecoration,
-      child: cardBody,
-    );
-
-    Widget glassSurface = Container(
-      margin: widget.margin,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        boxShadow: hovered
-            // 批 3：悬停时阴影加深一档，配合下面那 2px 上移，
-            // 做出"卡被托起来一点"的手感，而不是原地放大。
-            ? [
-                ...AppShadow.cardOf(context),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: glass.shadow.a * 1.4),
-                  blurRadius: 30,
-                  spreadRadius: -12,
-                  offset: const Offset(0, 12),
-                ),
-              ]
-            : AppShadow.cardOf(context),
-      ),
-      child: hasBlur
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(widget.borderRadius),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: widget.blurSigma,
-                  sigmaY: widget.blurSigma,
-                ),
-                child: innerContent,
-              ),
-            )
-          : innerContent,
-    );
+    Widget glassSurface = Container(margin: widget.margin, child: surface);
 
     if (widget.enableTouchFlex && widget.onTap != null) {
       return MouseRegion(
@@ -384,10 +346,6 @@ class _LiquidGlassCapsuleState extends State<LiquidGlassCapsule> {
         ? effectiveActiveColor.withValues(alpha: isDark ? .20 : .11)
         : colorScheme.surfaceContainerLow;
 
-    final effectiveBorderColor = widget.isActive
-        ? effectiveActiveColor.withValues(alpha: .52)
-        : colorScheme.outlineVariant;
-
     Widget content = Padding(padding: widget.padding, child: widget.child);
 
     if (widget.onTap != null) {
@@ -405,38 +363,31 @@ class _LiquidGlassCapsuleState extends State<LiquidGlassCapsule> {
 
     final isLiquidGlass = ThemeController.instance.liquidGlassEnabled;
     final hasBlur = isLiquidGlass && widget.blurSigma > 0;
-    final capsuleDecoration = BoxDecoration(
-      color: effectiveBgColor,
-      borderRadius: BorderRadius.circular(100),
-      border: Border.all(
-        color: effectiveBorderColor,
-        width: widget.isActive ? 1.4 : 1.0,
-      ),
-    );
 
-    final Widget innerContent = DecoratedBox(
-      decoration: capsuleDecoration,
-      child: content,
-    );
+    // 胶囊也走同一套玻璃材料：选中态给一层半透色当"实心"，未选中完全透。
+    // 以前是一圈颜色固定的 1px 边框，选中/未选中都像贴纸。
+    Widget innerContent = content;
+    if (hasBlur) {
+      innerContent = BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: widget.blurSigma,
+          sigmaY: widget.blurSigma,
+        ),
+        child: innerContent,
+      );
+    }
 
-    Widget capsule = Container(
+    final capsule = Container(
       margin: widget.margin,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(100),
-        boxShadow: AppShadow.card,
+      child: GlassSurface(
+        radius: 100,
+        weight: GlassWeight.card,
+        solidFill: widget.isActive ? effectiveBgColor : null,
+        rimColor: widget.isActive
+            ? effectiveActiveColor.withValues(alpha: .52)
+            : null,
+        child: innerContent,
       ),
-      child: hasBlur
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(100),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: widget.blurSigma,
-                  sigmaY: widget.blurSigma,
-                ),
-                child: innerContent,
-              ),
-            )
-          : innerContent,
     );
 
     if (widget.onTap != null) {
@@ -522,43 +473,24 @@ class LiquidGlassSheetContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // 弹层底板也从「不透明 surface + 一圈边框 + 20px 模糊」换成同款玻璃材料。
+    // 之前是全场唯一一处 .94 不透明的面，一开弹层就和主界面不是一套。
+    // 但弹层里是密排文字，面必须给够（78%），再配一层模糊当磨砂，
+    // 否则底下的页面会透上来、字叠字。
     return Container(
       constraints: constraints,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(borderRadius)),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: .45)
-                : const Color(0x18000000),
-            blurRadius: 32,
-            offset: const Offset(0, -8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(borderRadius)),
+      child: GlassSurface(
+        radius: borderRadius,
+        weight: GlassWeight.panel,
+        solidFill: dark
+            ? const Color(0xFF12151C).withValues(alpha: .80)
+            : Colors.white.withValues(alpha: .80),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Theme.of(
-                context,
-              ).colorScheme.surface.withValues(alpha: .94),
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(borderRadius),
-              ),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-                width: 1.2,
-              ),
-            ),
-            child: Padding(
-              padding: padding ?? const EdgeInsets.all(AppSpacing.lg),
-              child: child,
-            ),
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Padding(
+            padding: padding ?? const EdgeInsets.all(AppSpacing.lg),
+            child: child,
           ),
         ),
       ),

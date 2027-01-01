@@ -1386,15 +1386,10 @@ class _SettingsRailItem extends StatelessWidget {
                   ),
                 ),
               ),
-              if (selected)
-                Container(
-                  width: 3,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+              // 选中态靠「底色 + 加粗 + 图标变实」表达就够了。
+              // 原来这里还挂一条 3×14 的 primary 竖条，主题里 primary 是近黑，
+              // 在浅色页上看就是贴在选中项右沿的一截黑杠，像个小滑块——
+              // 用户会当成没画完的控件。删掉。
             ],
           ),
         ),

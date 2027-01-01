@@ -338,14 +338,24 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
         // 一屏装下（2027-01-01 用户要求）：源条 + 主推大卡 + 两排分类标签
         // 整块落在视口里，不留被裁掉的半排，也不在面板底下留一条空带。
         final tagsGap = 12.0;
-        const otherChrome = 158.0; // 上下留白 46 + 12 + 16 + 22 + 8 + 源条 54
-        final heroH = (constraints.maxHeight * .46).clamp(196.0, 340.0);
-        final tagH = ((constraints.maxHeight - otherChrome - heroH - tagsGap) / 2)
-            .clamp(72.0, 104.0);
+        // 2027-01-01 实测校正：原来 158 少算了标签区标题行（kicker 行 22 + 8 间距）
+        // 和侧栏卡与标签区之间的 16，矮窗口下最后一排标签会被面板下沿切掉 30+ px。
+        const otherChrome = 202.0; // 上下留白 46 + 12 + 16 + 22 + 8 + 源条 54 + 标签标题 44
+        // 矮窗口（1024×720 这类）下两排标签 + 主推卡 + 源条根本装不进去，
+        // 硬塞会把第二排切一半。矮窗口只铺一排，和首页收掉「推荐歌单」同一口径：
+        // 装不下就降级，不留半截。
+        final tagRows = constraints.maxHeight < 620 ? 1 : 2;
+        final heroH = (constraints.maxHeight * (tagRows == 1 ? .38 : .46))
+            .clamp(tagRows == 1 ? 208.0 : 196.0, 340.0);
+        final tagH =
+            ((constraints.maxHeight - otherChrome - heroH - tagsGap * (tagRows - 1)) /
+                    tagRows)
+                .clamp(72.0, 104.0);
         final metrics = _C1Metrics.of(
           usableWidth,
           heroHeightOverride: heroH,
           tagHeightOverride: tagH,
+          tagRowsOverride: tagRows,
         );
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
@@ -677,7 +687,7 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
     required bool loading,
     required void Function(CatalogBucket) onTap,
   }) {
-    final count = loading ? metrics.tagColumns * 2 : tags.length;
+    final count = loading ? metrics.tagColumns * metrics.tagRows : tags.length;
     if (count == 0) {
       // 没有任何标签：整块不渲染，不留一块白（下方内容自然上移）。
       return const SizedBox.shrink();
@@ -694,7 +704,7 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
           math.min(8, ((maxW + gap) / (164 + gap)).floor()),
         );
         final cardW = (maxW - gap * (perRow - 1)) / perRow;
-        final shown = math.min(count, perRow * 2);
+        final shown = math.min(count, perRow * metrics.tagRows);
         final items = <Widget>[
           for (var i = 0; i < shown; i++)
             SizedBox(
@@ -1772,6 +1782,7 @@ class _C1Metrics {
     required this.tagHeight,
     required this.tagGap,
     required this.heroGap,
+    this.tagRows = 2,
   });
 
   final double usableWidth;
@@ -1788,6 +1799,9 @@ class _C1Metrics {
   final double tagGap;
   final double heroGap;
 
+  /// 标签铺几排：正常 2 排，矮窗口降到 1 排（避免第二排被视口切一半）。
+  final int tagRows;
+
   bool get stacked => sideWidth == 0;
 
   /// 标题与 kicker 之间的间距（线稿 10，窄屏收一档）。
@@ -1796,7 +1810,12 @@ class _C1Metrics {
   double get heroWidth =>
       stacked ? usableWidth : math.max(320.0, usableWidth - heroGap - sideWidth);
 
-  static _C1Metrics of(double usableWidth, {double? heroHeightOverride, double? tagHeightOverride}) {
+  static _C1Metrics of(
+    double usableWidth, {
+    double? heroHeightOverride,
+    double? tagHeightOverride,
+    int tagRowsOverride = 2,
+  }) {
     const gap = 16.0;
     const tagGap = 12.0;
 
@@ -1818,6 +1837,7 @@ class _C1Metrics {
         tagHeight: tagHeightOverride ?? 80,
         tagGap: tagGap,
         heroGap: gap,
+        tagRows: tagRowsOverride,
       );
     }
     if (usableWidth >= 900) {
@@ -1835,6 +1855,7 @@ class _C1Metrics {
         tagHeight: tagHeightOverride ?? 80,
         tagGap: tagGap,
         heroGap: gap,
+        tagRows: tagRowsOverride,
       );
     }
     if (usableWidth >= 700) {
@@ -1852,6 +1873,7 @@ class _C1Metrics {
         tagHeight: tagHeightOverride ?? 80,
         tagGap: tagGap,
         heroGap: gap,
+        tagRows: tagRowsOverride,
       );
     }
     return _C1Metrics(
@@ -1868,6 +1890,7 @@ class _C1Metrics {
       tagHeight: tagHeightOverride ?? 72,
       tagGap: tagGap,
       heroGap: gap,
+      tagRows: tagRowsOverride,
     );
   }
 }

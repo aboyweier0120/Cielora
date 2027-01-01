@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'glass_surface.dart';
 
-import '../app_theme.dart';
 import '../design_tokens.dart';
 
 /// 统一的分区标题（标题 + 可选尾部操作）。
@@ -147,19 +146,17 @@ class AppPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(borderRadius);
     final body = Padding(padding: padding, child: child);
-    // 内容卡是 L3：底仍实心（可读性第一），但吃同一套「光从左上来」
-    // ——斜向高光带 + 上左亮、下右暗的内侧斜面。
-    // 外壳的折射棱边和两层投影这里都关掉：卡片自己已经有 1px 边框和
-    // AppShadow 那层，再叠一道就成双线双影了。
+    // 内容卡是 L3：吃同一套「光从左上来」——斜向高光带 + 上左亮、下右暗的
+    // 内侧斜面 + 方向性棱边。这里不再铺一块不透明的 surface：
+    // 铺实心时设置分组块、关于页这些块和外壳玻璃是两种材质，一屏里像贴了
+    // 一层纸。只有调用方显式给 color（想做强调块）时才走实心。
     Widget glass({Color? fill}) => GlassSurface(
       radius: borderRadius,
       weight: GlassWeight.card,
-      solidFill: fill ?? color ?? colorScheme.surface,
-      shadow: false,
-      rimColor: borderColor ?? context.glass.border,
+      solidFill: fill ?? color,
+      rimColor: borderColor,
       child: body,
     );
 

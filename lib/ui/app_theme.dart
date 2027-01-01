@@ -185,6 +185,17 @@ class AppTheme {
       canvasColor: scheme.surfaceContainerLowest,
       shadowColor: Colors.black.withValues(alpha: isDark ? .5 : .1),
       dividerColor: scheme.outlineVariant,
+      // 弹层底板：以前 modal sheet 是不透明的 surface，一拉起来就是一块和
+      // 主界面不同材质的灰板。这里统一成和外壳同浓度的半透面 + 大圆角，
+      // 底下的墙纸能透出来，弹层才和主界面是同一套玻璃。
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: Colors.white.withValues(alpha: isDark ? .11 : .62),
+        modalBackgroundColor: Colors.white.withValues(alpha: isDark ? .11 : .62),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        modalElevation: 0,
+        dragHandleColor: scheme.onSurfaceVariant.withValues(alpha: .45),
+      ),
       // InkSparkle 需要 shaders/ink_sparkle.frag，部分 release 包会缺这个资源，
       // 点击时直接抛 asset not found；改用不依赖 shader 的水波。
       splashFactory: InkRipple.splashFactory,

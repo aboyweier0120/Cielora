@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../../sources/plugin_manifest.dart';
 import '../../sources/source_flavor.dart';
 import '../../sources/source_probe.dart';
+import '../widgets/glass_surface.dart';
 
 /// 一组音源的「二级视图」——居中模态对话框。
 ///
@@ -240,15 +242,18 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 720, maxHeight: maxHeight),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: colorScheme.outlineVariant.withValues(alpha: .45),
-            ),
-          ),
-          child: Column(
+        child: GlassSurface(
+          radius: 14,
+          weight: GlassWeight.panel,
+          // 弹层里全是密排文字，纯半透面会把底下的设置页透上来、字叠字。
+          // 所以玻璃要有「磨砂」：底下一层模糊 + 面给到 72% 的白/深底，
+          // 既不是一块死白板，也不会透到看不清。
+          solidFill: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF12151C).withValues(alpha: .78)
+              : Colors.white.withValues(alpha: .78),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -290,6 +295,7 @@ class _SourceGroupDialogState extends State<SourceGroupDialog> {
               ),
               _footer(context, single: single),
             ],
+          ),
           ),
         ),
       ),
