@@ -17,6 +17,7 @@ import '../layout/skeleton.dart';
 import '../navigation/content_route.dart';
 import '../widgets/collection_cover.dart';
 import '../widgets/glass_page.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/toast.dart';
 import 'source_catalog_page.dart';
 
@@ -763,19 +764,10 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
           duration: AppMotion.fast,
           curve: AppMotion.ease,
           height: metrics.heroHeight,
-          decoration: BoxDecoration(
-            color: _heroHover
-                ? Color.alphaBlend(
-                    scheme.onSurface.withValues(alpha: .04),
-                    scheme.surface,
-                  )
-                : scheme.surface,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(
-              color: _heroHover
-                  ? scheme.onSurface.withValues(alpha: .18)
-                  : scheme.outlineVariant.withValues(alpha: .6),
-            ),
+          decoration: glassCardDecoration(
+            context,
+            hovered: _heroHover,
+            radius: AppRadius.md,
           ),
           child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1410,14 +1402,12 @@ class _SideCardState extends State<_SideCard> {
           duration: AppMotion.fast,
           curve: AppMotion.ease,
           height: 92,
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(
-              color: _hover
-                  ? scheme.onSurface.withValues(alpha: .22)
-                  : scheme.outlineVariant.withValues(alpha: .6),
-            ),
+          // 和首页榜单大卡同一套材料：玻璃不是「铺一块 surface」，
+          // 而是半透面 + 棱 + 落影，这样一屏里的卡才像同一块玻璃切下来的。
+          decoration: glassCardDecoration(
+            context,
+            hovered: _hover,
+            radius: AppRadius.md,
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -1711,14 +1701,12 @@ class _TagCardState extends State<_TagCard> {
           duration: AppMotion.fast,
           curve: AppMotion.ease,
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(
-              color: _hover
-                  ? scheme.onSurface.withValues(alpha: .22)
-                  : scheme.outlineVariant.withValues(alpha: .6),
-            ),
+          // 和首页榜单大卡同一套材料：玻璃不是「铺一块 surface」，
+          // 而是半透面 + 棱 + 落影，这样一屏里的卡才像同一块玻璃切下来的。
+          decoration: glassCardDecoration(
+            context,
+            hovered: _hover,
+            radius: AppRadius.md,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
