@@ -337,17 +337,18 @@ class GlassSurfacePainter extends CustomPainter {
       ],
       stops: const [0, .16, .46, 1],
     );
+    // 背光侧（下/右）：只有回收的暗，从边上往里单调衰减，不要再夹一丝白——
+    // 夹白会在 30% 处留一档台阶，右沿就又成了一条线。
     _softBand(
       canvas,
       Rect.fromLTWH(0, size.height - _bevelSpan * .7, size.width, _bevelSpan * .7),
       vertical: true,
       colors: [
         _white(0),
-        _white(dark ? .03 : .02),
-        _dark(dark ? .11 : .06),
+        _dark((dark ? .10 : .055) * .45),
         _dark(dark ? .10 : .055),
       ],
-      stops: const [0, .30, .80, 1],
+      stops: const [0, .35, 1],
     );
     _softBand(
       canvas,
@@ -355,15 +356,15 @@ class GlassSurfacePainter extends CustomPainter {
       vertical: false,
       colors: [
         _white(0),
-        _white(dark ? .02 : .015),
+        _dark((dark ? .085 : .045) * .45),
         _dark(dark ? .085 : .045),
-        _dark(dark ? .075 : .04),
       ],
-      stops: const [0, .30, .80, 1],
+      stops: const [0, .35, 1],
     );
     canvas.restore();
 
-    // ⑤ 折射棱边：一圈发丝线，左上弧最亮、右下弧最沉。
+    // ⑤ 轮廓：一圈 1px 发丝线，但亮度沿对角线连续衰减（左上亮、右下归零）。
+    // 以前是一整圈同亮度，右沿那截在深色主题里就成了「一条线」。
     if (rim) {
       if (rimColor != null) {
         canvas.drawPath(
@@ -374,16 +375,19 @@ class GlassSurfacePainter extends CustomPainter {
             ..color = rimColor!,
         );
       } else {
-        // ⑤ 只剩一圈 1px 轮廓线：只负责把形状读出来（深色白、浅色比面略深）。
-        // 上沿/左沿的亮不是画上去的线，而是 ④ 里那道绕弯的软光。
         canvas.drawPath(
           path,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
-            ..color = dark
-                ? Colors.white.withValues(alpha: .14)
-                : Colors.black.withValues(alpha: .10),
+            ..shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? [_white(.19), _white(.10), _white(.02)]
+                  : [_dark(.155), _dark(.085), _dark(.02)],
+              stops: const [0, .45, 1],
+            ).createShader(outer),
         );
       }
     }

@@ -95,18 +95,11 @@ class _HomePageV2State extends State<HomePageV2> {
 
   bool get _feedReady => _feed != null && !_feed!.isEmpty;
 
-  // ---- 一屏布局的关键尺寸（改这里就能整体缩放首页）----
-  /// 可播卡高度。
-  static const double _playCardHeight = 176;
-
-  /// 并排两张榜单大卡的高度（1336×864 下按「一屏放完」反推出来的值）。
-  static const double _panelHeight = 238;
+  // ---- 一屏布局：三块高度由 LayoutBuilder 按可用高度算出（见 build），
+  // 这里只留与高度无关的常量 ----
 
   /// 大卡标题行高度：标题 28 + 6 留白（与下面推荐歌单的标题行对齐）。
   static const double _panelHeaderHeight = 34;
-
-  /// 推荐歌单的卡片边长。
-  static const double _halfCardSize = 124;
 
   /// 卡片下方文字区高度。
   static const double _cardTextHeight = 28;
@@ -115,7 +108,7 @@ class _HomePageV2State extends State<HomePageV2> {
   static const int _panelRows = 5;
 
   /// 模块之间 / 半栏之间的留白。
-  static const double _rowGap = 20;
+  static const double _rowGap = 16;
 
   @override
   void initState() {
@@ -491,14 +484,25 @@ class _HomePageV2State extends State<HomePageV2> {
         ? const <String>[]
         : <String>[_familiarCover!];
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PlayCardRow(
-            height: _playCardHeight,
-            compact: bp == SkeletonBreakpoint.compact,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 一屏装下（2027-01-01 用户要求）：可播卡 + 两张榜单大卡 + 推荐歌单一行
+        // 必须整块落在视口里，不留半截被裁的卡片。
+        // 除这三块之外的高度都是固定的（上下留白、两排小节标题、卡下文字），
+        // 先扣掉再按 32.5% : 45.5% : 22% 分给三块；窗口变高时按上限停。
+        const fixedChrome = 176.0;
+        final fit = (constraints.maxHeight - fixedChrome).clamp(300.0, 560.0);
+        final panelH = (fit * .455).clamp(196.0, 240.0);
+        final playH = (fit * .325).clamp(140.0, 180.0);
+        final cardSize = (fit * .22).clamp(96.0, 124.0);
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _PlayCardRow(
+                height: playH,
+                compact: bp == SkeletonBreakpoint.compact,
             cards: [
               _PlayCardData(
                 icon: Icons.auto_awesome_outlined,
@@ -555,18 +559,18 @@ class _HomePageV2State extends State<HomePageV2> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _hotPanel(hotSongs, hoverMarquee),
+                _hotPanel(hotSongs, hoverMarquee, panelH),
                 const SizedBox(height: _rowGap),
-                _newPanel(newSongs, hoverMarquee),
+                _newPanel(newSongs, hoverMarquee, panelH),
               ],
             )
           else
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _hotPanel(hotSongs, hoverMarquee)),
+                Expanded(child: _hotPanel(hotSongs, hoverMarquee, panelH)),
                 const SizedBox(width: AppSpacing.xxl),
-                Expanded(child: _newPanel(newSongs, hoverMarquee)),
+                Expanded(child: _newPanel(newSongs, hoverMarquee, panelH)),
               ],
             ),
           const SizedBox(height: _rowGap),
@@ -574,7 +578,7 @@ class _HomePageV2State extends State<HomePageV2> {
             title: '推荐歌单',
             subtitle: _feedReady ? '${_feed!.sheetsTitle} · 跨源去重' : '封面墙',
             dense: true,
-            cardSize: _halfCardSize,
+            cardSize: cardSize,
             textHeight: _cardTextHeight,
             count: 8,
             items: <_RowItem>[
@@ -590,6 +594,8 @@ class _HomePageV2State extends State<HomePageV2> {
           ),
         ],
       ),
+        );
+      },
     );
   }
 
@@ -623,7 +629,7 @@ class _HomePageV2State extends State<HomePageV2> {
     return stripped.isEmpty ? text : stripped;
   }
 
-  Widget _hotPanel(List<Song> songs, bool hoverMarquee) {
+  Widget _hotPanel(List<Song> songs, bool hoverMarquee, double panelH) {
     return _BoardPanel(
       title: '热歌榜',
       // 2026-12-30 用户定稿：副标题只写「【推荐】平台热榜」，不写"前 5 首 / 共 10 首"
@@ -640,7 +646,7 @@ class _HomePageV2State extends State<HomePageV2> {
       titleArtBottom: 14.4,
       songs: songs,
       board: _feed?.hotBoard,
-      height: _panelHeight,
+      height: panelH,
       headerHeight: _panelHeaderHeight,
       maxRows: _panelRows,
       hoverMarquee: hoverMarquee,
@@ -655,7 +661,7 @@ class _HomePageV2State extends State<HomePageV2> {
     );
   }
 
-  Widget _newPanel(List<Song> songs, bool hoverMarquee) {
+  Widget _newPanel(List<Song> songs, bool hoverMarquee, double panelH) {
     return _BoardPanel(
       title: '新歌榜',
       // 口径同热歌榜：只留「【推荐】平台新歌」。
@@ -669,7 +675,7 @@ class _HomePageV2State extends State<HomePageV2> {
       titleArtBottom: 0.4,
       songs: songs,
       board: _feed?.newBoard,
-      height: _panelHeight,
+      height: panelH,
       headerHeight: _panelHeaderHeight,
       maxRows: _panelRows,
       hoverMarquee: hoverMarquee,

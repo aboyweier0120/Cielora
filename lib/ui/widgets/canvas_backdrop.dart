@@ -49,7 +49,11 @@ class CanvasBackdrop extends StatelessWidget {
                 colors: [
                   (isDark ? const Color(0xFF3E6BD0) : const Color(0xFF8FB4FF))
                       .withValues(alpha: isDark ? .44 : .85),
-                  const Color(0x00000000),
+                  // 收尾必须用「同色 + alpha 0」，不能用 0x00000000：
+                  // 渐变是在非预乘空间插值的，收到透明黑会把中段整片压暗，
+                  // 浅色主题的底就是这么被压成灰蓝的。
+                  (isDark ? const Color(0xFF3E6BD0) : const Color(0xFF8FB4FF))
+                      .withValues(alpha: 0),
                 ],
               ),
             ),
@@ -64,7 +68,8 @@ class CanvasBackdrop extends StatelessWidget {
                 colors: [
                   (isDark ? const Color(0xFF7B4BC4) : const Color(0xFFCFAEFF))
                       .withValues(alpha: isDark ? .34 : .62),
-                  const Color(0x00000000),
+                  (isDark ? const Color(0xFF7B4BC4) : const Color(0xFFCFAEFF))
+                      .withValues(alpha: 0),
                 ],
               ),
             ),
@@ -79,7 +84,8 @@ class CanvasBackdrop extends StatelessWidget {
                 colors: [
                   (isDark ? const Color(0xFF4A3F8C) : const Color(0xFFB7C8FF))
                       .withValues(alpha: isDark ? .26 : .50),
-                  const Color(0x00000000),
+                  (isDark ? const Color(0xFF4A3F8C) : const Color(0xFFB7C8FF))
+                      .withValues(alpha: 0),
                 ],
               ),
             ),

@@ -331,16 +331,34 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
       0.0,
       contentWidth - padding.left - padding.right,
     );
-    final metrics = _C1Metrics.of(usableWidth);
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_loading) ..._skeletonSlivers(metrics) else ..._contentSlivers(metrics),
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 一屏装下（2027-01-01 用户要求）：源条 + 主推大卡 + 两排分类标签
+        // 整块落在视口里，不留被裁掉的半排，也不在面板底下留一条空带。
+        final tagsGap = 12.0;
+        const otherChrome = 158.0; // 上下留白 46 + 12 + 16 + 22 + 8 + 源条 54
+        final heroH = (constraints.maxHeight * .46).clamp(196.0, 340.0);
+        final tagH = ((constraints.maxHeight - otherChrome - heroH - tagsGap) / 2)
+            .clamp(72.0, 104.0);
+        final metrics = _C1Metrics.of(
+          usableWidth,
+          heroHeightOverride: heroH,
+          tagHeightOverride: tagH,
+        );
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(padding.left, 22, padding.right, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_loading)
+                ..._skeletonSlivers(metrics)
+              else
+                ..._contentSlivers(metrics),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -663,28 +681,35 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
       // 没有任何标签：整块不渲染，不留一块白（下方内容自然上移）。
       return const SizedBox.shrink();
     }
-    final items = <Widget>[];
-    final limit = metrics.tagColumns * 3;
-    final shown = math.min(count, limit);
-    for (var i = 0; i < shown; i++) {
-      items.add(
-        SizedBox(
-          width: metrics.tagWidth,
-          height: metrics.tagHeight,
-          child: loading
-              ? _TagSkeleton()
-              : _TagCard(
-                  bucket: tags[i],
-                  kicker: _tagKicker(tags[i]),
-                  onTap: () => onTap(tags[i]),
-                ),
-        ),
-      );
-    }
-    return Wrap(
-      spacing: metrics.tagGap,
-      runSpacing: metrics.tagGap,
-      children: items,
+    // 「一屏两排」不能靠 metrics.tagColumns 推算列数：实测可用宽和外面
+    // 算的不完全一致，按估算列数铺会多出一排、第三排被视口裁掉。
+    // 这里按真实可用宽重算列宽，保证正好两排铺满一行。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final gap = metrics.tagGap;
+        final maxW = constraints.maxWidth;
+        final perRow = math.max(
+          2,
+          math.min(8, ((maxW + gap) / (164 + gap)).floor()),
+        );
+        final cardW = (maxW - gap * (perRow - 1)) / perRow;
+        final shown = math.min(count, perRow * 2);
+        final items = <Widget>[
+          for (var i = 0; i < shown; i++)
+            SizedBox(
+              width: cardW,
+              height: metrics.tagHeight,
+              child: loading
+                  ? _TagSkeleton()
+                  : _TagCard(
+                      bucket: tags[i],
+                      kicker: _tagKicker(tags[i]),
+                      onTap: () => onTap(tags[i]),
+                    ),
+            ),
+        ];
+        return Wrap(spacing: gap, runSpacing: gap, children: items);
+      },
     );
   }
 
@@ -1783,7 +1808,7 @@ class _C1Metrics {
   double get heroWidth =>
       stacked ? usableWidth : math.max(320.0, usableWidth - heroGap - sideWidth);
 
-  static _C1Metrics of(double usableWidth) {
+  static _C1Metrics of(double usableWidth, {double? heroHeightOverride, double? tagHeightOverride}) {
     const gap = 16.0;
     const tagGap = 12.0;
 
@@ -1794,7 +1819,7 @@ class _C1Metrics {
       return _C1Metrics(
         usableWidth: usableWidth,
         heroCover: 224,
-        heroHeight: 300,
+        heroHeight: heroHeightOverride ?? 300,
         heroTitleSize: 30,
         heroPadding: 26,
         heroSongRows: 5,
@@ -1802,7 +1827,7 @@ class _C1Metrics {
         sideIcon: 68,
         tagColumns: columns,
         tagWidth: (usableWidth - tagGap * (columns - 1)) / columns,
-        tagHeight: 80,
+        tagHeight: tagHeightOverride ?? 80,
         tagGap: tagGap,
         heroGap: gap,
       );
@@ -1811,7 +1836,7 @@ class _C1Metrics {
       return _C1Metrics(
         usableWidth: usableWidth,
         heroCover: 160,
-        heroHeight: 280,
+        heroHeight: heroHeightOverride ?? 280,
         heroTitleSize: 26,
         heroPadding: 22,
         heroSongRows: 4,
@@ -1819,7 +1844,7 @@ class _C1Metrics {
         sideIcon: 68,
         tagColumns: 5,
         tagWidth: (usableWidth - tagGap * 4) / 5,
-        tagHeight: 80,
+        tagHeight: tagHeightOverride ?? 80,
         tagGap: tagGap,
         heroGap: gap,
       );
@@ -1828,7 +1853,7 @@ class _C1Metrics {
       return _C1Metrics(
         usableWidth: usableWidth,
         heroCover: 160,
-        heroHeight: 240,
+        heroHeight: heroHeightOverride ?? 240,
         heroTitleSize: 24,
         heroPadding: 20,
         heroSongRows: 2,
@@ -1836,7 +1861,7 @@ class _C1Metrics {
         sideIcon: 56,
         tagColumns: 3,
         tagWidth: (usableWidth - tagGap * 2) / 3,
-        tagHeight: 80,
+        tagHeight: tagHeightOverride ?? 80,
         tagGap: tagGap,
         heroGap: gap,
       );
@@ -1844,7 +1869,7 @@ class _C1Metrics {
     return _C1Metrics(
       usableWidth: usableWidth,
       heroCover: 132,
-      heroHeight: 200,
+      heroHeight: heroHeightOverride ?? 200,
       heroTitleSize: 22,
       heroPadding: 18,
       heroSongRows: 0,
@@ -1852,7 +1877,7 @@ class _C1Metrics {
       sideIcon: 56,
       tagColumns: 2,
       tagWidth: (usableWidth - tagGap) / 2,
-      tagHeight: 72,
+      tagHeight: tagHeightOverride ?? 72,
       tagGap: tagGap,
       heroGap: gap,
     );
