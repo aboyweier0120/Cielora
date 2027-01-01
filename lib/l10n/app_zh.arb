@@ -13,6 +13,9 @@
 
   "searchHint": "搜索歌曲、歌手、歌单",
 
+  "settingsSearchHint": "搜索设置项",
+  "settingsBackToMain": "返回主界面",
+
   "settingsSource": "音源",
   "settingsPlay": "播放",
   "settingsLyric": "歌词",

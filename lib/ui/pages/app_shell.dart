@@ -69,8 +69,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell>
-    with SingleTickerProviderStateMixin {
+class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   // 0=首页, 1=发现（每日推荐+排行榜）, 2=我的（播放列表：最近播放/已下载/本地音乐）
   var _index = 0;
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -93,6 +92,29 @@ class _AppShellState extends State<AppShell>
   PlayerRoute? _linkedPlayerRoute;
   Route<void>? _settingsRoute;
   bool _desktopQueueVisible = false;
+
+  /// 设置态（2027-01-01 设置页改版）。
+  ///
+  /// 桌面端不再 push 一整页独立框架，而是**在壳内换内容**：顶栏三块玻璃不动、
+  /// 左栏那同一块玻璃里换成九章目录、内容区换成「小节列 + 正文」、播放条照旧。
+  /// 这样设置和主界面是同一套骨架、同一块玻璃，不会一进设置就"换了个软件"。
+  bool _settingsOpen = false;
+
+  /// 当前停在哪一章。退出设置不重置：下次进来还在这章（和系统设置一致）。
+  SettingsSection _settingsSection = SettingsSection.source;
+
+  /// 顶栏搜索框在设置态里的词：只过滤设置小节，不碰歌曲搜索。
+  String _settingsQuery = '';
+
+  /// 从搜索结果跳过去时要落到的那一段（跳完就留着，切章时清掉，
+  /// 免得用户手滚到别处、回来的路上又被拉回去）。
+  String? _settingsFocusPane;
+
+  /// 设置层是否还挂在树上：退出动画跑完才摘掉，否则收回看不全。
+  bool _settingsLayerMounted = false;
+
+  /// 设置层进出动效：0 = 收起（缩回右上功能区附近），1 = 铺满内容区。
+  late final AnimationController _settingsAnim;
 
   /// 搜索是内容区的**第五格**，不是一层路由，也不是一个临时替换。
   ///
@@ -223,6 +245,10 @@ class _AppShellState extends State<AppShell>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     )..addListener(_syncShellOccluded);
+    _settingsAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    );
     // 把词删空 = 快照作废、搜索条回到空聚焦态（用户 2026-12-29 定的规则）。
     _searchController.addListener(_onSearchTextChanged);
     AppEvents.pendingSearch.addListener(_onSearchRequest);
@@ -570,6 +596,7 @@ class _AppShellState extends State<AppShell>
     AppEvents.escapeRequest.removeListener(_onEscapeRequest);
     _playerController.removeListener(_syncShellOccluded);
     _playerController.dispose();
+    _settingsAnim.dispose();
     _playerOverlayState.dispose();
     _searchController.removeListener(_onSearchTextChanged);
     _searchController.dispose();
@@ -769,6 +796,11 @@ class _AppShellState extends State<AppShell>
   }
 
   void _handleEscape() {
+    // 设置态先收设置：Esc 在这个壳里永远是「退一层」，不是「关掉一堆东西」。
+    if (_settingsOpen) {
+      _closeSettings();
+      return;
+    }
     if (_playerVisible) {
       _closePlayer();
       return;
@@ -946,41 +978,149 @@ class _AppShellState extends State<AppShell>
         builder: (context, innerTitle, _) => ShellTopBar(
           searchController: _searchController,
           searchFocusNode: _searchFocusNode,
-          searchMode: _searchMode,
-          onSearchSubmitted: _submitSearch,
-          onExitSearch: _onSearchBackTap,
+          searchMode: _settingsOpen ? false : _searchMode,
+          // 设置态里搜索框改搜设置项，而且是边输边筛（不是回车才动）。
+          settingsMode: _settingsOpen,
+          onSearchSubmitted: _settingsOpen ? (_) {} : _submitSearch,
+          onSearchChanged: _settingsOpen ? _onSettingsQueryChanged : null,
+          onExitSearch: _settingsOpen ? _onSettingsBackTap : _onSearchBackTap,
           onToggleBrightness: _toggleBrightness,
           onOpenSettings: () {
             _closePlayer();
             _openSettings(context);
           },
-          innerTitle: innerTitle,
-          // ‹ = 回上一层：内层页优先，其次退出结果页（快照留着）。
-          onNavBack: innerTitle != null
-              ? _popInnerRoute
-              : (_onSearchPage ? _leaveSearchPage : null),
+          // 设置态内容区顶上已经有章名大标题，顶栏中段不再重复写「设置」。
+          innerTitle: _settingsOpen ? null : innerTitle,
+          // ‹ = 回上一层：设置态先退出设置，其次内层页，最后退出结果页。
+          onNavBack: _settingsOpen
+              ? _closeSettings
+              : (innerTitle != null
+                    ? _popInnerRoute
+                    : (_onSearchPage ? _leaveSearchPage : null)),
           // › = 浏览器式前进：结果页快照还在人却退出来了，零请求拉回结果。
-          onNavForward: (_searchMode && !_onSearchPage)
+          onNavForward: (!_settingsOpen && _searchMode && !_onSearchPage)
               ? _showSearchSnapshot
               : null,
           // 品牌标 → 关于页：左栏底部账号位撤掉后，关于的入口回到 logo 上。
           onOpenAbout: _openAbout,
         ),
       );
+      // 设置层：和首页共用同一块内容区玻璃，只是把里面换掉。
+      final settingsLayer = SettingsPage(
+        api: widget.api,
+        auth: widget.auth,
+        player: widget.player,
+        theme: widget.theme,
+        localMusic: widget.localMusic,
+        cache: widget.cache,
+        downloads: widget.downloads,
+        embedded: true,
+        externalSection: _settingsSection,
+        query: _settingsQuery,
+        // 搜索结果点「章名」→ 切到那一章、清掉搜索词、落到命中那一段。
+        onHitRequested: (hit) {
+          _searchController.clear();
+          setState(() {
+            _settingsSection = hit.section;
+            _settingsQuery = '';
+            _settingsFocusPane = hit.pane.id;
+          });
+        },
+        focusPaneId: _settingsFocusPane,
+        onSearchCleared: () {
+          _searchController.clear();
+          setState(() {
+            _settingsQuery = '';
+            _settingsFocusPane = null;
+          });
+        },
+      );
+
+      // 主内容常驻不销毁（保活 tab 与二级页状态），设置层盖在上面淡入淡出。
+      final contentBody = Stack(
+        children: [
+          Positioned.fill(
+            child: TickerMode(
+              enabled: !_settingsOpen,
+              child: Visibility(
+                visible: !_settingsOpen,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                maintainInteractivity: false,
+                child: pageArea,
+              ),
+            ),
+          ),
+          if (_settingsLayerMounted)
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: !_settingsOpen,
+                child: AnimatedBuilder(
+                  animation: _settingsAnim,
+                  builder: (context, child) {
+                    final t = Curves.easeOutCubic.transform(
+                      _settingsAnim.value,
+                    );
+                    return Opacity(
+                      opacity: t.clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - t) * 10),
+                        child: Transform.scale(
+                          // 缩放原点钉在右上角：设置按钮就在那一带，
+                          // 「从功能区那块长出来」比从屏幕正中放大可信。
+                          alignment: Alignment.topRight,
+                          scale: .965 + .035 * t,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: settingsLayer,
+                ),
+              ),
+            ),
+        ],
+      );
+
       final railAndContent = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _KaNavigationRail(
-            currentIndex: portraitIndex,
-            onTap: _setPortraitIndex,
-            auth: widget.auth,
-            api: widget.api,
-            player: widget.player,
-            onCollapsedChanged: (collapsed) {
-              if (collapsed == _railCollapsed || !mounted) return;
-              setState(() => _railCollapsed = collapsed);
-            },
-          ),
+          if (_settingsOpen)
+            _SettingsChaptersRail(
+              current: _settingsSection,
+              onTap: (section) {
+                if (section == _settingsSection) return;
+                // 换章顺手把设置搜索清掉：搜的是「这一章里的哪一段」，
+                // 换了章还留着旧词会筛出空结果。
+                if (_searchController.text.isNotEmpty) {
+                  _searchController.clear();
+                }
+                setState(() {
+                  _settingsSection = section;
+                  _settingsQuery = '';
+                  _settingsFocusPane = null;
+                });
+              },
+              collapsed: _railCollapsed,
+              highlightCurrent: _settingsQuery.trim().isEmpty,
+              onCollapsedChanged: (collapsed) {
+                if (collapsed == _railCollapsed || !mounted) return;
+                setState(() => _railCollapsed = collapsed);
+              },
+            )
+          else
+            _KaNavigationRail(
+              currentIndex: portraitIndex,
+              onTap: _setPortraitIndex,
+              auth: widget.auth,
+              api: widget.api,
+              player: widget.player,
+              onCollapsedChanged: (collapsed) {
+                if (collapsed == _railCollapsed || !mounted) return;
+                setState(() => _railCollapsed = collapsed);
+              },
+            ),
           // 内容区也是一块板块玻璃：和左栏同一套 8/12/8/8 悬浮缝，
           // 这样 L1 底色在每一块玻璃四周都能连成一条完整的光场，
           // 而不是被板块边界切断。
@@ -994,7 +1134,7 @@ class _AppShellState extends State<AppShell>
               ),
               child: ShellGlassPanel(
                 radius: LayoutSkeleton.railGlassRadius,
-                child: pageArea,
+                child: contentBody,
               ),
             ),
           ),
@@ -1052,6 +1192,34 @@ class _AppShellState extends State<AppShell>
     );
   }
 
+  /// 设置态里的搜索：边输边滤，不回车、不发请求。
+  void _onSettingsQueryChanged(String text) {
+    if (!_settingsOpen) return;
+    if (text == _settingsQuery) return;
+    setState(() {
+      _settingsQuery = text;
+      // 重新打字就是新的一轮搜索，上一轮跳过去的落点要作废，
+      // 否则清空搜索那一刻正文会突然被拉回上一轮的位置。
+      _settingsFocusPane = null;
+    });
+  }
+
+  /// 设置态里搜索框那枚「←」：把这个词清掉，焦点留在框里接着打。
+  void _onSettingsBackTap() {
+    if (_searchController.text.isEmpty) {
+      _closeSettings();
+      return;
+    }
+    _searchController.clear();
+    if (_settingsQuery.isNotEmpty) {
+      setState(() {
+        _settingsQuery = '';
+        _settingsFocusPane = null;
+      });
+    }
+    _searchFocusNode.requestFocus();
+  }
+
   /// 顶栏的日夜切换：直接把主题模式翻过来，和首页那颗按钮同一套行为。
   Future<void> _toggleBrightness() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1068,10 +1236,50 @@ class _AppShellState extends State<AppShell>
     _openSettings(context, section: SettingsSection.about);
   }
 
-  /// 设置页是**独立框架**：push 到根 Navigator，导航栏/顶栏/问候行全部让位，
-  /// 只有播放条要跟着（设置里也能切歌），返回即回主框架。
-  /// [section] 指定打开后落在哪一栏：品牌标进「关于」、音源徽标进「音源」。
+  /// 打开设置。
+  ///
+  /// 桌面形态走**壳内切换**（2027-01-01 改版）：顶栏、左栏、播放条全部留着，
+  /// 只换里面的内容 —— 用户要的就是「不裂开」。窄屏没有常驻骨架可复用，
+  /// 仍旧 push 整页，那里本来就是全屏的，不存在裂感。
   void _openSettings(BuildContext context, {SettingsSection? section}) {
+    if (_settingsOpen) return;
+    final desktop =
+        AdaptiveLayout.isDesktop &&
+        MediaQuery.sizeOf(context).width >= LayoutSkeleton.navRailBreakpoint;
+    if (!desktop) {
+      _pushSettingsPage(context, section: section);
+      return;
+    }
+    _searchFocusNode.unfocus();
+    // 设置态里搜索框是另一个意思（搜设置项），旧歌名留着会误导。
+    if (_searchController.text.isNotEmpty) _searchController.clear();
+    setState(() {
+      _settingsOpen = true;
+      _settingsLayerMounted = true;
+      _settingsQuery = '';
+      _settingsFocusPane = null;
+      if (section != null) _settingsSection = section;
+    });
+    _settingsAnim.forward(from: 0);
+  }
+
+  /// 退出设置：先播收回动画，跑完再把层摘掉。
+  void _closeSettings() {
+    if (!_settingsOpen) return;
+    if (_searchController.text.isNotEmpty) _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _settingsOpen = false;
+      _settingsQuery = '';
+    });
+    _settingsAnim.reverse().whenComplete(() {
+      if (!mounted) return;
+      if (!_settingsOpen) setState(() => _settingsLayerMounted = false);
+    });
+  }
+
+  /// 窄屏/独立页那条老路：整页 push 到根 Navigator。
+  void _pushSettingsPage(BuildContext context, {SettingsSection? section}) {
     if (_settingsRoute?.isCurrent == true) return;
     final route = MaterialPageRoute<void>(
       builder: (_) => SettingsPage(
@@ -1086,8 +1294,6 @@ class _AppShellState extends State<AppShell>
       ),
     );
     _settingsRoute = route;
-    // 设置页走**根** Navigator：内容区已经有自己的内层栈，
-    // 若跟着内层走，设置会被塞进展示区里，导航栏和顶栏还在。
     Navigator.of(context, rootNavigator: true).push(route).whenComplete(() {
       if (identical(_settingsRoute, route)) _settingsRoute = null;
       // 设置里可能增删/启停了音源，回来让顶栏徽标重读一次。
@@ -1139,9 +1345,7 @@ class _InnerRouteTitleObserver extends NavigatorObserver {
     // 但显示返回箭头前先问一句「内层栈真的能 pop 吗」：canPop 是权威事实，
     // 计数只是记账。两者不一致时以 canPop 为准，宁可不显示，也不给一个点不动的按钮。
     final canPop = navigator?.canPop() ?? false;
-    final next = pageDepth > 1 && canPop
-        ? (top?.settings.name ?? '返回')
-        : null;
+    final next = pageDepth > 1 && canPop ? (top?.settings.name ?? '返回') : null;
     if (_title.value != next) _title.value = next;
   }
 
@@ -1477,6 +1681,139 @@ class _OpenSearchIntent extends Intent {
 
 class _OpenSettingsIntent extends Intent {
   const _OpenSettingsIntent();
+}
+
+/// 设置态的左栏：同一块玻璃、同一套行高，里面换成九章目录（"书的目录"）。
+///
+/// 刻意复用主导航的尺寸（[LayoutSkeleton.sidebarExpandedWidth] / 52 行高 /
+/// 折叠开关同位置），所以切进设置时左栏那块玻璃**不会跳一下**——
+/// 用户要的"不裂开"就是这个：换的是内容，不是骨架。
+class _SettingsChaptersRail extends StatefulWidget {
+  const _SettingsChaptersRail({
+    required this.current,
+    required this.onTap,
+    required this.collapsed,
+    this.highlightCurrent = true,
+    this.onCollapsedChanged,
+  });
+
+  final SettingsSection current;
+  final ValueChanged<SettingsSection> onTap;
+  final bool collapsed;
+
+  /// 是否把当前章点亮。
+  ///
+  /// 搜索态要点灭：那时候正文是**跨九章的结果流**，不是"这一章"，左栏还
+  /// 亮着一项，会让人以为结果只在那一章里。
+  final bool highlightCurrent;
+
+  final ValueChanged<bool>? onCollapsedChanged;
+
+  @override
+  State<_SettingsChaptersRail> createState() => _SettingsChaptersRailState();
+}
+
+class _SettingsChaptersRailState extends State<_SettingsChaptersRail> {
+  static const double _itemHeight = 52;
+
+  /// 选中条的位置：和主导航同一套算法（行高 52、上内缩 2）。
+  double get _highlightTop =>
+      SettingsSection.values.indexOf(widget.current) * _itemHeight + 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final collapsed = widget.collapsed;
+    final width = collapsed
+        ? LayoutSkeleton.sidebarCollapsedWidth
+        : LayoutSkeleton.sidebarExpandedWidth;
+
+    return AnimatedContainer(
+      duration: AppMotion.fast,
+      curve: AppMotion.ease,
+      width: width,
+      color: Colors.transparent,
+      // 和主导航**同一套悬浮缝**（8/12/8/8）：左栏这块玻璃在两态下必须是
+      // 同一个矩形，否则切设置时玻璃会自己"长胖/往上顶"一点，眼睛立刻察觉。
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          LayoutSkeleton.shellGlassInset,
+          LayoutSkeleton.railGlassTopGap,
+          LayoutSkeleton.shellGlassInset,
+          LayoutSkeleton.shellGlassInset,
+        ),
+        child: ShellGlassPanel(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            children: [
+              // 不摆任何标题：这一栏要和首页导航**逐项对齐**（首项位置、行高、
+              // 选中条的上下内缩全同一套），切设置时左栏那块玻璃里只是"换了字"，
+              // 不上下窜。「我在设置里」这件事由顶栏搜索框的「搜索设置项…」说明。
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(horizontal: collapsed ? 4 : 6),
+                  child: SizedBox(
+                    height: _itemHeight * SettingsSection.values.length,
+                    child: Stack(
+                      children: [
+                        // 选中高亮：直接复用主导航那条玻璃（渐变 + 细边 + 投影），
+                        // 位置/尺寸也照抄（top+2、高 -4）——两栏必须是同一条，
+                        // 换一套算法就会出现"文字偏下半个字"的错位（实测差 6px）。
+                        // 搜索态淡出（不是挪走）：那一瞬正文已经不是"这一章"了。
+                        // 注意淡出要包在 Positioned **里面**：Positioned 必须是
+                        // Stack 的直接子级，外面再包一层它会退化成非定位子级，
+                        // 直接被撑成整列那么大一块（实测踩过）。
+                        AnimatedPositioned(
+                          duration: AppMotion.normal,
+                          curve: AppMotion.ease,
+                          top: _highlightTop,
+                          left: 0,
+                          right: 0,
+                          height: _itemHeight - 4,
+                          child: IgnorePointer(
+                            child: AnimatedOpacity(
+                              duration: AppMotion.fast,
+                              curve: AppMotion.ease,
+                              opacity: widget.highlightCurrent ? 1 : 0,
+                              child: const _RailHighlight(),
+                            ),
+                          ),
+                        ),
+                        Column(
+                          children: [
+                            for (final section in SettingsSection.values)
+                              _RailItem(
+                                label: section.label,
+                                icon: section.icon,
+                                selectedIcon: section.icon,
+                                selected:
+                                    widget.highlightCurrent &&
+                                    section == widget.current,
+                                collapsed: collapsed,
+                                onTap: () => widget.onTap(section),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(collapsed ? 4 : 6, 6, 6, 2),
+                child: _RailCollapseToggle(
+                  collapsed: collapsed,
+                  onTap: () {
+                    final next = !collapsed;
+                    widget.onCollapsedChanged?.call(next);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 桌面主导航。
@@ -2240,4 +2577,3 @@ class _KaDockDestination extends StatelessWidget {
     );
   }
 }
-

@@ -127,6 +127,18 @@ abstract class AppLocalizations {
   /// **'搜索歌曲、歌手、歌单'**
   String get searchHint;
 
+  /// No description provided for @settingsSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索设置项'**
+  String get settingsSearchHint;
+
+  /// No description provided for @settingsBackToMain.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回主界面'**
+  String get settingsBackToMain;
+
   /// No description provided for @settingsSource.
   ///
   /// In zh, this message translates to:

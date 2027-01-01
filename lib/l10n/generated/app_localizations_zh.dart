@@ -27,6 +27,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchHint => '搜索歌曲、歌手、歌单';
 
   @override
+  String get settingsSearchHint => '搜索设置项';
+
+  @override
+  String get settingsBackToMain => '返回主界面';
+
+  @override
   String get settingsSource => '音源';
 
   @override

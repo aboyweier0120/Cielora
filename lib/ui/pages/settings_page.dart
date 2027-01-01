@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:permission_handler/permission_handler.dart';
-import '../../l10n/generated/app_localizations.dart';
 import '../../services/platform_file_dialog.dart';
 import '../../services/window_bridge.dart';
 import '../layout/skeleton.dart';
@@ -36,6 +35,7 @@ import '../widgets/toast.dart';
 import 'about_page.dart';
 import 'appearance_settings_page.dart';
 import 'personalization_settings_page.dart';
+import 'settings_view.dart';
 import 'sources_page.dart';
 import 'audio_interruption_settings_page.dart';
 import 'desktop_lyrics_settings_page.dart';
@@ -52,6 +52,12 @@ class SettingsPage extends StatefulWidget {
     this.cache,
     this.downloads,
     this.initialSection,
+    this.embedded = false,
+    this.externalSection,
+    this.query = '',
+    this.onHitRequested,
+    this.focusPaneId,
+    this.onSearchCleared,
   });
 
   final MusicApi api;
@@ -68,6 +74,27 @@ class SettingsPage extends StatefulWidget {
   /// 不再 push 独立页面（PRD FR-01.11）。
   final SettingsSection? initialSection;
 
+  /// 桌面壳内模式（2027-01-01 设置页改版）：
+  /// 不再自己铺 Scaffold / 顶栏 / 左栏 / 播放条，只画「小节列 + 正文」，
+  /// 这三样由外壳常驻，切设置时只换内容不换骨架。
+  /// 移动端和独立页仍走 false。
+  final bool embedded;
+
+  /// embedded 模式下由外壳持有的当前章（外壳左栏在切它）。
+  final SettingsSection? externalSection;
+
+  /// 顶栏搜索框里的词：非空时正文换成**跨九章的结果流**。
+  final String query;
+
+  /// 搜索结果点一条 → 外壳切到那一章并落到那一段。
+  final ValueChanged<SettingsSearchHit>? onHitRequested;
+
+  /// 从搜索结果跳过来时要落在哪一段（null = 不定位）。
+  final String? focusPaneId;
+
+  /// 搜不到东西时点「清空搜索」用。
+  final VoidCallback? onSearchCleared;
+
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -80,43 +107,6 @@ class _SettingsPageState extends State<SettingsPage> {
   LocalMusicController? get localMusic => widget.localMusic;
   CacheService? get cache => widget.cache;
   DownloadController? get downloads => widget.downloads;
-
-  /// 八个一级分类。文案走 AppLocalizations，所以在 didChangeDependencies 里
-  /// 按当前语言重建，避免语言切换后左侧分类名还是旧语言。
-  List<({SettingsSection id, String label, IconData icon})> _sections = const [];
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final t = AppLocalizations.of(context);
-    _sections = <({SettingsSection id, String label, IconData icon})>[
-      (id: SettingsSection.source, label: t.settingsSource, icon: Icons.hub_rounded),
-      (
-        id: SettingsSection.play,
-        label: t.settingsPlay,
-        icon: Icons.play_circle_outline_rounded,
-      ),
-      (id: SettingsSection.lyric, label: t.settingsLyric, icon: Icons.lyrics_outlined),
-      (
-        id: SettingsSection.appearance,
-        label: t.settingsAppearance,
-        icon: Icons.palette_outlined,
-      ),
-      (id: SettingsSection.local, label: t.settingsDownload, icon: Icons.download_outlined),
-      (id: SettingsSection.storage, label: t.settingsStorage, icon: Icons.storage_outlined),
-      (
-        id: SettingsSection.sync,
-        label: t.settingsSync,
-        icon: Icons.sync_rounded,
-      ),
-      (
-        id: SettingsSection.diagnostics,
-        label: t.settingsDiagnostics,
-        icon: Icons.troubleshoot_rounded,
-      ),
-      (id: SettingsSection.about, label: t.settingsAbout, icon: Icons.info_outline_rounded),
-    ];
-  }
 
   SettingsSection _section = SettingsSection.source;
 
@@ -139,13 +129,51 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   @override
+  void didUpdateWidget(covariant SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final external = widget.externalSection;
+    if (external != null && external != _section) {
+      setState(() => _section = external);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final wide = MediaQuery.sizeOf(context).width >= 760;
     final showDetail = wide || _compactOpen;
-    final current = _sections.firstWhere((item) => item.id == _section);
 
-    final content = AnimatedBuilder(
+    // 依赖一网打进：音源/登录/播放器/下载/主题任何一处变了都重画，不再靠各页自己 notify。
+    Widget shellContent(BuildContext context) {
+      return SettingsView(
+        chapterTitle: _chapterLabel,
+        panes: _panesOf(context),
+        query: widget.query,
+        hits: widget.query.trim().isEmpty
+            ? const <SettingsSearchHit>[]
+            : _searchAll(context, widget.query),
+        onHitTap: widget.onHitRequested,
+        focusPaneId: widget.focusPaneId,
+        onSearchCleared: widget.onSearchCleared,
+      );
+    }
+
+    final embeddedContent = AnimatedBuilder(
+      animation: Listenable.merge([
+        auth,
+        auth.vipClaim,
+        player,
+        ?localMusic,
+        ?downloads,
+        theme,
+      ]),
+      builder: (context, _) => shellContent(context),
+    );
+
+    // 桌面壳内模式：顶栏/左栏/播放条都在外壳上，这里只交「小节列 + 正文」。
+    if (widget.embedded) return embeddedContent;
+
+    final compactContent = AnimatedBuilder(
       animation: Listenable.merge([
         auth,
         auth.vipClaim,
@@ -161,7 +189,14 @@ class _SettingsPageState extends State<SettingsPage> {
               constraints: const BoxConstraints(maxWidth: 900),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(0, 6, 0, 40),
-                children: [..._sectionChildren(context)],
+                children: [
+                  for (final pane in _panesOf(context)) ...[
+                    SettingsSectionHeader(title: pane.label),
+                    const SizedBox(height: 8),
+                    ...pane.children,
+                    const SizedBox(height: 22),
+                  ],
+                ],
               ),
             ),
           ),
@@ -184,23 +219,13 @@ class _SettingsPageState extends State<SettingsPage> {
           appBar: PreferredSize(
             preferredSize: const Size.fromHeight(LayoutSkeleton.topBarHeight),
             child: _SettingsHeader(
-              title: wide || !showDetail ? '设置' : current.label,
+              title: wide || !showDetail ? '设置' : _chapterLabel,
               onBack: backAction,
             ),
           ),
           body: wide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(width: 180, child: _buildSectionRail(context)),
-                    Container(
-                      width: 1,
-                      color: colorScheme.onSurface.withValues(alpha: 0.06),
-                    ),
-                    Expanded(child: content),
-                  ],
-                )
-              : (_compactOpen ? content : _buildSectionRail(context)),
+              ? embeddedContent
+              : (_compactOpen ? compactContent : _buildSectionRail(context)),
           // 设置是独立框架：导航栏、顶栏、问候行全部让位，只留播放条，
           // 所以在设置里也能切歌、看进度，返回即回主框架。
           bottomNavigationBar: AdaptiveLayout.isDesktop
@@ -227,15 +252,15 @@ class _SettingsPageState extends State<SettingsPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 24),
       children: [
-        for (final item in _sections)
+        for (final section in SettingsSection.values)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _SettingsRailItem(
-              label: item.label,
-              icon: item.icon,
-              selected: item.id == _section,
+              label: section.label,
+              icon: section.icon,
+              selected: section == _section,
               onTap: () => setState(() {
-                _section = item.id;
+                _section = section;
                 _compactOpen = true;
               }),
             ),
@@ -244,191 +269,304 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  List<Widget> _sectionChildren(BuildContext context) {
-    switch (_section) {
+  /// 把当前章拆成「小节」。
+  ///
+  /// 一个 pane = 屏幕上看得到的一整段（段头 + 一段设置卡）。这样分段不是为
+  /// 了排版好看，是为了第二栏那一列目录点得准：一段就是一个真实的跳转目标，
+  /// 点到「设备与歌词」就停在那一段的开头，而不是随便滚半屏。
+  ///
+  /// 统一在出口过滤 `visible`：小节列、段头、搜索三处用的是同一份列表，
+  /// 在这里滤一次，就不会出现"列里有一项、正文里没这段"的死链。
+  List<SettingsPane> _panesOf(BuildContext context) =>
+      _panesOfSection(_section, context);
+
+  /// 取某一章的小节（已滤掉当前平台没内容的段）。
+  List<SettingsPane> _panesOfSection(
+    SettingsSection section,
+    BuildContext context,
+  ) {
+    return _rawPanesOf(section, context).where((pane) => pane.visible).toList();
+  }
+
+  /// 全设置搜索。
+  ///
+  /// 口径是**跨九章找**（用户 2027-01-01 的原话：像手机系统设置顶上那个搜索框），
+  /// 不是只在当前这一章里翻 —— 在「音源」章搜「双击」也该能找到「播放行为」。
+  /// 命中后点一下，外壳切到那一章、搜索词留着，正文就落在命中段上。
+  List<SettingsSearchHit> _searchAll(BuildContext context, String query) {
+    final q = query.trim();
+    if (q.isEmpty) return const <SettingsSearchHit>[];
+    final hits = <SettingsSearchHit>[];
+    for (final section in SettingsSection.values) {
+      final panes = _panesOfSection(section, context);
+      for (var i = 0; i < panes.length; i++) {
+        if (panes[i].matches(q)) {
+          hits.add(
+            SettingsSearchHit(
+              section: section,
+              chapter: section.label,
+              pane: panes[i],
+              soleInChapter: panes.length == 1,
+            ),
+          );
+        }
+      }
+    }
+    return hits;
+  }
+
+  List<SettingsPane> _rawPanesOf(
+    SettingsSection section,
+    BuildContext context,
+  ) {
+    switch (section) {
       case SettingsSection.source:
-        return _sourceSectionChildren(context);
+        return _sourcePanes();
       case SettingsSection.play:
-        return _playSectionChildren(context);
+        return _playPanes(context);
       case SettingsSection.lyric:
-        return _lyricSectionChildren(context);
+        return _lyricPanes(context);
       case SettingsSection.appearance:
-        return _appearanceSectionChildren(context);
+        return _appearancePanes(context);
       case SettingsSection.local:
-        return _localSectionChildren(context);
+        return _localPanes(context);
       case SettingsSection.storage:
-        return _storageSectionChildren(context);
+        return _storagePanes(context);
       case SettingsSection.sync:
-        return const [SyncSettingsBlock()];
+        return const [
+          SettingsPane(
+            id: 'sync.all',
+            label: '本地库与云端',
+            keywords: ['同步', 'webdav', '云端', '备份', '合并', '上传', '下载', '冲突', '地址', '密码', '服务器', '坚果云'],
+            children: [SyncSettingsBlock()],
+          ),
+        ];
       case SettingsSection.diagnostics:
-        return _diagnosticsSectionChildren(context);
+        return const [
+          SettingsPane(
+            id: 'diag.all',
+            label: '诊断与日志',
+            keywords: ['诊断', '日志', '导出', '崩溃', '异常', '报错', '排查'],
+            children: [DiagnosticsBlock()],
+          ),
+        ];
       case SettingsSection.about:
-        return _aboutSectionChildren(context);
+        return _aboutPanes();
     }
   }
 
   // ---------------------------------------------------------------- 音源
 
-  List<Widget> _sourceSectionChildren(BuildContext context) {
-    // 音源是本页唯一有实质操作的板块，直接内嵌在右栏，不再往第三层跳。
-    return const [SourcesPage(embedded: true)];
+  List<SettingsPane> _sourcePanes() {
+    return const [
+      SettingsPane(
+        id: 'source.all',
+        label: '音源与插件',
+        keywords: ['音源', '插件', '导入', '添加', '洛雪', '优先级', '启停', '状态', '链接', 'url', '粘贴', '检测', '更新'],
+        children: [SourcesPage(embedded: true)],
+      ),
+    ];
   }
 
   // ---------------------------------------------------------------- 播放
 
-  List<Widget> _playSectionChildren(BuildContext context) {
+  List<SettingsPane> _playPanes(BuildContext context) {
     return [
-      SettingsCard(
+      SettingsPane(
+        id: 'play.behavior',
+        label: '播放行为',
+        keywords: ['单击', '双击', '点击', '启动', '自动播放', '恢复'],
         children: [
-          // 桌面端默认双击播放（防误触），这一行是把它改回单击播放的开关。
-          ListenableBuilder(
-            listenable: PlaybackTapSettings.instance.singleTapPlay,
-            builder: (context, _) {
-              final settings = PlaybackTapSettings.instance;
-              final single = settings.singleTapPlay.value;
-              return SettingsSwitchTile(
-                icon: Icons.touch_app_rounded,
-                title: '单击播放',
-                subtitle: defaultTargetPlatform == TargetPlatform.android ||
-                        defaultTargetPlatform == TargetPlatform.iOS
-                    ? '移动端始终单击播放；这一项只影响桌面端'
-                    : (single
-                          ? '单击即播放；关掉后改为双击播放，单击只选中这一行'
-                          : '当前为双击播放，单击只选中这一行；打开后点一下就播'),
-                value: single,
-                onChanged: (value) async {
-                  await settings.setSingleTapPlay(value);
-                  if (context.mounted) {
-                    Toast.success(value ? '已改为单击播放' : '已改为双击播放');
-                  }
+          SettingsCard(
+            children: [
+              // 桌面端默认双击播放（防误触），这一行是把它改回单击播放的开关。
+              ListenableBuilder(
+                listenable: PlaybackTapSettings.instance.singleTapPlay,
+                builder: (context, _) {
+                  final settings = PlaybackTapSettings.instance;
+                  final single = settings.singleTapPlay.value;
+                  return SettingsSwitchTile(
+                    icon: Icons.touch_app_rounded,
+                    title: '单击播放',
+                    subtitle:
+                        defaultTargetPlatform == TargetPlatform.android ||
+                            defaultTargetPlatform == TargetPlatform.iOS
+                        ? '移动端始终单击播放；这一项只影响桌面端'
+                        : (single
+                              ? '单击即播放；关掉后改为双击播放，单击只选中这一行'
+                              : '当前为双击播放，单击只选中这一行；打开后点一下就播'),
+                    value: single,
+                    onChanged: (value) async {
+                      await settings.setSingleTapPlay(value);
+                      if (context.mounted) {
+                        Toast.success(value ? '已改为单击播放' : '已改为双击播放');
+                      }
+                    },
+                  );
                 },
-              );
-            },
-          ),
-          const SettingsDivider(),
-          SettingsTile(
-            icon: Icons.high_quality_rounded,
-            title: '音质',
-            subtitle: player.audioQuality.label,
-            onTap: () => _selectDefaultAudioQuality(context),
-          ),
-          const SettingsDivider(),
-          SettingsSwitchTile(
-            icon: Icons.auto_awesome_rounded,
-            title: '智能音质',
-            subtitle: '所选音质不可用时尝试较低档位',
-            value: player.smartQualityEnabled,
-            onChanged: player.setSmartQualityEnabled,
-          ),
-          if (player.isAudioSessionControlsSupported) ...[
-            const SettingsDivider(),
-            SettingsSwitchTile(
-              icon: Icons.network_check_rounded,
-              title: '移动网络节省流量',
-              subtitle: '使用移动网络时，在线音质最高 320K',
-              value: player.adaptiveQualityEnabled,
-              onChanged: player.setAdaptiveQualityEnabled,
-            ),
-            const SettingsDivider(),
-            SettingsSwitchTile(
-              icon: Icons.bluetooth_rounded,
-              title: '限制蓝牙音质',
-              subtitle: '使用蓝牙输出时，在线音质最高 320K',
-              value: !player.allowLosslessOnBluetooth,
-              onChanged: (limit) => player.setAllowLosslessOnBluetooth(!limit),
-            ),
-          ],
-          const SettingsDivider(),
-          SettingsTile(
-            icon: Icons.power_settings_new_rounded,
-            title: '启动时',
-            subtitle: _startupBehaviorLabel(player),
-            onTap: () => _selectStartupBehavior(context),
-          ),
-          if (player.isAudioSessionControlsSupported) ...[
-            const SettingsDivider(),
-            SettingsSwitchTile(
-              icon: Icons.bluetooth_audio_rounded,
-              title: '连接新音频设备自动播放',
-              subtitle: '连接蓝牙或耳机时自动恢复播放',
-              value: player.autoPlayOnDeviceConnected,
-              onChanged: player.setAutoPlayOnDeviceConnected,
-            ),
-          ],
-          if (player.isBluetoothLyricsSupported) ...[
-            const SettingsDivider(),
-            SettingsSwitchTile(
-              icon: Icons.directions_car_rounded,
-              title: '车载蓝牙歌词',
-              subtitle: '通过蓝牙媒体标题同步实时歌词，也支持车载歌词 App',
-              value: player.bluetoothLyricsEnabled,
-              onChanged: player.setBluetoothLyricsEnabled,
-            ),
-            if (player.bluetoothLyricsEnabled) ...[
+              ),
               const SettingsDivider(),
-              SettingsSwitchTile(
-                icon: Icons.watch_rounded,
-                title: '蓝牙标题显示歌词',
-                subtitle: '普通车机、手环需开启；关闭后媒体标题显示歌名',
-                value: player.bluetoothLyricsTitleSyncEnabled,
-                onChanged: player.setBluetoothLyricsTitleSyncEnabled,
+              SettingsTile(
+                icon: Icons.power_settings_new_rounded,
+                title: '启动时',
+                subtitle: _startupBehaviorLabel(player),
+                onTap: () => _selectStartupBehavior(context),
               ),
             ],
-          ],
-          if (player.isAudioEffectsSupported) ...[
-            const SettingsDivider(),
-            SettingsTile(
-              icon: Icons.graphic_eq_rounded,
-              title: '音效',
-              subtitle: player.audioEffectsLabel,
-              onTap: () =>
-                  showAudioEffectsSheet(context: context, player: player),
-            ),
-            const SettingsDivider(),
-            SettingsSwitchTile(
-              icon: Icons.volume_up_rounded,
-              title: '音量均衡',
-              subtitle: '降低各首歌曲音量差异，自动控制音量',
-              value: player.volumeNormalizationEnabled,
-              onChanged: (value) async {
-                final ok = await player.setVolumeNormalizationEnabled(value);
-                if (!ok && value && context.mounted) {
-                  Toast.info('当前设备或系统版本暂不支持音量均衡');
-                }
-              },
-            ),
-          ],
-          if (player.isKeepScreenOnSupported) ...[
-            const SettingsDivider(),
-            SettingsSwitchTile(
-              icon: Icons.stay_current_portrait_rounded,
-              title: defaultTargetPlatform == TargetPlatform.macOS
-                  ? '播放页面阻止屏幕休眠'
-                  : '播放页面保持屏幕常亮',
-              subtitle: defaultTargetPlatform == TargetPlatform.macOS
-                  ? '开启后打开全屏播放页时阻止显示器自动休眠'
-                  : '开启后全屏播放页保持常亮，关闭后跟随系统自动休眠',
-              value: player.keepScreenOnEnabled,
-              onChanged: player.setKeepScreenOnEnabled,
-            ),
-          ],
+          ),
         ],
       ),
-      if (player.isAudioSessionControlsSupported) ...[
-        const SizedBox(height: 22),
-        // 打断机制直接铺在同一栏里，不再跳第三层页面。
-        AudioInterruptionSettingsPage(player: player, embedded: true),
-      ],
-      const SizedBox(height: 22),
-      SettingsCard(
+      SettingsPane(
+        id: 'play.quality',
+        label: '音质与音效',
+        keywords: ['音质', '码率', '无损', '高品质', '音效', '均衡', '流量', '蓝牙', '320', 'flac', 'ape', 'wav', 'hires', '试听'],
         children: [
-          SettingsTile(
-            icon: Icons.crop_square_rounded,
-            title: '关闭窗口时',
-            subtitle: _closeBehavior == null
-                ? '读取中…'
-                : CloseBehaviorStore.labelOf(_closeBehavior!),
-            onTap: _selectCloseBehavior,
+          SettingsCard(
+            children: [
+              SettingsTile(
+                icon: Icons.high_quality_rounded,
+                title: '音质',
+                subtitle: player.audioQuality.label,
+                onTap: () => _selectDefaultAudioQuality(context),
+              ),
+              const SettingsDivider(),
+              SettingsSwitchTile(
+                icon: Icons.auto_awesome_rounded,
+                title: '智能音质',
+                subtitle: '所选音质不可用时尝试较低档位',
+                value: player.smartQualityEnabled,
+                onChanged: player.setSmartQualityEnabled,
+              ),
+              if (player.isAudioSessionControlsSupported) ...[
+                const SettingsDivider(),
+                SettingsSwitchTile(
+                  icon: Icons.network_check_rounded,
+                  title: '移动网络节省流量',
+                  subtitle: '使用移动网络时，在线音质最高 320K',
+                  value: player.adaptiveQualityEnabled,
+                  onChanged: player.setAdaptiveQualityEnabled,
+                ),
+                const SettingsDivider(),
+                SettingsSwitchTile(
+                  icon: Icons.bluetooth_rounded,
+                  title: '限制蓝牙音质',
+                  subtitle: '使用蓝牙输出时，在线音质最高 320K',
+                  value: !player.allowLosslessOnBluetooth,
+                  onChanged: (limit) =>
+                      player.setAllowLosslessOnBluetooth(!limit),
+                ),
+              ],
+              if (player.isAudioEffectsSupported) ...[
+                const SettingsDivider(),
+                SettingsTile(
+                  icon: Icons.graphic_eq_rounded,
+                  title: '音效',
+                  subtitle: player.audioEffectsLabel,
+                  onTap: () =>
+                      showAudioEffectsSheet(context: context, player: player),
+                ),
+                const SettingsDivider(),
+                SettingsSwitchTile(
+                  icon: Icons.volume_up_rounded,
+                  title: '音量均衡',
+                  subtitle: '降低各首歌曲音量差异，自动控制音量',
+                  value: player.volumeNormalizationEnabled,
+                  onChanged: (value) async {
+                    final ok = await player.setVolumeNormalizationEnabled(
+                      value,
+                    );
+                    if (!ok && value && context.mounted) {
+                      Toast.info('当前设备或系统版本暂不支持音量均衡');
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+      SettingsPane(
+        id: 'play.device',
+        label: '设备与歌词',
+        // 蓝牙/音频会话/常亮这三类开关都只在移动端成立，桌面端整段没有内容，
+        // 直接不列这一段（否则正文会留一个空段头，小节列还多一项死链）。
+        visible:
+            player.isAudioSessionControlsSupported ||
+            player.isBluetoothLyricsSupported ||
+            player.isKeepScreenOnSupported,
+        keywords: ['蓝牙', '耳机', '车载', '歌词', '常亮', '休眠', '自动播放'],
+        children: [
+          SettingsCard(
+            children: [
+              if (player.isAudioSessionControlsSupported) ...[
+                SettingsSwitchTile(
+                  icon: Icons.bluetooth_audio_rounded,
+                  title: '连接新音频设备自动播放',
+                  subtitle: '连接蓝牙或耳机时自动恢复播放',
+                  value: player.autoPlayOnDeviceConnected,
+                  onChanged: player.setAutoPlayOnDeviceConnected,
+                ),
+                if (player.isBluetoothLyricsSupported) const SettingsDivider(),
+              ],
+              if (player.isBluetoothLyricsSupported) ...[
+                SettingsSwitchTile(
+                  icon: Icons.directions_car_rounded,
+                  title: '车载蓝牙歌词',
+                  subtitle: '通过蓝牙媒体标题同步实时歌词，也支持车载歌词 App',
+                  value: player.bluetoothLyricsEnabled,
+                  onChanged: player.setBluetoothLyricsEnabled,
+                ),
+                if (player.bluetoothLyricsEnabled) ...[
+                  const SettingsDivider(),
+                  SettingsSwitchTile(
+                    icon: Icons.watch_rounded,
+                    title: '蓝牙标题显示歌词',
+                    subtitle: '普通车机、手环需开启；关闭后媒体标题显示歌名',
+                    value: player.bluetoothLyricsTitleSyncEnabled,
+                    onChanged: player.setBluetoothLyricsTitleSyncEnabled,
+                  ),
+                ],
+              ],
+              if (player.isKeepScreenOnSupported) ...[
+                const SettingsDivider(),
+                SettingsSwitchTile(
+                  icon: Icons.stay_current_portrait_rounded,
+                  title: defaultTargetPlatform == TargetPlatform.macOS
+                      ? '播放页面阻止屏幕休眠'
+                      : '播放页面保持屏幕常亮',
+                  subtitle: defaultTargetPlatform == TargetPlatform.macOS
+                      ? '开启后打开全屏播放页时阻止显示器自动休眠'
+                      : '开启后全屏播放页保持常亮，关闭后跟随系统自动休眠',
+                  value: player.keepScreenOnEnabled,
+                  onChanged: player.setKeepScreenOnEnabled,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+      SettingsPane(
+        id: 'play.window',
+        // 桌面端没有来电/音频打断，这一段只剩「关闭窗口时」，
+        // 段名就别再承诺"打断"了。
+        label: player.isAudioSessionControlsSupported ? '打断与窗口' : '窗口',
+        keywords: ['打断', '来电', '窗口', '关闭', '最小化', '托盘', '退出'],
+        children: [
+          if (player.isAudioSessionControlsSupported)
+            AudioInterruptionSettingsPage(player: player, embedded: true),
+          if (player.isAudioSessionControlsSupported)
+            const SizedBox(height: 12),
+          SettingsCard(
+            children: [
+              SettingsTile(
+                icon: Icons.crop_square_rounded,
+                title: '关闭窗口时',
+                subtitle: _closeBehavior == null
+                    ? '读取中…'
+                    : CloseBehaviorStore.labelOf(_closeBehavior!),
+                onTap: _selectCloseBehavior,
+              ),
+            ],
           ),
         ],
       ),
@@ -437,127 +575,214 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // ---------------------------------------------------------------- 歌词
 
-  List<Widget> _lyricSectionChildren(BuildContext context) {
+  List<SettingsPane> _lyricPanes(BuildContext context) {
     return [
-      SettingsCard(
+      SettingsPane(
+        id: 'lyric.display',
+        label: '歌词显示',
+        keywords: ['歌词', '桌面歌词', '状态栏', '悬浮窗', '延迟', '对齐', '同步', '逐字', '偏移', '字体', '大小'],
         children: [
-          if (player.isDesktopLyricsSupported) ...[
-            SettingsSwitchTile(
-              icon: Icons.lyrics_rounded,
-              title: defaultTargetPlatform == TargetPlatform.macOS
-                  ? '状态栏歌词'
-                  : '桌面歌词',
-              subtitle: defaultTargetPlatform == TargetPlatform.macOS
-                  ? '在系统顶部菜单栏实时显示当前歌词与快捷播控'
-                  : '在其他应用上方显示歌词悬浮窗',
-              value: player.desktopLyricsEnabled,
-              onChanged: (value) async {
-                await player.setDesktopLyricsEnabled(value);
-                if (!value || !context.mounted) return;
-                if (!player.desktopLyricsEnabled) {
-                  Toast.error('需要悬浮窗权限才能使用桌面歌词');
-                  return;
-                }
-                // 仅在用户主动开启悬浮歌词后申请解锁通知。拒绝也可从设置解锁。
-                if (defaultTargetPlatform == TargetPlatform.android) {
-                  try {
-                    await Permission.notification.request();
-                  } on PlatformException catch (error) {
-                    debugPrint('桌面歌词通知授权未完成: ${error.code}');
-                  }
-                }
-              },
-            ),
-            const SettingsDivider(),
-          ],
-          SettingsTile(
-            icon: Icons.timer_outlined,
-            title: '歌词延迟',
-            subtitle: _lyricOffsetLabel(player.lyricOffsetMs),
-            onTap: () => _selectLyricOffset(context, player),
+          SettingsCard(
+            children: [
+              if (player.isDesktopLyricsSupported) ...[
+                SettingsSwitchTile(
+                  icon: Icons.lyrics_rounded,
+                  title: defaultTargetPlatform == TargetPlatform.macOS
+                      ? '状态栏歌词'
+                      : '桌面歌词',
+                  subtitle: defaultTargetPlatform == TargetPlatform.macOS
+                      ? '在系统顶部菜单栏实时显示当前歌词与快捷播控'
+                      : '在其他应用上方显示歌词悬浮窗',
+                  value: player.desktopLyricsEnabled,
+                  onChanged: (value) async {
+                    await player.setDesktopLyricsEnabled(value);
+                    if (!value || !context.mounted) return;
+                    if (!player.desktopLyricsEnabled) {
+                      Toast.error('需要悬浮窗权限才能使用桌面歌词');
+                      return;
+                    }
+                    // 仅在用户主动开启悬浮歌词后申请解锁通知。拒绝也可从设置解锁。
+                    if (defaultTargetPlatform == TargetPlatform.android) {
+                      try {
+                        await Permission.notification.request();
+                      } on PlatformException catch (error) {
+                        debugPrint('桌面歌词通知授权未完成: ${error.code}');
+                      }
+                    }
+                  },
+                ),
+                const SettingsDivider(),
+              ],
+              SettingsTile(
+                icon: Icons.timer_outlined,
+                title: '歌词延迟',
+                subtitle: _lyricOffsetLabel(player.lyricOffsetMs),
+                onTap: () => _selectLyricOffset(context, player),
+              ),
+            ],
           ),
         ],
       ),
-      if (player.desktopLyricsEnabled &&
-          player.isDesktopLyricsStyleSupported) ...[
-        const SizedBox(height: 22),
-        // 桌面歌词的透明度、颜色、锁定位置直接铺在右栏，不再跳页。
-        DesktopLyricsSettingsPage(player: player, embedded: true),
-      ],
+      if (player.desktopLyricsEnabled && player.isDesktopLyricsStyleSupported)
+        SettingsPane(
+          id: 'lyric.style',
+          label: '桌面歌词外观',
+          keywords: ['透明度', '颜色', '字号', '锁定', '位置', '字体'],
+          children: [DesktopLyricsSettingsPage(player: player, embedded: true)],
+        ),
     ];
   }
 
   // ---------------------------------------------------------------- 外观
 
-  List<Widget> _appearanceSectionChildren(BuildContext context) {
-    // 外观内容整块内嵌：主题、字体、屏幕布局、视觉特效都在这一栏里调完。
-    return [
-      AppearanceSettingsPage(theme: theme, player: player, embedded: true),
-      const SizedBox(height: 22),
-      // 配色方案、全局背景图也铺在这一栏，不再跳「个性化」页。
-      PersonalizationSettingsPage(
-        themeController: theme,
+  List<SettingsPane> _appearancePanes(BuildContext context) {
+    // 四节 = 外观页里的三段（主题与配色 / 屏幕与布局 / 视觉特效）+ 配色与背景。
+    // 段头由三栏的 `_PaneBlock` 画，所以块内那行大标题要收起来（否则一层套一层）。
+    Widget group(AppearanceGroup g) => SettingsPaneHeaderScope(
+      hidden: true,
+      child: AppearanceSettingsPage(
+        theme: theme,
+        player: player,
         embedded: true,
-        showThemeMode: false,
+        group: g,
+      ),
+    );
+    return [
+      SettingsPane(
+        id: 'appearance.theme',
+        label: '外观模式与字体',
+        keywords: ['主题', '深色', '浅色', '夜间', '白天', '外观模式', '字体', '字号', '月亮', '日夜'],
+        children: [group(AppearanceGroup.theme)],
+      ),
+      SettingsPane(
+        id: 'appearance.layout',
+        label: '屏幕与布局',
+        keywords: ['标题栏', '窗口', '三圆点', '方块', '布局', '横屏', '圆角'],
+        visible: defaultTargetPlatform == TargetPlatform.windows || kIsWeb,
+        children: [group(AppearanceGroup.layout)],
+      ),
+      SettingsPane(
+        id: 'appearance.effects',
+        label: '视觉特效',
+        keywords: ['特效', '模糊', '景深', '玻璃', '动效', '过渡', '封面', '掉帧', '性能'],
+        children: [group(AppearanceGroup.effects)],
+      ),
+      SettingsPane(
+        id: 'appearance.color',
+        label: '配色与背景',
+        keywords: ['配色', '颜色', '背景', '背景图', '壁纸', '渐变', '皮肤'],
+        children: [
+          // 块内自带一行「配色方案」大标题；段头已经写了「配色与背景」，
+          // 再叠一行 20px 就把层级反了（2027-01-01 三栏版实测）。
+          SettingsPaneHeaderScope(
+            hidden: true,
+            child: PersonalizationSettingsPage(
+              themeController: theme,
+              embedded: true,
+              showThemeMode: false,
+            ),
+          ),
+        ],
       ),
     ];
   }
 
-  // ---------------------------------------------------------------- 本地与下载
+  // ---------------------------------------------------------------- 下载
 
-  List<Widget> _localSectionChildren(BuildContext context) {
+  List<SettingsPane> _localPanes(BuildContext context) {
     final dl = downloads;
     if (kIsWeb || dl == null) {
-      return [
-        const SettingsCard(
+      return const [
+        SettingsPane(
+          id: 'local.unsupported',
+          label: '下载',
+          keywords: ['下载', '目录', '文件名', '歌词', 'flac', '格式', '音质'],
           children: [
-            SettingsTile(
-              icon: Icons.download_outlined,
-              title: '下载',
-              subtitle: '当前环境不支持下载设置',
-              onTap: null,
+            SettingsCard(
+              children: [
+                SettingsTile(
+                  icon: Icons.download_outlined,
+                  title: '下载',
+                  subtitle: '当前环境不支持下载设置',
+                  onTap: null,
+                ),
+              ],
             ),
           ],
         ),
       ];
     }
-    // 本地音乐已经在主界面「本地音乐」页里，设置里不再重复铺一遍，只留下载相关。
-    return [_DownloadsSettingsBlock(downloads: dl)];
+    return [
+      SettingsPane(
+        id: 'local.all',
+        label: '下载与文件',
+        keywords: ['下载', '目录', '路径', '文件名', '歌词', '占用', '开关', 'flac', '格式', '音质', '命名', '保存'],
+        children: [
+          // 块内自带一行「下载」标题；这一章在正文顶上已经写了章名「下载」，
+          // 再写一遍就是两行同名（三栏版实测）。这里让块内的标题自己收起来。
+          SettingsPaneHeaderScope(
+            hidden: true,
+            child: _DownloadsSettingsBlock(downloads: dl),
+          ),
+        ],
+      ),
+    ];
   }
 
   // ---------------------------------------------------------------- 存储
 
-  List<Widget> _storageSectionChildren(BuildContext context) {
+  List<SettingsPane> _storagePanes(BuildContext context) {
     if (kIsWeb) {
       return [
-        SettingsCard(
+        SettingsPane(
+          id: 'storage.web',
+          label: '缓存',
+          keywords: ['缓存', '空间', '清理'],
           children: [
-            const SettingsTile(
-              icon: Icons.cloud_off_rounded,
-              title: 'Web 预览版没有本地缓存',
-              subtitle: '缓存、日志与诊断都在桌面端可用',
-              onTap: null,
+            SettingsCard(
+              children: [
+                const SettingsTile(
+                  icon: Icons.cloud_off_rounded,
+                  title: 'Web 预览版没有本地缓存',
+                  subtitle: '缓存、日志与诊断都在桌面端可用',
+                  onTap: null,
+                ),
+              ],
             ),
           ],
         ),
       ];
     }
-    // 缓存占用与清理直接铺在右栏，不再弹「缓存管理」。
-    return [_CacheSettingsBlock(cache: cache, downloads: downloads)];
-  }
-
-  // ---------------------------------------------------------------- 诊断
-
-  List<Widget> _diagnosticsSectionChildren(BuildContext context) {
-    return const [DiagnosticsBlock()];
+    return [
+      SettingsPane(
+        id: 'storage.all',
+        label: '缓存占用',
+        keywords: ['缓存', '占用', '清理', '上限', '空间', '大小', '文件', '缩略图'],
+        children: [
+          SettingsPaneHeaderScope(
+            hidden: true,
+            child: _CacheSettingsBlock(cache: cache, downloads: downloads),
+          ),
+        ],
+      ),
+    ];
   }
 
   // ---------------------------------------------------------------- 关于
 
-  List<Widget> _aboutSectionChildren(BuildContext context) {
-    // 顶部那张「关于 Cielora / 开源许可」双行卡与下面的品牌卡内容重复，删掉。
-    return [SizedBox(height: 660, child: AboutPage(api: api))];
+  List<SettingsPane> _aboutPanes() {
+    return [
+      SettingsPane(
+        id: 'about.all',
+        label: '关于 Cielora',
+        keywords: ['关于', '版本', '更新', '开源', '许可', '致谢', '反馈'],
+        children: [SizedBox(height: 660, child: AboutPage(api: api))],
+      ),
+    ];
   }
+
+  /// 当前章的显示名（章标题、小节列表头共用）。
+  String get _chapterLabel => _section.label;
 
   String _startupBehaviorLabel(PlayerController player) {
     if (player.resumeLastPlaylistOnStartupEnabled) return '恢复上次播放列表';

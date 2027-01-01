@@ -3,6 +3,32 @@ import 'package:flutter/material.dart';
 import '../design_tokens.dart';
 import 'app_section.dart';
 
+/// 「这一段已经由外层画过标题了，块内别再画一遍」的标记。
+///
+/// 2027-01-01 设置页改三栏后，段头由外层的 `_PaneBlock` 统一画。可各个设置块
+/// 内部原来都自带一行 `SettingsSectionHeader`，两行一模一样的字会上下叠着出现
+/// （实测「下载」「下载」「启用下载」三处重复）。与其改七个块的构造参数、
+/// 在各处传一个 showHeader，不如让标题自己感知：外层一包，块内的就自动收起来。
+class SettingsPaneHeaderScope extends InheritedWidget {
+  const SettingsPaneHeaderScope({
+    super.key,
+    required this.hidden,
+    required super.child,
+  });
+
+  final bool hidden;
+
+  static bool hiddenOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<SettingsPaneHeaderScope>()
+          ?.hidden ??
+      false;
+
+  @override
+  bool updateShouldNotify(SettingsPaneHeaderScope oldWidget) =>
+      oldWidget.hidden != hidden;
+}
+
 /// 设置页分区标题。
 class SettingsSectionHeader extends StatelessWidget {
   const SettingsSectionHeader({super.key, required this.title});
@@ -11,6 +37,7 @@ class SettingsSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (SettingsPaneHeaderScope.hiddenOf(context)) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: AppSectionHeader(title: title),

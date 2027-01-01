@@ -34,6 +34,8 @@ class ShellTopBar extends StatefulWidget {
     this.innerTitle,
     this.onNavBack,
     this.onNavForward,
+    this.settingsMode = false,
+    this.onSearchChanged,
   });
 
   final TextEditingController searchController;
@@ -62,6 +64,15 @@ class ShellTopBar extends StatefulWidget {
   /// 左块「›」：结果页快照还在但人已经退出来了 → 零请求回到结果页。
   /// 为 null 时按钮压暗不可点。
   final VoidCallback? onNavForward;
+
+  /// 设置态（2027-01-01 设置页改版）：
+  /// - 齿轮不再画（用户点完就站在那，入口已经"用掉了"）；
+  /// - 月亮右移占掉齿轮的格位，和窗口三键贴成一条，右块宽度一点不变；
+  /// - 搜索框的语义换成「搜索设置项」，边输边筛，回车不触发任何请求。
+  final bool settingsMode;
+
+  /// 设置态里搜索词变化（不 trim、不回车，原样交给外壳筛小节）。
+  final ValueChanged<String>? onSearchChanged;
 
   @override
   State<ShellTopBar> createState() => _ShellTopBarState();
@@ -133,7 +144,8 @@ class _ShellTopBarState extends State<ShellTopBar> {
     final windowWidth = MediaQuery.sizeOf(context).width;
     final rightBlockWidth = _rightBlockWidth();
     // 中间留空至少 24：三块玻璃之间必须有缝，缝就是「分层」的证据。
-    final available = windowWidth -
+    final available =
+        windowWidth -
         LayoutSkeleton.topBrandBlockWidth -
         rightBlockWidth -
         LayoutSkeleton.shellGlassInset * 2 -
@@ -221,10 +233,19 @@ class _ShellTopBarState extends State<ShellTopBar> {
                           : Icons.dark_mode_rounded,
                       onTap: widget.onToggleBrightness,
                     ),
-                    _TopIconButton(
-                      tooltip: '设置',
-                      icon: Icons.settings_outlined,
-                      onTap: widget.onOpenSettings,
+                    // 设置态齿轮收起：整块宽度动画到 0，月亮顺势右移，
+                    // 和三键贴成一排（用户 2027-01-01 要的就是这个效果）。
+                    AnimatedSize(
+                      duration: AppMotion.normal,
+                      curve: AppMotion.ease,
+                      alignment: Alignment.centerLeft,
+                      child: widget.settingsMode
+                          ? const SizedBox(width: 0, height: 0)
+                          : _TopIconButton(
+                              tooltip: '设置',
+                              icon: Icons.settings_outlined,
+                              onTap: widget.onOpenSettings,
+                            ),
                     ),
                     // 三圆点自带 16 的左距与 12 的右距，正好当玻璃块的内边距。
                     const WindowControls(
@@ -260,10 +281,7 @@ class _ShellTopBarState extends State<ShellTopBar> {
     return SizedBox(
       width: width,
       height: LayoutSkeleton.topGlassHeight,
-      child: ShellGlassPanel(
-        radius: pill ? AppRadius.pill : 14,
-        child: child,
-      ),
+      child: ShellGlassPanel(radius: pill ? AppRadius.pill : 14, child: child),
     );
   }
 
@@ -301,78 +319,89 @@ class _ShellTopBarState extends State<ShellTopBar> {
       children: [
         // 单框：一个输入框就是一个整体，聚焦时左侧图标让位给光标。
         _leadingOfSearchField(context),
-            Expanded(
-              child: Focus(
-                // 回车提交的双保险：TextField 的 onSubmitted 偶尔拿不到
-                // （输入法组合态、桌面上某些键盘来源），这里在输入框上一层
-                // 直接收 Enter 键事件，两条路谁先到谁提交，重复由去重兜住。
-                onKeyEvent: (node, event) {
-                  final key = event.logicalKey;
-                  if (event is KeyDownEvent &&
-                      (key == LogicalKeyboardKey.enter ||
-                          key == LogicalKeyboardKey.numpadEnter)) {
-                    _submitFromKeyboard();
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: TextField(
-                  controller: widget.searchController,
-                  focusNode: widget.searchFocusNode,
-                  textInputAction: TextInputAction.search,
-                  // 点了只聚焦、只让光标闪；内容区一点不动。
-                  onSubmitted: (_) => _submitFromKeyboard(),
-                  style: textTheme.bodyMedium?.copyWith(fontSize: 13),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    // 三个状态都要显式关掉描边：只写 border 时，聚焦态会退回
-                    // 主题里的 focusedBorder，在胶囊里画出一个「框套框」。
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    // 玻璃块本身就是底：这里必须显式关掉 Material 的填充，
-                    // 否则会盖出一个深色圆角方块，把玻璃打回「输入框贴纸」。
-                    filled: false,
-                    contentPadding: EdgeInsets.zero,
-                    hintText: _focused ? '' : AppLocalizations.of(context).searchHint,
-                    hintStyle: textTheme.bodyMedium?.copyWith(
-                      fontSize: 13,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+        Expanded(
+          child: Focus(
+            // 回车提交的双保险：TextField 的 onSubmitted 偶尔拿不到
+            // （输入法组合态、桌面上某些键盘来源），这里在输入框上一层
+            // 直接收 Enter 键事件，两条路谁先到谁提交，重复由去重兜住。
+            onKeyEvent: (node, event) {
+              // 设置态里回车没有任何意义（结果已经在边输边筛了），
+              // 直接放过去，别让"按回车"看起来像做了什么。
+              if (widget.settingsMode) return KeyEventResult.ignored;
+              final key = event.logicalKey;
+              if (event is KeyDownEvent &&
+                  (key == LogicalKeyboardKey.enter ||
+                      key == LogicalKeyboardKey.numpadEnter)) {
+                _submitFromKeyboard();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: TextField(
+              controller: widget.searchController,
+              focusNode: widget.searchFocusNode,
+              textInputAction: TextInputAction.search,
+              // 点了只聚焦、只让光标闪；内容区一点不动。
+              onSubmitted: widget.settingsMode
+                  ? null
+                  : (_) => _submitFromKeyboard(),
+              onChanged: widget.onSearchChanged,
+              style: textTheme.bodyMedium?.copyWith(fontSize: 13),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                // 三个状态都要显式关掉描边：只写 border 时，聚焦态会退回
+                // 主题里的 focusedBorder，在胶囊里画出一个「框套框」。
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                // 玻璃块本身就是底：这里必须显式关掉 Material 的填充，
+                // 否则会盖出一个深色圆角方块，把玻璃打回「输入框贴纸」。
+                filled: false,
+                contentPadding: EdgeInsets.zero,
+                hintText: _focused
+                    ? ''
+                    : (widget.settingsMode
+                          ? '${AppLocalizations.of(context).settingsSearchHint}…'
+                          : AppLocalizations.of(context).searchHint),
+                hintStyle: textTheme.bodyMedium?.copyWith(
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
             ),
-            // 有文字才出「✕ 清空」：一下清干净，不用一路退格
-            // （线稿 2026-12-29：清空 24 在确认 28 左边，间距 4）。
-            AnimatedSize(
-              duration: AppMotion.fast,
-              curve: AppMotion.ease,
-              child: _hasText
-                  ? Padding(
-                      padding: const EdgeInsets.only(
-                        right: LayoutSkeleton.searchClearGap,
-                      ),
-                      child: _SearchClearButton(onTap: _clearSearchText),
-                    )
-                  : const SizedBox(width: 0, height: 0),
-            ),
-            // 聚焦或已输入才出确认按钮；无文字时压暗不可点。
-            AnimatedSize(
-              duration: AppMotion.fast,
-              curve: AppMotion.ease,
-              child: (_focused || _hasText)
-                  ? Padding(
-                      padding: const EdgeInsets.only(right: 3),
-                      child: _SearchConfirmButton(
-                        onTap: _submitFromKeyboard,
-                        enabled: _hasText,
-                      ),
-                    )
-                  : const SizedBox(width: 0, height: 0),
-            ),
-            const SizedBox(width: LayoutSkeleton.spaceS),
+          ),
+        ),
+        // 有文字才出「✕ 清空」：一下清干净，不用一路退格
+        // （线稿 2026-12-29：清空 24 在确认 28 左边，间距 4）。
+        AnimatedSize(
+          duration: AppMotion.fast,
+          curve: AppMotion.ease,
+          child: _hasText
+              ? Padding(
+                  padding: const EdgeInsets.only(
+                    right: LayoutSkeleton.searchClearGap,
+                  ),
+                  child: _SearchClearButton(onTap: _clearSearchText),
+                )
+              : const SizedBox(width: 0, height: 0),
+        ),
+        // 聚焦或已输入才出确认按钮；无文字时压暗不可点。
+        // 设置态不要确认按钮：这里没有"提交"这个动作。
+        AnimatedSize(
+          duration: AppMotion.fast,
+          curve: AppMotion.ease,
+          child: (!widget.settingsMode && (_focused || _hasText))
+              ? Padding(
+                  padding: const EdgeInsets.only(right: 3),
+                  child: _SearchConfirmButton(
+                    onTap: _submitFromKeyboard,
+                    enabled: _hasText,
+                  ),
+                )
+              : const SizedBox(width: 0, height: 0),
+        ),
+        const SizedBox(width: LayoutSkeleton.spaceS),
       ],
     );
   }
@@ -673,4 +702,3 @@ class _BrandButtonState extends State<_BrandButton> {
     );
   }
 }
-

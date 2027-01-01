@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../design_tokens.dart';
 import '../widgets/app_section.dart';
+import '../widgets/settings_tiles.dart' show SettingsPaneHeaderScope;
 
 import '../../controllers/theme_controller.dart';
 import '../widgets/toast.dart';
@@ -570,6 +571,10 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 外层（设置页三栏）已经为这一段画过段头了，这里不再叠一行同名大标题。
+    if (SettingsPaneHeaderScope.hiddenOf(context)) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: AppSectionHeader(title: title),
