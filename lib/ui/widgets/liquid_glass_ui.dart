@@ -223,7 +223,19 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
       margin: widget.margin,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(widget.borderRadius),
-        boxShadow: AppShadow.cardOf(context),
+        boxShadow: hovered
+            // 批 3：悬停时阴影加深一档，配合下面那 2px 上移，
+            // 做出"卡被托起来一点"的手感，而不是原地放大。
+            ? [
+                ...AppShadow.cardOf(context),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: glass.shadow.a * 1.4),
+                  blurRadius: 30,
+                  spreadRadius: -12,
+                  offset: const Offset(0, 12),
+                ),
+              ]
+            : AppShadow.cardOf(context),
       ),
       child: hasBlur
           ? ClipRRect(
@@ -250,16 +262,89 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
           onTapCancel: _handleTapCancel,
           behavior: HitTestBehavior.translucent,
           child: AnimatedScale(
-            scale: _isPressed ? 0.982 : (hovered ? 1.006 : 1.0),
+            scale: _isPressed ? 0.982 : 1.0,
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            child: glassSurface,
+            // 批 3：hover 只上移 2px，不放大。放大是"变胖"，上移才是"被托起"。
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: hovered ? -2 : 0),
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              builder: (context, dy, child) =>
+                  Transform.translate(offset: Offset(0, dy), child: child),
+              child: glassSurface,
+            ),
           ),
         ),
       );
     }
 
     return glassSurface;
+  }
+}
+
+/// 可点卡片的悬停抬起：整块上移 2px、160ms easeOut，不放大。
+///
+/// 「放大」是变胖，「上移」才是被托起来——这是批 3 定下的口径。
+/// 只给卡片级的大块用；列表行不位移，只换底色。
+///
+/// 需要悬停时顺带改阴影/边框的，用 [builder] 而不是 [child]，
+/// 它会拿到当前是否悬停。
+class HoverLift extends StatefulWidget {
+  const HoverLift({
+    super.key,
+    this.child,
+    this.builder,
+    this.dy = 2,
+    this.enabled = true,
+    this.onHoverChanged,
+  }) : assert(child != null || builder != null, 'child 和 builder 至少给一个');
+
+  /// 内容。[builder] 为 null 时用它。
+  final Widget? child;
+
+  /// 拿到 hovered 后自己重建内容（想改阴影、边框亮度时用）。
+  final Widget Function(BuildContext context, bool hovered)? builder;
+
+  /// 上移多少像素。
+  final double dy;
+
+  final bool enabled;
+  final ValueChanged<bool>? onHoverChanged;
+
+  @override
+  State<HoverLift> createState() => _HoverLiftState();
+}
+
+class _HoverLiftState extends State<HoverLift> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (_hovered == value) return;
+    setState(() => _hovered = value);
+    widget.onHoverChanged?.call(value);
+  }
+
+  Widget _content(BuildContext context, bool hovered) =>
+      widget.builder?.call(context, hovered) ?? widget.child!;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return _content(context, false);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: _hovered ? -widget.dy : 0),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        builder: (context, offsetY, _) => Transform.translate(
+          offset: Offset(0, offsetY),
+          child: _content(context, _hovered),
+        ),
+      ),
+    );
   }
 }
 

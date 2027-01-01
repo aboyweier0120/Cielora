@@ -20,6 +20,8 @@ import '../../sources/catalog_aggregator.dart';
 import '../../sources/platform_keys.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
+import '../widgets/cover_palette.dart';
+import '../widgets/liquid_glass_ui.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/play_tap_area.dart';
 import '../widgets/toast.dart';
@@ -89,6 +91,9 @@ class _HomePageV2State extends State<HomePageV2> {
   String? _familiarCover;
   String? _hotCover;
   String? _newCover;
+
+  /// 批 3：从「每日推荐」当天封面取到的代表色，用来铺那张卡的主光场。
+  Color? _dailyGlow;
 
   bool get _feedReady => _feed != null && !_feed!.isEmpty;
 
@@ -163,6 +168,14 @@ class _HomePageV2State extends State<HomePageV2> {
         _hotCover = covers.hot;
         _newCover = covers.newBoard;
       });
+      // 光场颜色单独一次异步取：取色失败就不铺光，不阻塞首页出图。
+      final daily = covers.daily;
+      if (daily != null) {
+        CoverPalette.colorFor(daily).then((color) {
+          if (!mounted || color == null) return;
+          setState(() => _dailyGlow = color);
+        });
+      }
       if (feed.isEmpty && _feedRetry < 3) {
         _feedRetry++;
         Future.delayed(const Duration(seconds: 2), () {
@@ -377,7 +390,10 @@ class _HomePageV2State extends State<HomePageV2> {
   Future<_CardCovers> _resolveCardCovers(HomeFeed feed) async {
     final day = _dayKey();
     final sheetDeck = _dailyDeck(_collectionCoverPool(feed.sheets), day);
-    final likedDeck = _dailyDeck(_songCoverPool(LocalLibraryService.instance.likedSongs), day);
+    final likedDeck = _dailyDeck(
+      _songCoverPool(LocalLibraryService.instance.likedSongs),
+      day,
+    );
 
     SharedPreferences? prefs;
     try {
@@ -507,6 +523,7 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF8B9DB5),
                 ],
                 coverUrls: dailyCovers,
+                glowColor: _dailyGlow,
                 onTap: _openDaily,
                 onPlay: _playDaily,
               ),
@@ -613,9 +630,7 @@ class _HomePageV2State extends State<HomePageV2> {
     for (final entry in aliases.entries) {
       if (text.contains(entry.key)) return entry.value;
     }
-    final stripped = text
-        .replaceAll(RegExp(r'[（(][^）)]*[）)]'), '')
-        .trim();
+    final stripped = text.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim();
     return stripped.isEmpty ? text : stripped;
   }
 
@@ -691,6 +706,7 @@ class _PlayCardData {
     required this.caption,
     required this.colors,
     this.coverUrls = const <String>[],
+    this.glowColor,
     required this.onTap,
     required this.onPlay,
   });
@@ -714,6 +730,12 @@ class _PlayCardData {
   /// 拼成一条竖条墙，再压一层同色相的暗罩统一色调 —— 卡的语义没变，
   /// 只是卡面从"色块"变成"内容的取样"。
   final List<String> coverUrls;
+
+  /// 批 3：主光场的颜色（只有首页「每日推荐」这一张卡给值）。
+  ///
+  /// 从当天封面上取到的代表色，在卡背后铺一团柔光，让这张卡像是
+  /// 被一束从封面里透出来的光托着。其余两张卡传 null，就没有光。
+  final Color? glowColor;
 
   /// 点卡身：进页面，**不**起播（用户 2026-12-29 定稿）。
   final VoidCallback onTap;
@@ -766,14 +788,22 @@ class _PlayCardRow extends StatelessWidget {
   }
 }
 
-class _PlayCard extends StatelessWidget {
+class _PlayCard extends StatefulWidget {
   const _PlayCard({required this.data});
 
   final _PlayCardData data;
 
   @override
+  State<_PlayCard> createState() => _PlayCardState();
+}
+
+class _PlayCardState extends State<_PlayCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Material(
+    final data = widget.data;
+    final card = Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadius.lg),
       clipBehavior: Clip.antiAlias,
@@ -782,10 +812,7 @@ class _PlayCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _PlayCardBackdrop(
-              colors: data.colors,
-              coverUrls: data.coverUrls,
-            ),
+            _PlayCardBackdrop(colors: data.colors, coverUrls: data.coverUrls),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -858,6 +885,50 @@ class _PlayCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+
+    final glow = data.glowColor;
+    Widget surface = card;
+    if (glow != null) {
+      // 主光场：卡背后两团同色柔光，近处一圈紧、远处一圈散，
+      // 让这张卡看起来是被封面里透出来的光托着，而不是贴了个彩色描边。
+      // 悬停时两团光各亮一档，配合下面的 2px 上移，像被托得更高一点。
+      final glowAlpha = _hovered ? .30 : .22;
+      surface = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          boxShadow: [
+            BoxShadow(
+              color: glow.withValues(alpha: glowAlpha),
+              blurRadius: 42,
+              spreadRadius: -2,
+              offset: const Offset(0, 10),
+            ),
+            BoxShadow(
+              color: glow.withValues(alpha: glowAlpha * .45),
+              blurRadius: 90,
+              spreadRadius: 6,
+              offset: const Offset(0, 16),
+            ),
+          ],
+        ),
+        child: card,
+      );
+    }
+
+    // 批 3：整张卡悬停上移 2px（"被托起"，不是放大变胖）。
+    // 播放卡是全站最常被点的元素，抬起手感就落在这里。
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: _hovered ? -2 : 0),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        builder: (context, dy, child) =>
+            Transform.translate(offset: Offset(0, dy), child: child),
+        child: surface,
       ),
     );
   }
@@ -1027,60 +1098,67 @@ class _BoardPanel extends StatelessWidget {
           height: headerHeight,
           child: _PanelHeader(title: title, subtitle: subtitle, onMore: onMore),
         ),
-        Container(
-          height: height,
-          padding: const EdgeInsets.all(_pad),
-          decoration: BoxDecoration(
-            color: scheme.onSurface.withValues(alpha: .045),
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: scheme.onSurface.withValues(alpha: .07)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: height - _pad * 2,
-                child: _BoardCover(
-                  title: title,
-                  coverUrls: coverUrls,
-                  fallbackCoverUrl: board?.collection.coverUrl,
-                  titleArtAsset: titleArtAsset,
-                  titleArtBottom: titleArtBottom,
-                  onTap: onOpenBoard ?? onPlayAll,
-                  onPlay: onPlayAll,
-                ),
+        HoverLift(
+          builder: (context, hovered) => Container(
+            height: height,
+            padding: const EdgeInsets.all(_pad),
+            decoration: BoxDecoration(
+              color: scheme.onSurface.withValues(alpha: hovered ? .055 : .045),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(
+                color: scheme.onSurface.withValues(alpha: hovered ? .12 : .07),
               ),
-              const SizedBox(width: _coverGap),
-              Expanded(
-                child: rows.isEmpty
-                    ? Center(
-                        child: Text(
-                          emptyHint,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.5,
-                            color: scheme.onSurfaceVariant.withValues(alpha: .75),
-                          ),
-                        ),
-                      )
-                    : Column(
-                        children: [
-                          for (var i = 0; i < rows.length; i++)
-                            Expanded(
-                              child: _BoardSongRow(
-                                number: i + 1,
-                                title: rows[i].title,
-                                artist: rows[i].artist,
-                                songHash: rows[i].hash,
-                                hoverMarquee: hoverMarquee,
-                                onTap: () => onPlayAt(i),
+              boxShadow: hovered ? AppShadow.cardOf(context) : null,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: height - _pad * 2,
+                  child: _BoardCover(
+                    title: title,
+                    coverUrls: coverUrls,
+                    fallbackCoverUrl: board?.collection.coverUrl,
+                    titleArtAsset: titleArtAsset,
+                    titleArtBottom: titleArtBottom,
+                    onTap: onOpenBoard ?? onPlayAll,
+                    onPlay: onPlayAll,
+                  ),
+                ),
+                const SizedBox(width: _coverGap),
+                Expanded(
+                  child: rows.isEmpty
+                      ? Center(
+                          child: Text(
+                            emptyHint,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              color: scheme.onSurfaceVariant.withValues(
+                                alpha: .75,
                               ),
                             ),
-                        ],
-                      ),
-              ),
-            ],
+                          ),
+                        )
+                      : Column(
+                          children: [
+                            for (var i = 0; i < rows.length; i++)
+                              Expanded(
+                                child: _BoardSongRow(
+                                  number: i + 1,
+                                  title: rows[i].title,
+                                  artist: rows[i].artist,
+                                  songHash: rows[i].hash,
+                                  hoverMarquee: hoverMarquee,
+                                  onTap: () => onPlayAt(i),
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -1125,13 +1203,18 @@ class _PanelHeader extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               TextButton(
                 onPressed: onMore,
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
                   minimumSize: const Size(0, 24),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   foregroundColor: scheme.onSurfaceVariant,
@@ -1267,9 +1350,7 @@ class _BoardCover extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   letterSpacing: .5,
                   color: Colors.white,
-                  shadows: [
-                    Shadow(color: Color(0x66000000), blurRadius: 6),
-                  ],
+                  shadows: [Shadow(color: Color(0x66000000), blurRadius: 6)],
                 ),
               ),
             ),
@@ -1663,7 +1744,9 @@ class _ModuleRowState extends State<_ModuleRow> {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: EdgeInsets.zero,
-            itemCount: widget.items.isEmpty ? widget.count : widget.items.length,
+            itemCount: widget.items.isEmpty
+                ? widget.count
+                : widget.items.length,
             separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
             itemBuilder: (context, i) {
               if (widget.items.isEmpty) {
@@ -1753,52 +1836,52 @@ class _FeedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final cover = item.coverUrl?.trim();
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: item.onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: (cover == null || cover.isEmpty)
-                  ? _coverFallback(scheme)
-                  : Image.network(
-                      cover,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => _coverFallback(scheme),
-                    ),
+    return HoverLift(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: item.onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                child: (cover == null || cover.isEmpty)
+                    ? _coverFallback(scheme)
+                    : Image.network(
+                        cover,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => _coverFallback(scheme),
+                      ),
+              ),
             ),
-          ),
-          SizedBox(
-            height: textHeight,
-            child: Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.3,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurface,
+            SizedBox(
+              height: textHeight,
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _coverFallback(ColorScheme scheme) {
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: scheme.onSurface.withValues(alpha: .06),
-      ),
+      decoration: BoxDecoration(color: scheme.onSurface.withValues(alpha: .06)),
       child: Center(
         child: Icon(
           Icons.music_note_rounded,
@@ -1809,7 +1892,6 @@ class _FeedCard extends StatelessWidget {
     );
   }
 }
-
 
 /// 接入前的占位封面：灰阶渐变 + 音符。
 class _ModuleCard extends StatelessWidget {

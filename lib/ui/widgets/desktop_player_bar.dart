@@ -146,6 +146,28 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
               ),
             ),
             content,
+            // 批 3：亮层顶面高光。播放条是「会亮的玻璃」，给它一道自上而下的
+            // 8% 白光，和高光只给亮层的口径一致（干净层保持素净）。
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 42,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white.withValues(alpha: isDark ? .08 : .55),
+                        Colors.white.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       );

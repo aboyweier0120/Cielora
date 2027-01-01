@@ -6,6 +6,7 @@ import '../../models/music_models.dart';
 import '../../services/local_library_service.dart';
 import '../../services/music_api.dart';
 import '../design_tokens.dart';
+import '../widgets/liquid_glass_ui.dart';
 import '../navigation/content_route.dart';
 import '../widgets/artwork.dart';
 import '../widgets/favorite_button.dart';
@@ -57,11 +58,8 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
           child: _AccountCard(
             auth: widget.auth,
-            onLogin: () => LoginPage.open(
-              context,
-              auth: widget.auth,
-              api: widget.api,
-            ),
+            onLogin: () =>
+                LoginPage.open(context, auth: widget.auth, api: widget.api),
           ),
         ),
         Padding(
@@ -661,45 +659,47 @@ class _PlaylistTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.onSurface.withValues(alpha: .045),
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: InkWell(
+    return HoverLift(
+      child: Material(
+        color: scheme.onSurface.withValues(alpha: .045),
         borderRadius: BorderRadius.circular(AppRadius.md),
-        onTap: onTap,
-        onSecondaryTapDown: onSecondaryTapDown,
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: _PlaylistCover(playlist: playlist),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: onTap,
+          onSecondaryTapDown: onSecondaryTapDown,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: _PlaylistCover(playlist: playlist),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                playlist.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
+                const SizedBox(height: 8),
+                Text(
+                  playlist.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '${playlist.songCount} 首 · 本地',
-                maxLines: 1,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontSize: 11,
-                  color: scheme.onSurfaceVariant,
+                const SizedBox(height: 2),
+                Text(
+                  '${playlist.songCount} 首 · 本地',
+                  maxLines: 1,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -750,8 +750,11 @@ class _PlaylistCover extends StatelessWidget {
         if (covers.length == 1) {
           return Artwork(url: covers.first, size: side, borderRadius: 0);
         }
-        Widget cell(String url, double width, double height) =>
-            SizedBox(width: width, height: height, child: Artwork(url: url, size: width, borderRadius: 0));
+        Widget cell(String url, double width, double height) => SizedBox(
+          width: width,
+          height: height,
+          child: Artwork(url: url, size: width, borderRadius: 0),
+        );
 
         if (covers.length == 2) {
           final half = (side - _gap) / 2;
@@ -767,7 +770,12 @@ class _PlaylistCover extends StatelessWidget {
           );
         }
         // 3 张时第 4 格重复第一张，凑满田字；比留一格空更好看。
-        final tiles = [covers[0], covers[1], covers[2], covers.length > 3 ? covers[3] : covers[0]];
+        final tiles = [
+          covers[0],
+          covers[1],
+          covers[2],
+          covers.length > 3 ? covers[3] : covers[0],
+        ];
         final cellSide = (side - _gap) / 2;
         return ColoredBox(
           color: scheme.surface,
@@ -864,7 +872,9 @@ class _PlaylistInitialCover extends StatelessWidget {
                     fontSize: side * .44,
                     fontWeight: FontWeight.w700,
                     height: 1,
-                    color: scheme.onSurface.withValues(alpha: isDark ? .48 : .34),
+                    color: scheme.onSurface.withValues(
+                      alpha: isDark ? .48 : .34,
+                    ),
                   ),
                 ),
               ),
