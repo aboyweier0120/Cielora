@@ -161,15 +161,15 @@ class GlassSurfacePainter extends CustomPainter {
 
   // ------------------------------------------------------------------ 数值
   double get _faceTop => switch (weight) {
-    GlassWeight.panel => dark ? .120 : .42,
-    GlassWeight.bar => dark ? .115 : .62,
-    GlassWeight.card => dark ? .060 : .34,
+    GlassWeight.panel => dark ? .105 : .30,
+    GlassWeight.bar => dark ? .105 : .50,
+    GlassWeight.card => dark ? .055 : .26,
   };
 
   double get _faceBottom => switch (weight) {
-    GlassWeight.panel => dark ? .032 : .20,
-    GlassWeight.bar => dark ? .050 : .36,
-    GlassWeight.card => dark ? .020 : .16,
+    GlassWeight.panel => dark ? .028 : .12,
+    GlassWeight.bar => dark ? .045 : .26,
+    GlassWeight.card => dark ? .018 : .10,
   };
 
   /// 斜向高光带：一条从左上扫到右下的软光，玻璃「反着环境」全靠它。
@@ -179,31 +179,35 @@ class GlassSurfacePainter extends CustomPainter {
     GlassWeight.card => dark ? .045 : .09,
   };
 
-  double get _bevelLight => switch (weight) {
-    GlassWeight.panel => dark ? .20 : .34,
-    GlassWeight.bar => dark ? .22 : .30,
-    GlassWeight.card => dark ? .14 : .22,
+  /// 受光带的衰减跨度：卡小一点，面板允许铺得更开。
+  double get _bevelSpan => switch (weight) {
+    GlassWeight.panel => 13,
+    GlassWeight.bar => 11,
+    GlassWeight.card => 9,
   };
 
-  double get _bevelSide => switch (weight) {
-    GlassWeight.panel => dark ? .12 : .20,
-    GlassWeight.bar => dark ? .13 : .18,
-    GlassWeight.card => dark ? .09 : .14,
-  };
+  Color _white(double a) => Colors.white.withValues(alpha: a);
+  Color _dark(double a) => Colors.black.withValues(alpha: a);
 
-  double get _bevelDark => switch (weight) {
-    GlassWeight.panel => dark ? .10 : .06,
-    GlassWeight.bar => dark ? .10 : .08,
-    GlassWeight.card => dark ? .08 : .05,
-  };
-
-  double get _rimAlpha => switch (weight) {
-    GlassWeight.panel => dark ? .18 : .40,
-    GlassWeight.bar => dark ? .16 : .30,
-    GlassWeight.card => dark ? .10 : .24,
-  };
-
-  double get _bevelWidth => weight == GlassWeight.card ? 2.0 : 3.2;
+  /// 一条贴边最亮、往里连续衰减的光带（竖向或横向）。
+  void _softBand(
+    Canvas canvas,
+    Rect rect, {
+    required bool vertical,
+    required List<Color> colors,
+    required List<double> stops,
+  }) {
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: vertical ? Alignment.topCenter : Alignment.centerLeft,
+          end: vertical ? Alignment.bottomCenter : Alignment.centerRight,
+          colors: colors,
+          stops: stops,
+        ).createShader(rect),
+    );
+  }
 
   // ------------------------------------------------------------------ 绘制
   @override
@@ -300,56 +304,64 @@ class GlassSurfacePainter extends CustomPainter {
                 .createShader(outer),
     );
 
-    // ④ 内侧斜面：上、左吃光变亮，下、右背光变暗。厚度感主要靠这四道。
-    final bw = _bevelWidth;
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, bw),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: _bevelLight),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, bw)),
+    // ④ 内侧受光：上、左吃光变亮，下、右背光变暗。
+    // 厚度感靠这四道，但必须是**连续衰减的软光**，不能是固定宽度的条：
+    // 固定宽度（以前 3.2px）会在结束处留一道硬边，放大看就是「一条线」。
+    // 这里用 10~12px 的多段渐变近似指数衰减，并按外形裁剪，
+    // 让光自己绕过圆角——这样四角不会出现「圆弧补丁」。
+    canvas.save();
+    canvas.clipPath(path);
+    // 播放条上沿紧贴进度轨，顶上那道亮压一半，别和轨道抢。
+    final tb = weight == GlassWeight.bar ? .55 : 1.0;
+    _softBand(
+      canvas,
+      Rect.fromLTWH(0, 0, size.width, _bevelSpan),
+      vertical: true,
+      colors: [
+        _white((dark ? .22 : .30) * tb),
+        _white((dark ? .115 : .16) * tb),
+        _white((dark ? .038 : .055) * tb),
+        _white(0),
+      ],
+      stops: const [0, .16, .46, 1],
     );
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, bw, size.height),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            Colors.white.withValues(alpha: _bevelSide),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, bw, size.height)),
+    _softBand(
+      canvas,
+      Rect.fromLTWH(0, 0, _bevelSpan * .85, size.height),
+      vertical: false,
+      colors: [
+        _white(dark ? .16 : .22),
+        _white(dark ? .075 : .11),
+        _white(dark ? .022 : .035),
+        _white(0),
+      ],
+      stops: const [0, .16, .46, 1],
     );
-    canvas.drawRect(
-      Rect.fromLTWH(0, size.height - bw, size.width, bw),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [
-            Colors.black.withValues(alpha: _bevelDark),
-            Colors.black.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromLTWH(0, size.height - bw, size.width, bw)),
+    _softBand(
+      canvas,
+      Rect.fromLTWH(0, size.height - _bevelSpan * .7, size.width, _bevelSpan * .7),
+      vertical: true,
+      colors: [
+        _white(0),
+        _white(dark ? .03 : .02),
+        _dark(dark ? .11 : .06),
+        _dark(dark ? .10 : .055),
+      ],
+      stops: const [0, .30, .80, 1],
     );
-    canvas.drawRect(
-      Rect.fromLTWH(size.width - bw, 0, bw, size.height),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.centerRight,
-          end: Alignment.centerLeft,
-          colors: [
-            Colors.black.withValues(alpha: _bevelDark * .7),
-            Colors.black.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromLTWH(size.width - bw, 0, bw, size.height)),
+    _softBand(
+      canvas,
+      Rect.fromLTWH(size.width - _bevelSpan * .55, 0, _bevelSpan * .55, size.height),
+      vertical: false,
+      colors: [
+        _white(0),
+        _white(dark ? .02 : .015),
+        _dark(dark ? .085 : .045),
+        _dark(dark ? .075 : .04),
+      ],
+      stops: const [0, .30, .80, 1],
     );
+    canvas.restore();
 
     // ⑤ 折射棱边：一圈发丝线，左上弧最亮、右下弧最沉。
     if (rim) {
@@ -362,87 +374,16 @@ class GlassSurfacePainter extends CustomPainter {
             ..color = rimColor!,
         );
       } else {
-        // 棱边不是一圈一样亮：光从左上进来，左上那截被照得最亮，
-        // 右下那截只剩一点反光。做法是「细线打底 + 上边与左边提亮
-        // + 左上角补一段圆弧 + 右下角压一段弧」，不能用整块椭圆的
-        // drawArc（半径会变成 min(w,h)/2，画出巨大的白弧）。
+        // ⑤ 只剩一圈 1px 轮廓线：只负责把形状读出来（深色白、浅色比面略深）。
+        // 上沿/左沿的亮不是画上去的线，而是 ④ 里那道绕弯的软光。
         canvas.drawPath(
           path,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
-            // 浅色主题下玻璃的轮廓是「比面略深的一道」，不是白线：
-            // 白面白线等于没有轮廓，这也是之前浅色整窗糊成一片的主因。
             ..color = dark
-                ? Colors.white.withValues(alpha: _rimAlpha)
+                ? Colors.white.withValues(alpha: .14)
                 : Colors.black.withValues(alpha: .10),
-        );
-        final bright = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = Colors.white.withValues(
-            alpha: (_rimAlpha * 2.4).clamp(0, .72),
-          );
-        final side = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = Colors.white.withValues(
-            alpha: (_rimAlpha * 1.9).clamp(0, .62),
-          );
-        final dim = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = Colors.white.withValues(alpha: _rimAlpha * .45);
-        final r = radius;
-        final isBar = weight == GlassWeight.bar;
-        // 上沿不是一条「从头到尾一样亮」的白线：天光从左上斜进来，
-        // 最亮的一点落在左端 30% 处，往右淡成一层薄光。
-        final topLight = LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            Colors.white.withValues(alpha: (_rimAlpha * 1.5).clamp(0, .5)),
-            Colors.white.withValues(alpha: (_rimAlpha * 2.6).clamp(0, .78)),
-            Colors.white.withValues(alpha: (_rimAlpha * 1.1).clamp(0, .42)),
-          ],
-          stops: const [0, .3, 1],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, 2.6));
-        final topPaint = Paint()
-          ..shader = topLight
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, .6);
-        if (!isBar) {
-          // 上边整条 + 左上圆弧：玻璃被天光照到的那一截
-          canvas.drawRect(Rect.fromLTWH(r, 0, size.width - 2 * r, 2.4), topPaint);
-          canvas.drawArc(
-            Rect.fromCircle(center: Offset(r, r), radius: r - 1),
-            3.1416,
-            1.5708,
-            false,
-            bright,
-          );
-        } else {
-          // 播放条上沿是进度轨，不能被一条常亮白线盖住；
-          // 只留左端那段圆弧，让「光从左上进来」这件事还在。
-          canvas.drawArc(
-            Rect.fromCircle(center: Offset(r, r), radius: r - 1),
-            3.1416,
-            1.05,
-            false,
-            bright,
-          );
-        }
-        // 左边一段
-        canvas.drawLine(Offset(1, r), Offset(1, size.height - r), side);
-        // 右下圆弧：只剩一点点反光
-        canvas.drawArc(
-          Rect.fromCircle(
-            center: Offset(size.width - r, size.height - r),
-            radius: r - .5,
-          ),
-          0,
-          1.4708,
-          false,
-          dim,
         );
       }
     }
