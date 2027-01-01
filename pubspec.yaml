@@ -1,7 +1,7 @@
 name: cielora
 description: "Cielora — 插件驱动的跨平台在线音乐播放器"
 publish_to: 'none'
-version: 0.2.15+17
+version: 0.2.16+18
 
 environment:
   sdk: ^3.11.5
