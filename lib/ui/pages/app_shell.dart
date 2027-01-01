@@ -23,17 +23,18 @@ import '../../services/app_events.dart';
 import '../../services/macos_system_service.dart';
 import '../../services/music_api.dart';
 import '../widgets/desktop_player_bar.dart';
-import '../widgets/brand_mark.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/badge_aware_progress_ring.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/artwork.dart';
 import '../widgets/player_queue_view.dart';
+import '../widgets/shell_glass_panel.dart';
 import '../widgets/shell_top_bar.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
 import 'downloaded_songs_page.dart';
+import 'settings_page.dart';
 import 'discover_page_v2.dart';
 import 'home_page_v2.dart';
 import 'local_songs_page.dart';
@@ -41,7 +42,6 @@ import 'playback_history_page.dart';
 import 'playlists_hub_page.dart';
 import 'player_page.dart';
 import 'search_results_view.dart';
-import 'settings_page.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -938,31 +938,34 @@ class _AppShellState extends State<AppShell>
     }
     mainContent = pageArea;
     if (useNavRail) {
-      // 顶栏嵌在内容列里：导航栏从窗口顶一直到播放条上沿（logo 在导航栏内），
-      // 顶栏只覆盖内容区宽度，三窗口按钮正好贴窗口右上角（docs §2）。
-      final contentColumn = Column(
-        children: [
-          // 有二级页在内层栈上时，顶栏左侧从问候行切成「← 标题」，
-          // 右侧搜索/日夜/设置/窗口三按钮原地不动（docs §2.3 方案 A）。
-          ValueListenableBuilder<String?>(
-            valueListenable: _innerRouteTitle,
-            builder: (context, innerTitle, _) => ShellTopBar(
-              searchController: _searchController,
-              searchFocusNode: _searchFocusNode,
-              searchMode: _searchMode,
-              onSearchSubmitted: _submitSearch,
-              onExitSearch: _onSearchBackTap,
-              onToggleBrightness: _toggleBrightness,
-              onOpenSettings: () {
-                _closePlayer();
-                _openSettings(context);
-              },
-              innerTitle: innerTitle,
-              onBackFromInner: _popInnerRoute,
-            ),
-          ),
-          Expanded(child: pageArea),
-        ],
+      // 批 5：顶栏横跨**整窗**（三块玻璃 + 左块放 logo），
+      // 左栏、播放条各是一块悬浮玻璃，四周留 8 的缝让 L1 底色透出来。
+      // 这样「底色层 → 板块层 → 内容层」才真的叠成 PS 那三层。
+      final topBar = ValueListenableBuilder<String?>(
+        valueListenable: _innerRouteTitle,
+        builder: (context, innerTitle, _) => ShellTopBar(
+          searchController: _searchController,
+          searchFocusNode: _searchFocusNode,
+          searchMode: _searchMode,
+          onSearchSubmitted: _submitSearch,
+          onExitSearch: _onSearchBackTap,
+          onToggleBrightness: _toggleBrightness,
+          onOpenSettings: () {
+            _closePlayer();
+            _openSettings(context);
+          },
+          innerTitle: innerTitle,
+          // ‹ = 回上一层：内层页优先，其次退出结果页（快照留着）。
+          onNavBack: innerTitle != null
+              ? _popInnerRoute
+              : (_onSearchPage ? _leaveSearchPage : null),
+          // › = 浏览器式前进：结果页快照还在人却退出来了，零请求拉回结果。
+          onNavForward: (_searchMode && !_onSearchPage)
+              ? _showSearchSnapshot
+              : null,
+          // 品牌标 → 关于页：左栏底部账号位撤掉后，关于的入口回到 logo 上。
+          onOpenAbout: _openAbout,
+        ),
       );
       final railAndContent = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -978,25 +981,40 @@ class _AppShellState extends State<AppShell>
               setState(() => _railCollapsed = collapsed);
             },
           ),
-          Expanded(child: contentColumn),
+          // 内容区也是一块板块玻璃：和左栏同一套 8/12/8/8 悬浮缝，
+          // 这样 L1 底色在每一块玻璃四周都能连成一条完整的光场，
+          // 而不是被板块边界切断。
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                LayoutSkeleton.shellGlassInset,
+                LayoutSkeleton.railGlassTopGap,
+                LayoutSkeleton.shellGlassInset,
+                LayoutSkeleton.shellGlassInset,
+              ),
+              child: ShellGlassPanel(
+                radius: LayoutSkeleton.railGlassRadius,
+                child: pageArea,
+              ),
+            ),
+          ),
         ],
       );
-      mainContent = useDesktopBar
-          ? Column(
-              children: [
-                Expanded(child: railAndContent),
-                DesktopPlayerBar(
-                  player: widget.player,
-                  auth: widget.auth,
-                  onOpenPlayer: _openPlayer,
-                  queueOpen: _desktopQueueVisible,
-                  onToggleQueue: () => setState(
-                    () => _desktopQueueVisible = !_desktopQueueVisible,
-                  ),
-                ),
-              ],
-            )
-          : railAndContent;
+      mainContent = Column(
+        children: [
+          topBar,
+          Expanded(child: railAndContent),
+          if (useDesktopBar)
+            DesktopPlayerBar(
+              player: widget.player,
+              auth: widget.auth,
+              onOpenPlayer: _openPlayer,
+              queueOpen: _desktopQueueVisible,
+              onToggleQueue: () =>
+                  setState(() => _desktopQueueVisible = !_desktopQueueVisible),
+            ),
+        ],
+      );
     }
 
     return _wrapPlayerOverlay(
@@ -1038,6 +1056,16 @@ class _AppShellState extends State<AppShell>
   Future<void> _toggleBrightness() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     await widget.theme.setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
+  }
+
+  /// 点顶栏品牌标 → 设置页、直接落在「关于」分类。
+  ///
+  /// 不再 push 任何独立页面：设置页本来就是九个分类的独立框架，
+  /// 「关于」是其中第九个分类（embedded，见 settings_page.dart），
+  /// 这也是 PRD FR-01.11 一直写着的口径。
+  void _openAbout() {
+    _closePlayer();
+    _openSettings(context, section: SettingsSection.about);
   }
 
   /// 设置页是**独立框架**：push 到根 Navigator，导航栏/顶栏/问候行全部让位，
@@ -1520,15 +1548,8 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
     }
   }
 
-  /// 品牌区点开「关于」：不再 push 独立 AboutPage，而是走「设置 → 关于」。
-  /// 关于页仍然保留（设置里那一栏就是它），只是入口不再是一级独立页。
-  void _openAbout(BuildContext context) {
-    AppEvents.requestOpenSettings(section: SettingsSection.about);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isMac = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
     final collapsed = _collapsed;
     final t = AppLocalizations.of(context);
     final tabs = <_RailTab>[
@@ -1546,67 +1567,65 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
       duration: AppMotion.normal,
       curve: AppMotion.ease,
       width: collapsed ? _collapsedWidth : _expandedWidth,
-      // 不再铺底色、不描右边框：导航直接浮在液态玻璃背景上，
-      // 展开时不会出现「一整块带边框的面板」，选中态由滑动高亮条自己表达。
+      // 宽度仍是 240/64（内容区宽度按它算），里面那层玻璃左右各留 8 的缝。
       color: Colors.transparent,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // 品牌区高度对齐顶栏 60，让 logo 和右侧问候行在同一条水平线上。
-            SizedBox(height: isMac ? 6 : 7),
-            Padding(
-              padding: EdgeInsets.fromLTRB(collapsed ? 10 : 12, 0, 10, 0),
-              child: _RailAccountButton(
-                collapsed: collapsed,
-                isLoggedIn: widget.auth.isLoggedIn,
-                nickname: widget.auth.session?.nickname,
-                onTap: () => _openAbout(context),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : 10),
-                child: SizedBox(
-                  height: _kRailItemHeight * tabs.length,
-                  child: Stack(
-                    children: [
-                      // 单条高亮玻璃：随选中项滑动，尺寸恒定，不会再出现一大一小
-                      AnimatedPositioned(
-                        duration: const Duration(milliseconds: 300),
-                        curve: AppMotion.ease,
-                        top: widget.currentIndex * _kRailItemHeight + 2,
-                        left: 0,
-                        right: 0,
-                        height: _kRailItemHeight - 4,
-                        child: const IgnorePointer(child: _RailHighlight()),
-                      ),
-                      Column(
-                        children: [
-                          for (var i = 0; i < tabs.length; i++)
-                            _RailItem(
-                              label: tabs[i].label,
-                              icon: tabs[i].icon,
-                              selectedIcon: tabs[i].selectedIcon,
-                              selected: widget.currentIndex == i,
-                              collapsed: collapsed,
-                              onTap: () => widget.onTap(i),
-                            ),
-                        ],
-                      ),
-                    ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          LayoutSkeleton.shellGlassInset,
+          LayoutSkeleton.railGlassTopGap,
+          LayoutSkeleton.shellGlassInset,
+          LayoutSkeleton.shellGlassInset,
+        ),
+        child: ShellGlassPanel(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            children: [
+              // 导航从玻璃顶开始：logo 已上收到顶栏左块（方案 c），
+              // 这里不再挂品牌区，四个入口就是这块玻璃的全部内容。
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(horizontal: collapsed ? 4 : 6),
+                  child: SizedBox(
+                    height: _kRailItemHeight * tabs.length,
+                    child: Stack(
+                      children: [
+                        // 单条高亮玻璃：随选中项滑动，尺寸恒定，不会再出现一大一小
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 300),
+                          curve: AppMotion.ease,
+                          top: widget.currentIndex * _kRailItemHeight + 2,
+                          left: 0,
+                          right: 0,
+                          height: _kRailItemHeight - 4,
+                          child: const IgnorePointer(child: _RailHighlight()),
+                        ),
+                        Column(
+                          children: [
+                            for (var i = 0; i < tabs.length; i++)
+                              _RailItem(
+                                label: tabs[i].label,
+                                icon: tabs[i].icon,
+                                selectedIcon: tabs[i].selectedIcon,
+                                selected: widget.currentIndex == i,
+                                collapsed: collapsed,
+                                onTap: () => widget.onTap(i),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
-              child: _RailCollapseToggle(
-                collapsed: collapsed,
-                onTap: _toggleCollapsed,
+              Padding(
+                padding: EdgeInsets.fromLTRB(collapsed ? 4 : 6, 6, 6, 2),
+                child: _RailCollapseToggle(
+                  collapsed: collapsed,
+                  onTap: _toggleCollapsed,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1621,89 +1640,6 @@ class _RailTab {
   final String label;
   final IconData icon;
   final IconData selectedIcon;
-}
-
-/// 顶部账号入口：品牌标 + 字标，整块可点，悬停提示「登录」。
-class _RailAccountButton extends StatefulWidget {
-  const _RailAccountButton({
-    required this.collapsed,
-    required this.isLoggedIn,
-    required this.nickname,
-    required this.onTap,
-  });
-
-  final bool collapsed;
-  final bool isLoggedIn;
-  final String? nickname;
-  final VoidCallback onTap;
-
-  @override
-  State<_RailAccountButton> createState() => _RailAccountButtonState();
-}
-
-class _RailAccountButtonState extends State<_RailAccountButton> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return Tooltip(
-      message: '关于 Cielora · 版本与更新',
-      waitDuration: const Duration(milliseconds: 320),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: AppMotion.fast,
-            curve: AppMotion.ease,
-            height: 46,
-            padding: EdgeInsets.symmetric(horizontal: widget.collapsed ? 4 : 6),
-            decoration: BoxDecoration(
-              // 悬停只做轻微放大，不铺底板，避免顶部常年挂着一个「框」。
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Row(
-              mainAxisAlignment: widget.collapsed
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: [
-                AnimatedScale(
-                  duration: AppMotion.fast,
-                  curve: AppMotion.ease,
-                  scale: _hover ? 1.06 : 1,
-                  child: BrandMark(size: 30),
-                ),
-                AnimatedSize(
-                  duration: AppMotion.fast,
-                  curve: AppMotion.ease,
-                  alignment: Alignment.centerLeft,
-                  child: widget.collapsed
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.only(left: 10),
-                          child: Text(
-                            'Cielora',
-                            maxLines: 1,
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -.6,
-                            ),
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// 选中态高亮：玻璃圆角条，位置滑动、尺寸固定。
@@ -2304,3 +2240,4 @@ class _KaDockDestination extends StatelessWidget {
     );
   }
 }
+

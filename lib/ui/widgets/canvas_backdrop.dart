@@ -1,0 +1,125 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import '../design_tokens.dart';
+
+/// 窗口底：135° 方向性色场 + 两团极淡的环境色光。
+///
+/// 批 4 方案 B 的地基。之前页底是「浅 #FCFDFF → #EDF1F9 / 深 #0A0B0F → #161922」
+/// 几乎无彩的灰阶渐变，结果是：**玻璃没有东西可透**，左栏、播放条、弹层这些
+/// 半透面后面永远是一块差不多的灰，模糊多少都像一块浅一点的灰板。
+///
+/// 现在换成「冷蓝 → 微紫」的方向性色场，再叠两团很淡的色光当"背景内容"：
+/// - 左下冷蓝：让左栏和播放条左侧透出冷调；
+/// - 右上微紫：让顶栏右侧和弹层边缘透出暖调。
+///
+/// 浓度上限：深色 .20/.16，浅色 .55/.38 —— 再高就不是"氛围"而是"彩色海报"了
+/// （规范里那条「不许铺浓彩」）。
+class CanvasBackdrop extends StatelessWidget {
+  const CanvasBackdrop({super.key, required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = isDark
+        ? AppGradient.canvasDark
+        : AppGradient.canvasLight;
+
+    return Stack(
+      key: const ValueKey('app-canvas-gradient'),
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(decoration: BoxDecoration(gradient: base)),
+        // 批 5：光场只有一个光源，落在整窗上，不从任何板块里发。
+        //
+        // 上一版把主光场挂在「每日推荐」卡的 boxShadow 上，结果是那团光
+        // 只围着一张卡、到导航栏边界就断——一眼就看得出是画的。
+        // 现在三团光全部铺在底色层（L1），上面三块玻璃各自透自己的那一截：
+        // ① 主光：左上大方圆，窗口左上到中部都在亮；
+        // ② 副光：中部偏右的紫，让内容区右下也有颜色可吸，光不再只贴一个角；
+        // ③ 底光：底部一条暖，把播放条那一带的玻璃托起来。
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-.75, -.9),
+                radius: 1.75,
+                colors: [
+                  (isDark ? const Color(0xFF3E6BD0) : const Color(0xFF8FB4FF))
+                      .withValues(alpha: isDark ? .38 : .85),
+                  const Color(0x00000000),
+                ],
+              ),
+            ),
+          ),
+        ),
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(.55, .10),
+                radius: 1.55,
+                colors: [
+                  (isDark ? const Color(0xFF7B4BC4) : const Color(0xFFCFAEFF))
+                      .withValues(alpha: isDark ? .30 : .62),
+                  const Color(0x00000000),
+                ],
+              ),
+            ),
+          ),
+        ),
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(.85, 1.05),
+                radius: 1.15,
+                colors: [
+                  (isDark ? const Color(0xFF4A3F8C) : const Color(0xFFB7C8FF))
+                      .withValues(alpha: isDark ? .26 : .50),
+                  const Color(0x00000000),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // 极细颗粒：一是压掉大面积渐变在 Windows 上的色带，
+        // 二是让上面那几块玻璃真的有「一层材质」可透（纯渐变太干净，
+        // 玻璃压上去会觉得底下什么都没有）。3% 的白点，静止看不出来。
+        IgnorePointer(
+          child: CustomPaint(
+            painter: _GrainPainter(isDark: isDark),
+            size: Size.infinite,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 颗粒层：固定种子的稀疏白点，扫一遍就不变，不参与每帧重绘。
+/// 只在主题切换时重画一次。
+class _GrainPainter extends CustomPainter {
+  const _GrainPainter({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: isDark ? .022 : .030);
+    final random = Random(20260101);
+    final count = (size.width * size.height / 900).round().clamp(200, 6000);
+    for (var i = 0; i < count; i++) {
+      final dx = random.nextDouble() * size.width;
+      final dy = random.nextDouble() * size.height;
+      canvas.drawRect(Rect.fromLTWH(dx, dy, 1, 1), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GrainPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
+}

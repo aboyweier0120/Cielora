@@ -556,7 +556,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _aboutSectionChildren(BuildContext context) {
     // 顶部那张「关于 Cielora / 开源许可」双行卡与下面的品牌卡内容重复，删掉。
-    return [SizedBox(height: 660, child: AboutPage(api: api, embedded: true))];
+    return [SizedBox(height: 660, child: AboutPage(api: api))];
   }
 
   String _startupBehaviorLabel(PlayerController player) {

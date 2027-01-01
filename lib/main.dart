@@ -30,7 +30,6 @@ import 'services/window_bridge.dart';
 import 'sources/source_runtime.dart';
 import 'services/local_playback_path.dart';
 import 'services/macos_system_service.dart';
-import 'ui/design_tokens.dart';
 import 'services/search_ui_settings.dart';
 import 'services/playback_tap_settings.dart';
 import 'services/download_service.dart';
@@ -42,6 +41,7 @@ import 'ui/app_theme.dart';
 import 'ui/onboarding/first_run_gate.dart';
 import 'ui/pages/app_shell.dart';
 import 'ui/widgets/macos_window_drag_area.dart';
+import 'ui/widgets/canvas_backdrop.dart';
 import 'ui/widgets/close_confirm_dialog.dart';
 import 'ui/widgets/toast.dart';
 
@@ -719,15 +719,9 @@ class _AppBackgroundState extends State<_AppBackground> {
     final path = widget.themeController.backgroundImagePath;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // 观感规范 v1 §2：页底是 135° 极淡渐变（浅 6% / 深 8%），不是纯白/纯黑平色。
-    // 玻璃要「有光可折」——底太平，卡片和背景就会糊成一块。
-    final canvas = DecoratedBox(
-      key: const ValueKey('app-canvas-gradient'),
-      decoration: BoxDecoration(
-        gradient: isDark ? AppGradient.canvasDark : AppGradient.canvasLight,
-      ),
-      child: const SizedBox.expand(),
-    );
+    // 批 4 方案 B：页底不再只是一条灰度渐变，而是"有彩的方向性色场 + 两团环境光"。
+    // 玻璃要透，底下就得有东西可透——否则模糊多少都像一块浅一点的灰板。
+    final canvas = CanvasBackdrop(isDark: isDark);
 
     if (!enabled || path == null || _imageProvider == null) {
       return Stack(

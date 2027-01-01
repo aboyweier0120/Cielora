@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
@@ -8,12 +7,13 @@ import 'package:flutter/material.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
-import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import '../design_tokens.dart';
+import '../layout/skeleton.dart';
 import 'audio_quality_sheet.dart';
 import 'favorite_button.dart';
 import 'player_queue_view.dart';
+import 'shell_glass_panel.dart';
 import 'song_artwork.dart';
 import 'state_selector.dart';
 import 'toast.dart';
@@ -72,8 +72,10 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inverseFill = isDark ? Colors.white : const Color(0xFF111216);
     final inverseInk = isDark ? const Color(0xFF111216) : Colors.white;
-    final isLiquid = ThemeController.instance.liquidGlassEnabled;
 
+    // 拍板「进度 P1 呼吸式」：总高 84 = 玻璃 76 + 底缝 8。
+    // 玻璃顶上让出一条独立呼吸带给进度线（线 3px 起于 12、左右内缩 20），
+    // 控件行从 20 开始 —— 线、滑块、控件三样各占一层，不再挤在 20px 里。
     final content = RepaintBoundary(
       child: TickerAwareListenableBuilder(
         listenable: widget.player,
@@ -81,50 +83,86 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
           final song = widget.player.currentSong;
           return LayoutBuilder(
             builder: (context, constraints) {
-              final compactWidth = constraints.maxWidth < 960;
-              return Container(
-                height: 84,
-                decoration: BoxDecoration(
-                  color: colorScheme.surface.withValues(
-                    alpha: isLiquid ? .82 : .98,
-                  ),
-                  border: Border(
-                    top: BorderSide(color: colorScheme.outlineVariant),
-                  ),
+              final compactWidth = constraints.maxWidth < 1100;
+              final duration = widget.player.duration;
+              final position = widget.player.positionNotifier.value;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  LayoutSkeleton.shellGlassInset,
+                  0,
+                  LayoutSkeleton.shellGlassInset,
+                  LayoutSkeleton.shellGlassInset,
                 ),
-                padding: EdgeInsets.symmetric(
-                  horizontal: compactWidth ? 12 : 18,
-                ),
-                child: Row(
-                  children: [
-                    // 左区：封面 + 歌曲信息 + 喜欢
-                    Expanded(
-                      flex: 3,
-                      child: _buildTrackInfo(context, song, colorScheme),
-                    ),
-                    SizedBox(width: compactWidth ? 8 : 12),
-                    // 中区：播控按钮 + 进度条
-                    Expanded(
-                      flex: 4,
-                      child: _buildCenterControls(
-                        context,
-                        song,
-                        colorScheme,
-                        inverseFill,
-                        inverseInk,
+                child: SizedBox(
+                  height: LayoutSkeleton.playerBarGlassHeight,
+                  child: ShellGlassPanel(
+                    radius: LayoutSkeleton.playerGlassRadius,
+                    strong: true,
+                    child: Stack(
+                    children: [
+                      // 进度线：整条横跨，左右内缩让开 20 的玻璃圆角；
+                      // 盒子 20 高是为了拖拽热区，线本身 3px 落在 top 12 那条。
+                      Positioned(
+                        left: LayoutSkeleton.playerProgressInset,
+                        right: LayoutSkeleton.playerProgressInset,
+                        top: 4,
+                        height: 20,
+                        child: _DesktopProgressBar(
+                          player: widget.player,
+                          hasSong: song != null,
+                          slim: true,
+                        ),
                       ),
-                    ),
-                    SizedBox(width: compactWidth ? 8 : 12),
-                    // 右区：音质 + 状态栏歌词 + 独立音量（窄窗自动折叠为浮层按钮）+ 播放队列
-                    Expanded(
-                      flex: compactWidth ? 2 : 3,
-                      child: _buildRightUtilities(
-                        context,
-                        colorScheme,
-                        compactWidth: compactWidth,
+                      Positioned.fill(
+                        top: LayoutSkeleton.playerContentTop,
+                        bottom: 2,
+                        child: Row(
+                          children: [
+                            // 左区：封面 + 歌名/歌手 + 喜欢（可被挤压，先保中间控件）
+                            Expanded(
+                              flex: 3,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 16),
+                                child: _buildTrackInfo(context, song, colorScheme),
+                              ),
+                            ),
+                            // 中区定宽：左右两个 Expanded 等分，播放键就落在窗口正中。
+                            // 定宽里再套 FittedBox：控件总宽 152，窗口窄到 1024 也不会挤爆。
+                            SizedBox(
+                              width: 176,
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: _buildCenterControls(
+                                    context,
+                                    song,
+                                    colorScheme,
+                                    inverseFill,
+                                    inverseInk,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // 右区：时间 + 音质 + 歌词 + 音量 + 队列
+                            Expanded(
+                              flex: 3,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 12),
+                                child: _buildRightUtilities(
+                                  context,
+                                  colorScheme,
+                                  compactWidth: compactWidth,
+                                  position: position,
+                                  duration: duration,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  ),
                 ),
               );
             },
@@ -133,46 +171,9 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
       ),
     );
 
-    if (isLiquid) {
-      return ClipRect(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-            content,
-            // 批 3：亮层顶面高光。播放条是「会亮的玻璃」，给它一道自上而下的
-            // 8% 白光，和高光只给亮层的口径一致（干净层保持素净）。
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: 42,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white.withValues(alpha: isDark ? .08 : .55),
-                        Colors.white.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return content;
+    // 播放条压在内容区下沿，背后没有内容在动，不再挂 BackdropFilter；
+    // 玻璃的厚度交给 ShellGlassPanel 的渐变+亮边+内高光。
+    return SizedBox(height: LayoutSkeleton.playerBarHeight, child: content);
   }
 
   Widget _buildTrackInfo(
@@ -266,101 +267,101 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
     Color inverseInk,
   ) {
     final hasSong = song != null;
-    return Column(
+    // 单行布局：这一区只剩播控键，进度条已经上收到玻璃上沿。
+    return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            PlaybackModeButton(
-              player: widget.player,
-              color: colorScheme.onSurfaceVariant,
-              iconSize: 18,
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: '上一首',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-              iconSize: 22,
-              onPressed: hasSong
-                  ? () => unawaited(widget.player.previous())
-                  : null,
-              icon: const Icon(Icons.skip_previous_rounded),
-            ),
-            const SizedBox(width: 6),
-            SizedBox.square(
-              dimension: 36,
-              child: IconButton(
-                tooltip: widget.player.isPlaying ? '暂停 (空格)' : '播放 (空格)',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 36,
-                  height: 36,
-                ),
-                style: IconButton.styleFrom(
-                  backgroundColor: inverseFill,
-                  foregroundColor: inverseInk,
-                  disabledBackgroundColor: colorScheme.surfaceContainerHighest,
-                ),
-                onPressed:
-                    (!hasSong ||
-                        (widget.player.isPreparing && !widget.player.isPlaying))
-                    ? null
-                    : () => unawaited(widget.player.togglePlay()),
-                icon: widget.player.isBuffering
-                    ? SizedBox.square(
-                        dimension: 15,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: inverseInk,
-                        ),
-                      )
-                    : Icon(
-                        widget.player.isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        size: 22,
-                      ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: '下一首',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-              iconSize: 22,
-              onPressed: hasSong ? () => unawaited(widget.player.next()) : null,
-              icon: const Icon(Icons.skip_next_rounded),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: '全屏歌词',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-              iconSize: 18,
-              color: colorScheme.onSurfaceVariant,
-              onPressed: hasSong ? widget.onOpenPlayer : null,
-              icon: const Icon(Icons.subtitles_outlined),
-            ),
-          ],
+        PlaybackModeButton(
+          player: widget.player,
+          color: colorScheme.onSurfaceVariant,
+          iconSize: 18,
+          constraints: const BoxConstraints.tightFor(width: 30, height: 30),
         ),
-        const SizedBox(height: 2),
-        _DesktopProgressBar(player: widget.player, hasSong: hasSong),
+        const SizedBox(width: 6),
+        IconButton(
+          tooltip: '上一首',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+          iconSize: 22,
+          onPressed: hasSong ? () => unawaited(widget.player.previous()) : null,
+          icon: const Icon(Icons.skip_previous_rounded),
+        ),
+        const SizedBox(width: 6),
+        SizedBox.square(
+          dimension: 36,
+          child: IconButton(
+            tooltip: widget.player.isPlaying ? '暂停 (空格)' : '播放 (空格)',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            style: IconButton.styleFrom(
+              backgroundColor: inverseFill,
+              foregroundColor: inverseInk,
+              disabledBackgroundColor: colorScheme.surfaceContainerHighest,
+            ),
+            onPressed: (!hasSong ||
+                    (widget.player.isPreparing && !widget.player.isPlaying))
+                ? null
+                : () => unawaited(widget.player.togglePlay()),
+            icon: widget.player.isBuffering
+                ? SizedBox.square(
+                    dimension: 15,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: inverseInk,
+                    ),
+                  )
+                : Icon(
+                    widget.player.isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    size: 22,
+                  ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        IconButton(
+          tooltip: '下一首',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+          onPressed: hasSong ? () => unawaited(widget.player.next()) : null,
+          icon: const Icon(Icons.skip_next_rounded),
+        ),
       ],
     );
+  }
+
+  String _fmt(Duration d) {
+    final total = d.inSeconds.clamp(0, 359999);
+    final m = (total ~/ 60).toString().padLeft(2, '0');
+    final s = (total % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   Widget _buildRightUtilities(
     BuildContext context,
     ColorScheme colorScheme, {
     required bool compactWidth,
+    required Duration position,
+    required Duration duration,
   }) {
     final isMac = defaultTargetPlatform == TargetPlatform.macOS;
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        // 时间戳：单行后没地方挂第二行，压成「已播 / 总长」贴在右侧。
+        if (!compactWidth)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(
+              '${_fmt(position)} / ${_fmt(duration)}',
+              maxLines: 1,
+              softWrap: false,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
         // 音质徽标
         Tooltip(
           message: widget.player.isLocalPlaybackFile
@@ -486,11 +487,19 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
           onPressed: widget.onToggleQueue,
           icon: const Icon(Icons.queue_music_rounded),
         ),
+        // 全屏播放页入口只剩封面那一颗（悬停才浮出，见 _DesktopCoverTrigger）：
+        // 右组不再放第二个 ↗，一个入口、位置固定、不跟歌名跑。
       ],
     );
   }
 }
 
+/// 封面即入口（2027-01-01 拍板，取代右组里那颗固定 ↗）。
+///
+/// 定义：**整条播放条上唯一的「展开播放页」入口**。
+/// - 静止时封面就是一张封面，不叠任何箭头，条内最干净；
+/// - 鼠标移上去才浮出「↑ + 一层渐变压暗」，箭头朝上 = 页面从底部升上来；
+/// - 命中区就是整张 50×50 封面，点它即升起播放页（320ms）。
 class _DesktopCoverTrigger extends StatefulWidget {
   const _DesktopCoverTrigger({required this.song, required this.onTap});
 
@@ -513,26 +522,40 @@ class _DesktopCoverTriggerState extends State<_DesktopCoverTrigger> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: Tooltip(
-          message: '展开全屏播放页',
+          message: '展开播放页',
+          // 稍等一下再弹：悬停是「亮出箭头」，不是「立刻弹提示」。
+          waitDuration: const Duration(milliseconds: 480),
           child: SizedBox.square(
-            dimension: 50,
+            dimension: LayoutSkeleton.playerArtSize,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                SongArtwork(song: widget.song, size: 50, borderRadius: 10),
+                SongArtwork(
+                  song: widget.song,
+                  size: LayoutSkeleton.playerArtSize,
+                  borderRadius: 8,
+                ),
+                // 悬停层：底部稍重、顶部透明的压暗，让 ↑ 在任何封面上都看得清。
                 AnimatedOpacity(
                   opacity: _hovered ? 1.0 : 0.0,
                   duration: AppMotion.fast,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: .46),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: .20),
+                          Colors.black.withValues(alpha: .52),
+                        ],
+                      ),
                     ),
                     child: const Center(
                       child: Icon(
-                        Icons.open_in_full_rounded,
+                        Icons.expand_less_rounded,
                         color: Colors.white,
-                        size: 20,
+                        size: 22,
                       ),
                     ),
                   ),
@@ -547,10 +570,17 @@ class _DesktopCoverTriggerState extends State<_DesktopCoverTrigger> {
 }
 
 class _DesktopProgressBar extends StatefulWidget {
-  const _DesktopProgressBar({required this.player, required this.hasSong});
+  const _DesktopProgressBar({
+    required this.player,
+    required this.hasSong,
+    this.slim = false,
+  });
 
   final PlayerController player;
   final bool hasSong;
+
+  /// 批 5：贴在播放条玻璃上沿的细线形态——不出时间文字、轨道 2px。
+  final bool slim;
 
   @override
   State<_DesktopProgressBar> createState() => _DesktopProgressBarState();
@@ -630,33 +660,44 @@ class _DesktopProgressBarState extends State<_DesktopProgressBar> {
 
           return Row(
             children: [
-              SizedBox(
-                width: 42,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    _formatDuration(displayPosition),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+              if (!widget.slim)
+                SizedBox(
+                  width: 42,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      _formatDuration(displayPosition),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
-              ),
               Expanded(
                 child: SizedBox(
-                  height: 24,
+                  height: widget.slim ? 20 : 24,
                   child: SliderTheme(
                     data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 5,
+                      // P1：线 3px、滑块直径 12、hover 光圈 13 —— 比"2px + 8"松一档，
+                      // 线自己占一条，不用再跟控件行抢 20px。
+                      trackHeight: widget.slim
+                          ? LayoutSkeleton.playerProgressThickness
+                          : 3,
+                      activeTrackColor: widget.slim
+                          ? colorScheme.onSurface.withValues(alpha: .62)
+                          : null,
+                      inactiveTrackColor: widget.slim
+                          ? colorScheme.onSurface.withValues(alpha: .14)
+                          : null,
+                      thumbShape: RoundSliderThumbShape(
+                        enabledThumbRadius: widget.slim ? 6 : 5,
                       ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 11,
+                      overlayShape: RoundSliderOverlayShape(
+                        overlayRadius: widget.slim ? 13 : 11,
                       ),
                     ),
                     child: playbackSlider(
@@ -708,22 +749,23 @@ class _DesktopProgressBarState extends State<_DesktopProgressBar> {
                   ),
                 ),
               ),
-              SizedBox(
-                width: 42,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _formatDuration(duration),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+              if (!widget.slim)
+                SizedBox(
+                  width: 42,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _formatDuration(duration),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           );
         },

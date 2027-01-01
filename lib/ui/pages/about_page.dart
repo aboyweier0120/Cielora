@@ -17,16 +17,20 @@ import '../widgets/liquid_glass_ui.dart';
 import '../widgets/toast.dart';
 import '../../controllers/player_controller.dart';
 
-/// 关于。
+/// 关于 —— 设置页的第九个分类，不再是独立页面。
 ///
 /// 一屏说清「这是什么、谁做的、跑在什么技术上、怎么更新、去哪反馈」，
 /// 在线更新走 GitHub Releases（仓库还没有发布版本时给出明确提示，不假装成功）。
+///
+/// 2027-01-01 收敛：撤掉 `embedded=false` 那套「独立框架 + 自绘返回」的形态。
+/// 应用内信息架构只有三段独立框架——主框架（首页/发现/最近/我的）、
+/// 设置（九个分类）、播放页；关于只是设置里的一个分类，
+/// 顶栏 logo 点击也直接落到这个分类，不再 push 第三个框架。
 class AboutPage extends StatefulWidget {
   const AboutPage({
     super.key,
     required this.api,
     this.player,
-    this.embedded = false,
   });
 
   /// 仓库地址：唯一一处写死的地方，换账号只改这里。
@@ -51,7 +55,6 @@ class AboutPage extends StatefulWidget {
 
   final MusicApi api;
   final PlayerController? player;
-  final bool embedded;
 
   @override
   State<AboutPage> createState() => _AboutPageState();
@@ -149,11 +152,8 @@ class _AboutPageState extends State<AboutPage> {
     final textTheme = Theme.of(context).textTheme;
 
     return GlassPageScaffold(
-      embedded: widget.embedded,
+      embedded: true,
       slivers: [
-        // 内嵌在设置页里时分区标题已经写了「关于」，这里不再重复一行。
-        if (!widget.embedded)
-          const SliverToBoxAdapter(child: GlassPageHeader(title: '关于')),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
           sliver: SliverList.list(

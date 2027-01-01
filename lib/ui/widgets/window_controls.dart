@@ -11,22 +11,20 @@ import '../layout/skeleton.dart';
 /// `WM_NCCALCSIZE`），这三个按钮必须自己画在顶栏最右端，并且要和顶栏等高、
 /// 贴着窗口边缘，视觉上才是一条线，而不是「标题栏 + 内容」两层。
 ///
-/// 两种风格由设置页切换（观感规范 v1 §4）：
-/// - [TitleBarStyle.windows]：46 宽方块，贴满右上角，和系统原生一致；
-/// - [TitleBarStyle.apple]：三圆点，直径 12 / 间隙 8 / 命中 20×28 /
-///   整组 60 / 右边距 12 / 与功能键 16，悬停整组才浮出符号。
+/// 2027-01-01 拍板「方案 B 等格」：两套风格共用同一套格位——
+/// 3 个 26×26 的格子、格距 2、整组占位 82/82，切「标题栏风格」时
+/// 右块宽度一格都不动，只是格子里换画法：
+/// - [TitleBarStyle.apple]：格子里画 Ø13 圆点，悬停整组才浮出符号；
+/// - [TitleBarStyle.windows]：格子里画 22×22 圆角 6 方块（图标 13），
+///   单选一层 hover 底（关闭仍是 Windows 红）。
 class WindowControls extends StatefulWidget {
   const WindowControls({
     super.key,
     this.barHeight = LayoutSkeleton.topBarHeight,
-    this.buttonWidth = 46,
   });
 
-  /// 按钮区高度，和顶栏一致，这样悬停底色能铺满整条。
+  /// 按钮区高度，和顶栏玻璃件一致，这样悬停底色能居中在玻璃里。
   final double barHeight;
-
-  /// Windows 风格下单颗按钮宽度。按 96% 缩放，原生比例约 46。
-  final double buttonWidth;
 
   @override
   State<WindowControls> createState() => _WindowControlsState();
@@ -99,39 +97,53 @@ class _WindowControlsState extends State<WindowControls> {
   // ------------------------------------------------------------ Windows 方块
   Widget _windows(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final hover = scheme.onSurface.withValues(alpha: .07);
+    final ink = scheme.onSurface.withValues(alpha: .72);
+    final inkHover = scheme.onSurface.withValues(alpha: .94);
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _WindowCapButton(
-          tooltip: '最小化',
-          width: widget.buttonWidth,
-          height: widget.barHeight,
-          hoverColor: hover,
-          onTap: WindowBridge.minimize,
-          icon: const _CapIcon(Icons.remove_rounded, size: 13),
-        ),
-        _WindowCapButton(
-          tooltip: _maximized ? '向下还原' : '最大化',
-          width: widget.buttonWidth,
-          height: widget.barHeight,
-          hoverColor: hover,
-          onTap: _toggleMaximize,
-          icon: _maximized
-              ? const _CapIcon(Icons.filter_none_rounded, size: 11)
-              : const _CapIcon(Icons.crop_square_rounded, size: 12),
-        ),
-        _WindowCapButton(
-          tooltip: '关闭',
-          width: widget.buttonWidth,
-          height: widget.barHeight,
-          hoverColor: const Color(0xFFE81123),
-          hoverForeground: Colors.white,
-          onTap: WindowBridge.close,
-          icon: const _CapIcon(Icons.close_rounded, size: 14),
-        ),
-      ],
+    // 和苹果那套**同一对内外边距**（左 8 / 右 12），否则两套格位一样宽、
+    // 整体却会左右差 12px，切样式时整组视觉位置还是跳。
+    return Padding(
+      padding: const EdgeInsets.only(
+        left: AppWindowChrome.gapToIcons,
+        right: AppWindowChrome.rightInset,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _WindowCell(
+            tooltip: '最小化',
+            hoverColor: scheme.onSurface.withValues(alpha: .16),
+            ink: ink,
+            inkHover: inkHover,
+            onTap: WindowBridge.minimize,
+            icon: Icons.remove_rounded,
+          ),
+          const SizedBox(width: AppWindowChrome.cellGap),
+          _WindowCell(
+            tooltip: _maximized ? '向下还原' : '最大化',
+            hoverColor: scheme.onSurface.withValues(alpha: .16),
+            ink: ink,
+            inkHover: inkHover,
+            onTap: _toggleMaximize,
+            icon: _maximized
+                ? Icons.filter_none_rounded
+                : Icons.crop_square_rounded,
+            iconSize: _maximized
+                ? AppWindowChrome.squareIconSize - 2
+                : AppWindowChrome.squareIconSize - 1,
+          ),
+          const SizedBox(width: AppWindowChrome.cellGap),
+          _WindowCell(
+            tooltip: '关闭',
+            hoverColor: const Color(0xFFE81123),
+            ink: ink,
+            inkHover: Colors.white,
+            onTap: WindowBridge.close,
+            icon: Icons.close_rounded,
+            iconSize: AppWindowChrome.squareIconSize + 1,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -203,8 +215,10 @@ class _TrafficLightsState extends State<_TrafficLights> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final item in items)
-              _TrafficDot(item: item, showSymbol: _groupHover),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: AppWindowChrome.cellGap),
+              _TrafficDot(item: items[i], showSymbol: _groupHover),
+            ],
           ],
         ),
       ),
@@ -226,11 +240,11 @@ class _TrafficSpec {
   final String tooltip;
   final VoidCallback onTap;
 
-  /// 符号在 12 圆点里的字号；方形/叉形要比横线小一点才不撑满。
+  /// 符号在 13 圆点里的字号；方形/叉形要比横线小一点才不撑满。
   final double symbolSize;
 }
 
-/// 单颗圆点。命中区 20×28（宽刚好相切，高与顶栏图标齐平），圆点 12。
+/// 单颗圆点。命中区就是一个 26×26 的格子（方案 B 的格位），圆点 13 居中。
 class _TrafficDot extends StatefulWidget {
   const _TrafficDot({required this.item, required this.showSymbol});
 
@@ -289,43 +303,32 @@ class _TrafficDotState extends State<_TrafficDot> {
   }
 }
 
-/// 细线图标：窗口按钮的图标要比普通按钮细、小，才像系统原生那一套。
-class _CapIcon extends StatelessWidget {
-  const _CapIcon(this.icon, {required this.size});
-
-  final IconData icon;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Icon(icon, size: size);
-  }
-}
-
-class _WindowCapButton extends StatefulWidget {
-  const _WindowCapButton({
+/// 一个 Windows 格子：26×26 命中，里面画 22×22 圆角 6 的方块，
+/// 悬停只亮这一颗（关闭是 Windows 红）；和苹果圆点共用同一格位。
+class _WindowCell extends StatefulWidget {
+  const _WindowCell({
     required this.tooltip,
-    required this.width,
-    required this.height,
     required this.hoverColor,
+    required this.ink,
+    required this.inkHover,
     required this.onTap,
     required this.icon,
-    this.hoverForeground,
+    this.iconSize = AppWindowChrome.squareIconSize,
   });
 
   final String tooltip;
-  final double width;
-  final double height;
   final Color hoverColor;
-  final Color? hoverForeground;
+  final Color ink;
+  final Color inkHover;
   final VoidCallback onTap;
-  final Widget icon;
+  final IconData icon;
+  final double iconSize;
 
   @override
-  State<_WindowCapButton> createState() => _WindowCapButtonState();
+  State<_WindowCell> createState() => _WindowCellState();
 }
 
-class _WindowCapButtonState extends State<_WindowCapButton> {
+class _WindowCellState extends State<_WindowCell> {
   bool _hover = false;
 
   @override
@@ -340,18 +343,26 @@ class _WindowCapButtonState extends State<_WindowCapButton> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: widget.width,
-            height: widget.height,
-            color: _hover ? widget.hoverColor : Colors.transparent,
-            alignment: Alignment.center,
-            child: widget.hoverForeground != null && _hover
-                ? IconTheme.merge(
-                    data: IconThemeData(color: widget.hoverForeground),
-                    child: widget.icon,
-                  )
-                : widget.icon,
+          child: SizedBox.square(
+            dimension: AppWindowChrome.cell,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: AppWindowChrome.squareSize,
+                height: AppWindowChrome.squareSize,
+                decoration: BoxDecoration(
+                  color: _hover ? widget.hoverColor : Colors.transparent,
+                  borderRadius: BorderRadius.circular(
+                    AppWindowChrome.squareRadius,
+                  ),
+                ),
+                child: Icon(
+                  widget.icon,
+                  size: widget.iconSize,
+                  color: _hover ? widget.inkHover : widget.ink,
+                ),
+              ),
+            ),
           ),
         ),
       ),

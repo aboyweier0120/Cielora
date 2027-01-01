@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,18 +5,21 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../services/window_bridge.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
-import 'source_status_chip.dart';
+import 'brand_mark.dart';
+import 'shell_glass_panel.dart';
 import 'window_controls.dart';
 
-/// 外壳顶栏：左边「问候行 + 音源徽标」，右边「功能区」。
+/// 外壳顶栏（批 5 / V3 三块玻璃 + logo 进左块）。
 ///
-/// 三块职责分清楚：
-/// 1. 问候行是固定信息，随窗口宽度自适应，太窄就省略号，不换行；
-/// 2. 功能区只放「全局且和听歌无关」的东西——搜索、日夜切换、设置、窗口三按钮；
-/// 3. 导航栏不再放设置，它只管听歌的四个入口。
+/// 结构：横跨**整窗**的一条 64 高带子，里面三块各自独立的玻璃件，
+/// 靠 8 的缝分开而不是靠描边（Apple 工具栏那套「按操作分组共享受一块玻璃」）：
 ///
-/// 窗口是无边框的（Windows 自绘），所以这条顶栏直接贴着窗口上沿，
-/// 三按钮也贴着右上角，整体视觉是一条线而不是两层。
+/// 1. 左块 120：品牌标 28 + ‹ + ›，和下面左栏玻璃同宽同轴；
+/// 2. 中块 420/560：常驻搜索框，胶囊形（V1 左锚定：左边缘不动，往右长）；
+/// 3. 右块固定：主题、设置、窗口三按钮（两套风格同占位 82，宽度不跳）。
+///
+/// 中间留空既是「拖动窗口」的把手，也给二级页标题让位。
+/// 问候行（时间/日期）在批 5 撤掉——那块位置让给搜索框，由用户拍板。
 class ShellTopBar extends StatefulWidget {
   const ShellTopBar({
     super.key,
@@ -29,8 +30,10 @@ class ShellTopBar extends StatefulWidget {
     required this.onExitSearch,
     required this.onToggleBrightness,
     required this.onOpenSettings,
+    this.onOpenAbout,
     this.innerTitle,
-    this.onBackFromInner,
+    this.onNavBack,
+    this.onNavForward,
   });
 
   final TextEditingController searchController;
@@ -45,18 +48,26 @@ class ShellTopBar extends StatefulWidget {
   final VoidCallback onToggleBrightness;
   final VoidCallback onOpenSettings;
 
-  /// 内容区里是否压着二级页：非空时左侧问候行换成「← 标题」。
+  /// 点左块品牌标 → 设置页的「关于」分类（不 push 独立页面，
+  /// 和 PRD FR-01.11「入口跳设置分类」一致）。
+  final VoidCallback? onOpenAbout;
+
+  /// 内容区里是否压着二级页：非空时中间留空处显示这一页的标题。
   final String? innerTitle;
 
-  /// 点「← 标题」回到上一页（内容区内层路由栈）。
-  final VoidCallback? onBackFromInner;
+  /// 左块「‹」：内层页 → 回上一层；结果页 → 退回进来前那一格（快照留着）。
+  /// 为 null 时按钮压暗不可点。
+  final VoidCallback? onNavBack;
+
+  /// 左块「›」：结果页快照还在但人已经退出来了 → 零请求回到结果页。
+  /// 为 null 时按钮压暗不可点。
+  final VoidCallback? onNavForward;
 
   @override
   State<ShellTopBar> createState() => _ShellTopBarState();
 }
 
 class _ShellTopBarState extends State<ShellTopBar> {
-  Timer? _ticker;
   bool _focused = false;
 
   /// 搜索框里有没有内容：有内容才在右侧出确认按钮。
@@ -67,10 +78,6 @@ class _ShellTopBarState extends State<ShellTopBar> {
     super.initState();
     _hasText = widget.searchController.text.trim().isNotEmpty;
     widget.searchController.addListener(_onTextChanged);
-    // 问候行带时间，每 20 秒对齐一次就够了，不需要每秒重建。
-    _ticker = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted) setState(() {});
-    });
     widget.searchFocusNode.addListener(_onFocusChanged);
   }
 
@@ -116,221 +123,184 @@ class _ShellTopBarState extends State<ShellTopBar> {
 
   @override
   void dispose() {
-    _ticker?.cancel();
     widget.searchController.removeListener(_onTextChanged);
     widget.searchFocusNode.removeListener(_onFocusChanged);
     super.dispose();
   }
 
-  String get _greeting {
-    final hour = DateTime.now().hour;
-    if (hour < 5) return '夜深了';
-    if (hour < 11) return '早上好';
-    if (hour < 14) return '中午好';
-    if (hour < 18) return '下午好';
-    return '晚上好';
-  }
-
-  String get _clock {
-    final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
-  }
-
-  /// 宽格式：晚上好，21:47 · 12 月 27 日 · 星期日
-  String get _fullLine {
-    final now = DateTime.now();
-    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-    return '$_greeting，$_clock · ${now.month} 月 ${now.day} 日 · '
-        '星期${weekdays[now.weekday - 1]}';
-  }
-
-  /// 紧凑格式：内容区窄于 860 时启用，保证 1024 宽下不出现省略号。
-  /// 晚上好 · 21:47 · 12/27 周日
-  String get _compactLine {
-    final now = DateTime.now();
-    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-    return '$_greeting · $_clock · ${now.month}/${now.day} '
-        '周${weekdays[now.weekday - 1]}';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final contentWidth = SkeletonScope.widthOf(context);
-
-    // 搜索框不占满：按内容区宽度取比例，再夹到上下限（docs §2.1）。
-    final searchWidth =
-        (contentWidth *
-                (widget.searchMode
-                    ? LayoutSkeleton.searchWidthRatioSearching
-                    : LayoutSkeleton.searchWidthRatio))
-            .clamp(
-              widget.searchMode
-                  ? LayoutSkeleton.searchWidthMinSearching
-                  : LayoutSkeleton.searchWidthMin,
-              widget.searchMode
-                  ? LayoutSkeleton.searchWidthMaxSearching
-                  : LayoutSkeleton.searchWidthMax,
-            );
+    final windowWidth = MediaQuery.sizeOf(context).width;
+    final rightBlockWidth = _rightBlockWidth();
+    // 中间留空至少 24：三块玻璃之间必须有缝，缝就是「分层」的证据。
+    final available = windowWidth -
+        LayoutSkeleton.topBrandBlockWidth -
+        rightBlockWidth -
+        LayoutSkeleton.shellGlassInset * 2 -
+        LayoutSkeleton.topGlassGap * 2 -
+        24;
+    final wanted = (widget.searchMode || _focused)
+        ? LayoutSkeleton.topSearchWidthExpanded
+        : LayoutSkeleton.topSearchWidth;
+    final searchWidth = wanted < available ? wanted : available;
 
     return SizedBox(
       height: LayoutSkeleton.topBarHeight,
-      // 拖动层包在外层：标题/文字是段落，会自己吃掉命中测试，
-      // 垫在下面的透明层只能接到两侧窄缝。包在外层时，
-      // 搜索框、图标按钮、窗口三按钮仍先命中自己。
+      // 拖动层包在外层：中间的空白是顶栏唯一能按住的把手，
+      // 玻璃块里的按钮/输入框仍先命中自己。
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onPanStart: (_) => WindowBridge.startDrag(),
-        child: Stack(
-          children: [
-            Row(
-              children: [
-                // -------------------------------------------- 问候行 + 音源徽标
-                Expanded(
-                  child: _greetingBlock(
-                    context,
-                    compact:
-                        contentWidth < LayoutSkeleton.greetingCompactBreakpoint,
-                  ),
-                ), // -------------------------------------------------- 功能区
-                _searchField(context, searchWidth),
-                const SizedBox(width: LayoutSkeleton.spaceXs),
-                _TopIconButton(
-                  tooltip: isDark ? '切换到白天' : '切换到夜间',
-                  icon: isDark
-                      ? Icons.light_mode_rounded
-                      : Icons.dark_mode_rounded,
-                  onTap: widget.onToggleBrightness,
+        onDoubleTap: () => WindowBridge.toggleMaximize(),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            LayoutSkeleton.shellGlassInset,
+            (LayoutSkeleton.topBarHeight - LayoutSkeleton.topGlassHeight) / 2,
+            LayoutSkeleton.shellGlassInset,
+            0,
+          ),
+          child: Row(
+            children: [
+              // --------------------------------------- 左块：品牌标 + ‹ ›
+              _glassBlock(
+                context,
+                width: LayoutSkeleton.topBrandBlockWidth,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _BrandButton(onTap: widget.onOpenAbout),
+                    const SizedBox(width: LayoutSkeleton.spaceXs),
+                    _NavArrow(
+                      tooltip: '返回',
+                      icon: Icons.arrow_back_rounded,
+                      onTap: widget.onNavBack,
+                    ),
+                    _NavArrow(
+                      tooltip: '前进（回到搜索结果）',
+                      icon: Icons.arrow_forward_rounded,
+                      onTap: widget.onNavForward,
+                    ),
+                  ],
                 ),
-                _TopIconButton(
-                  tooltip: '设置',
-                  icon: Icons.settings_outlined,
-                  onTap: widget.onOpenSettings,
+              ),
+              const SizedBox(width: LayoutSkeleton.topGlassGap),
+              // ------------------------------------------------ 中块：搜索
+              // 拍板「搜索 V1 左锚定」：静止 280 贴左，聚焦/结果页长到 480，
+              // 左边缘钉在 x136 不动，往右推标题区 —— 就是「一块玻璃变宽」，
+              // 而不是整条顶栏重排。
+              // 宽度取 280（第三轮线稿 W2）：左块 120 与它 1 : 2.33，比原来的
+              // 1 : 3.5 收住了头重；280 刚好等于图标 15 + 间距 8 + 提示语 11 字
+              // ≈143 + 左右内边距 24，提示语不用改文案就能完整显示。
+              AnimatedContainer(
+                duration: AppMotion.normal,
+                curve: AppMotion.ease,
+                width: searchWidth,
+                height: LayoutSkeleton.topGlassHeight,
+                child: ShellGlassPanel(
+                  radius: AppRadius.pill,
+                  child: _searchField(context),
                 ),
-                const SizedBox(width: LayoutSkeleton.spaceXs),
-                // 贴着窗口右上角，和顶栏等高。
-                const WindowControls(),
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(width: LayoutSkeleton.topGlassGap),
+              // 二级页标题占用中间留空，不抢搜索框的宽度。
+              Expanded(child: _titleArea(context)),
+              const SizedBox(width: LayoutSkeleton.topGlassGap),
+              // ------------------------------- 右块：主题 / 设置 / 窗口三按钮
+              _glassBlock(
+                context,
+                width: rightBlockWidth,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _TopIconButton(
+                      tooltip: Theme.of(context).brightness == Brightness.dark
+                          ? '切换到白天'
+                          : '切换到夜间',
+                      icon: Theme.of(context).brightness == Brightness.dark
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
+                      onTap: widget.onToggleBrightness,
+                    ),
+                    _TopIconButton(
+                      tooltip: '设置',
+                      icon: Icons.settings_outlined,
+                      onTap: widget.onOpenSettings,
+                    ),
+                    // 三圆点自带 16 的左距与 12 的右距，正好当玻璃块的内边距。
+                    const WindowControls(
+                      barHeight: LayoutSkeleton.topGlassHeight,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  /// 问候块兼作窗口拖动区：文本这块没有别的交互，按住能拖、双击能最大化。
-  /// 徽标紧跟在文本后面（不是被推到最右），两者一起靠左。
-  ///
-  /// 内容区压着二级页时整块换成「← 标题」：标题同样能拖窗口、双击最大化，
-  /// 左侧箭头是唯一的返回入口（docs §2.3 方案 A）。
-  Widget _greetingBlock(BuildContext context, {required bool compact}) {
-    final title = widget.innerTitle;
-    if (title != null) return _innerTitleBlock(context, title);
-    // 搜索快照还在时（搜索条保持「← 词 →」形态）问候行让位：
-    // 顶栏一条只读一处，不和搜索条抢注意力。空白仍归外层拖动层。
-    if (widget.searchMode) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return Row(
-      children: [
-        Flexible(
-          flex: 999,
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onPanStart: (_) => WindowBridge.startDrag(),
-            // 无边框窗口丢掉了系统「双击标题栏最大化」，这里补回来。
-            onDoubleTap: () => WindowBridge.toggleMaximize(),
-            child: Padding(
-              padding: const EdgeInsets.only(
-                left: LayoutSkeleton.topBarPaddingLeft,
-                right: LayoutSkeleton.spaceXs,
-              ),
-              child: Text(
-                compact ? _compactLine : _fullLine,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontSize: LayoutSkeleton.greetingFontSize,
-                  letterSpacing: LayoutSkeleton.greetingLetterSpacing,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurface.withValues(alpha: .88),
-                ),
-              ),
-            ),
-          ),
-        ),
-        // 徽标比问候行小一档，状态只用圆点表达；紧随问候行，不顶到最右。
-        const SourceStatusChip(compact: true, showCount: false),
-        const Spacer(),
-      ],
-    );
+  /// 右块宽度：两套标题栏风格现在共用同一套格位（3×26 + 2 缝 = 82），
+  /// 所以这里不再跟着标题栏样式变宽变窄，右块永远不横跳。
+  double _rightBlockWidth() {
+    return AppWindowChrome.gapToIcons +
+        AppWindowChrome.groupWidth +
+        AppWindowChrome.rightInset +
+        LayoutSkeleton.topBarIconButtonSize * 2 +
+        LayoutSkeleton.shellGlassInset;
   }
 
-  /// 二级页标题块：「← 标题」。占的宽度和问候行一致，右侧功能区不跳位。
-  ///
-  /// 标题字号比问候行高一档（18 vs 15）：这里是唯一的「我在哪」提示，
-  /// 太小会和状态文字糊成一片（用户 2026-12-28 拍板）。
-  Widget _innerTitleBlock(BuildContext context, String title) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        _InnerBackButton(tooltip: '返回（Esc）', onTap: widget.onBackFromInner),
-        Flexible(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onPanStart: (_) => WindowBridge.startDrag(),
-            onDoubleTap: () => WindowBridge.toggleMaximize(),
-            child: Padding(
-              padding: const EdgeInsets.only(
-                left: LayoutSkeleton.spaceXs,
-                right: LayoutSkeleton.spaceXs,
-              ),
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: LayoutSkeleton.topBarTitleFontSize,
-                  letterSpacing: -.2,
-                  height: 1.2,
-                  fontWeight: FontWeight.w800,
-                  color: scheme.onSurface.withValues(alpha: .94),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const Spacer(),
-      ],
-    );
-  }
-
-  Widget _searchField(BuildContext context, double width) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final highlighted = _focused || widget.searchMode;
-
+  /// 一块玻璃：材料全交给 [ShellGlassPanel]，这里只管尺寸与形状。
+  Widget _glassBlock(
+    BuildContext context, {
+    required double width,
+    required Widget child,
+    bool pill = false,
+  }) {
     return SizedBox(
       width: width,
-      height: LayoutSkeleton.topBarSearchHeight,
-      child: AnimatedContainer(
-        duration: AppMotion.fast,
-        curve: AppMotion.ease,
-        decoration: BoxDecoration(
-          color: scheme.onSurface.withValues(alpha: _focused ? .07 : .045),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          border: Border.all(
-            color: highlighted
-                ? scheme.onSurface.withValues(alpha: .26)
-                : scheme.onSurface.withValues(alpha: .10),
+      height: LayoutSkeleton.topGlassHeight,
+      child: ShellGlassPanel(
+        radius: pill ? AppRadius.pill : 14,
+        child: child,
+      ),
+    );
+  }
+
+  /// 中间留空：二级页时显示「标题」，其余时候是空的拖动把手。
+  Widget _titleArea(BuildContext context) {
+    final title = widget.innerTitle;
+    if (title == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(left: LayoutSkeleton.spaceXs),
+        child: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: LayoutSkeleton.topBarTitleFontSize,
+            letterSpacing: -.2,
+            height: 1.2,
+            fontWeight: FontWeight.w800,
+            color: scheme.onSurface.withValues(alpha: .94),
           ),
         ),
-        child: Row(
-          children: [
-            // 单框：一个输入框就是一个整体，聚焦时左侧图标让位给光标。
-            _leadingOfSearchField(context),
+      ),
+    );
+  }
+
+  /// 搜索框：玻璃块本身就是底，框里不再描边、不再铺第二层色。
+  Widget _searchField(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Row(
+      children: [
+        // 单框：一个输入框就是一个整体，聚焦时左侧图标让位给光标。
+        _leadingOfSearchField(context),
             Expanded(
               child: Focus(
                 // 回车提交的双保险：TextField 的 onSubmitted 偶尔拿不到
@@ -356,6 +326,14 @@ class _ShellTopBarState extends State<ShellTopBar> {
                   decoration: InputDecoration(
                     isDense: true,
                     border: InputBorder.none,
+                    // 三个状态都要显式关掉描边：只写 border 时，聚焦态会退回
+                    // 主题里的 focusedBorder，在胶囊里画出一个「框套框」。
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    // 玻璃块本身就是底：这里必须显式关掉 Material 的填充，
+                    // 否则会盖出一个深色圆角方块，把玻璃打回「输入框贴纸」。
+                    filled: false,
                     contentPadding: EdgeInsets.zero,
                     hintText: _focused ? '' : AppLocalizations.of(context).searchHint,
                     hintStyle: textTheme.bodyMedium?.copyWith(
@@ -395,31 +373,23 @@ class _ShellTopBarState extends State<ShellTopBar> {
                   : const SizedBox(width: 0, height: 0),
             ),
             const SizedBox(width: LayoutSkeleton.spaceS),
-          ],
-        ),
-      ),
+      ],
     );
   }
 
   /// 搜索框左侧的前导区：
-  /// - 结果页：常驻返回箭头；
-  /// - 首页未聚焦：放大镜 + 12px 内缩；
-  /// - 首页已聚焦：放大镜整块收起，只留一点点缩进给光标，形成"一个空框"。
+  /// - 未聚焦：放大镜 + 12px 内缩；
+  /// - 已聚焦：放大镜整块收起，只留一点点缩进给光标，形成"一个空框"。
+  ///
+  /// 结果页的「返回」已经上收到左块「‹」（批 5），框里不再放第二个返回箭头。
   Widget _leadingOfSearchField(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (widget.searchMode) {
-      return _InlineIconButton(
-        tooltip: '返回（Esc）',
-        icon: Icons.arrow_back_rounded,
-        onTap: widget.onExitSearch,
-      );
-    }
     return AnimatedSize(
       duration: AppMotion.fast,
       curve: AppMotion.ease,
       alignment: Alignment.centerLeft,
       child: _focused
-          ? const SizedBox(width: 14, height: LayoutSkeleton.topBarSearchHeight)
+          ? const SizedBox(width: 14, height: LayoutSkeleton.topGlassHeight)
           : Padding(
               padding: const EdgeInsets.only(left: 12, right: 8),
               child: Icon(
@@ -589,60 +559,12 @@ class _TopIconButtonState extends State<_TopIconButton> {
   }
 }
 
-/// 顶栏左侧的「←」：只有内容区压着二级页时才出现，点它回上一层。
-class _InnerBackButton extends StatefulWidget {
-  const _InnerBackButton({required this.tooltip, required this.onTap});
-
-  final String tooltip;
-  final VoidCallback? onTap;
-
-  @override
-  State<_InnerBackButton> createState() => _InnerBackButtonState();
-}
-
-class _InnerBackButtonState extends State<_InnerBackButton> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: widget.tooltip,
-      waitDuration: const Duration(milliseconds: 500),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Container(
-            width: 30,
-            height: 30,
-            margin: const EdgeInsets.only(
-              left: LayoutSkeleton.topBarPaddingLeft,
-            ),
-            decoration: BoxDecoration(
-              color: _hover
-                  ? scheme.onSurface.withValues(alpha: .07)
-                  : Colors.transparent,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.arrow_back_rounded,
-              size: 19,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 搜索框内部的返回箭头：尺寸比外面小一档，别把输入框高度顶起来。
-class _InlineIconButton extends StatefulWidget {
-  const _InlineIconButton({
+/// 左块里的「‹ / ›」：32×32 圆角方，悬停铺一层极浅底，不可点时压到 28%。
+///
+/// 语义按浏览器那套：‹ 回上一层（内层页 / 结果页），
+/// › 把刚退出的搜索结果原样拉回来（快照还在才有）。
+class _NavArrow extends StatefulWidget {
+  const _NavArrow({
     required this.tooltip,
     required this.icon,
     required this.onTap,
@@ -650,43 +572,105 @@ class _InlineIconButton extends StatefulWidget {
 
   final String tooltip;
   final IconData icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
-  State<_InlineIconButton> createState() => _InlineIconButtonState();
+  State<_NavArrow> createState() => _NavArrowState();
 }
 
-class _InlineIconButtonState extends State<_InlineIconButton> {
+class _NavArrowState extends State<_NavArrow> {
   bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final enabled = widget.onTap != null;
     return Tooltip(
       message: widget.tooltip,
-      waitDuration: const Duration(milliseconds: 500),
+      waitDuration: const Duration(milliseconds: 400),
       child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) {
+          if (enabled) setState(() => _hover = true);
+        },
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: Container(
-            // 线稿 2026-12-29 定 24：与右侧 ✕ 同尺寸，一左一右对称。
-            width: LayoutSkeleton.searchClearSize,
-            height: LayoutSkeleton.searchClearSize,
-            margin: const EdgeInsets.only(left: 2),
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.ease,
+            width: 32,
+            height: 32,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(
-              color: _hover
-                  ? scheme.onSurface.withValues(alpha: .07)
+              color: enabled && _hover
+                  ? scheme.onSurface.withValues(alpha: .10)
                   : Colors.transparent,
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(AppRadius.xs),
             ),
-            child: Icon(widget.icon, size: 15, color: scheme.onSurfaceVariant),
+            child: Icon(
+              widget.icon,
+              size: 16,
+              color: scheme.onSurface.withValues(
+                alpha: enabled ? (_hover ? .92 : .62) : .26,
+              ),
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+/// 左块品牌标：可点 → 设置页的「关于」分类。
+///
+/// 命中区 32×32（品牌标本体 28，留 2 的四边余量），悬停给一圈极淡的
+/// 玻璃底，和旁边 ‹ › 的悬停语言一致；不放大、不位移。
+class _BrandButton extends StatefulWidget {
+  const _BrandButton({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  State<_BrandButton> createState() => _BrandButtonState();
+}
+
+class _BrandButtonState extends State<_BrandButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = widget.onTap != null;
+    return Tooltip(
+      message: '关于 Cielora（设置 · 关于）',
+      waitDuration: const Duration(milliseconds: 400),
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) {
+          if (enabled) setState(() => _hover = true);
+        },
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.ease,
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: enabled && _hover
+                  ? scheme.onSurface.withValues(alpha: .10)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+            child: const Center(child: BrandMark(size: 28)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

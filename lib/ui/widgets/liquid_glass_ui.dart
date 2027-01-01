@@ -6,11 +6,13 @@ import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../../controllers/theme_controller.dart';
 
-/// 全局中性背景。液态玻璃开启时叠一层柔光氛围，让上层玻璃有可折射的内容。
+/// 全局中性背景：只叠"环境光"，**不再铺纯黑/纯白底**。
 ///
-/// 深色 = 纯黑底 + 极弱的白色柔光团，浅色 = 纯白底 + 极弱的灰色柔光团。
-/// 之所以不用彩色光斑，是因为 Cielora 的默认视觉是黑白双套，彩色会让
-/// 玻璃边缘出现脏色。
+/// 批 4 方案 B 改这里：以前这个组件自己刷一层 `#000000 / #FFFFFF`，
+/// 把 main.dart 里那条精心配的色场整个盖住了——页底实测永远是中性灰，
+/// 玻璃自然没东西可透。现在底交给 `CanvasBackdrop`，这里只补光团，
+/// 而且光团从"白/黑柔光"换成蓝紫系的彩色光（仍很淡），
+/// 让左栏、播放条、弹层这些半透面后面有真颜色可吸。
 class LiquidGlassBackground extends StatelessWidget {
   const LiquidGlassBackground({
     super.key,
@@ -27,15 +29,9 @@ class LiquidGlassBackground extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final glass = context.glass;
 
-    final baseBgColor = isDark
-        ? const Color(0xFF000000)
-        : const Color(0xFFFFFFFF);
-    final hasCustomBackground = ThemeController.instance.backgroundEnabled;
-
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: hasCustomBackground ? Colors.transparent : baseBgColor,
-      ),
+      // 底一律交给 main.dart 的 CanvasBackdrop（色场 + 环境光）。
+      decoration: const BoxDecoration(color: Colors.transparent),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -77,23 +73,25 @@ class _AmbiencePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final tint = isDark ? Colors.white : Colors.black;
 
-    void blob(Offset center, double radius, double alpha) {
+    void blob(Offset center, double radius, Color color, double alpha) {
       final paint = Paint()
         ..shader = RadialGradient(
           colors: [
-            tint.withValues(alpha: alpha),
-            tint.withValues(alpha: 0),
+            color.withValues(alpha: alpha),
+            color.withValues(alpha: 0),
           ],
         ).createShader(Rect.fromCircle(center: center, radius: radius));
       canvas.drawCircle(center, radius, paint);
     }
 
-    // 左上与右下两块主光，中间一块弱光，构成对角线的体积感。
-    blob(Offset(w * .12, -h * .1), w * .75, isDark ? .10 : .05);
-    blob(Offset(w * .95, h * .28), w * .55, isDark ? .06 : .035);
-    blob(Offset(w * .35, h * 1.02), w * .8, isDark ? .05 : .03);
+    // 三团光：冷蓝左上、微紫右上、淡蓝紫底部，构成对角线的体积感。
+    // 深色比浅色更收一点，避免在近黑底上发脏。
+    final cool = isDark ? const Color(0xFF4B74D8) : const Color(0xFFBBD4FF);
+    final warm = isDark ? const Color(0xFF8A5BD6) : const Color(0xFFE3D3FF);
+    blob(Offset(w * .12, -h * .1), w * .75, cool, isDark ? .12 : .55);
+    blob(Offset(w * .95, h * .28), w * .55, warm, isDark ? .09 : .38);
+    blob(Offset(w * .35, h * 1.02), w * .8, cool, isDark ? .07 : .30);
   }
 
   @override

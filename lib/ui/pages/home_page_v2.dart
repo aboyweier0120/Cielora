@@ -20,7 +20,6 @@ import '../../sources/catalog_aggregator.dart';
 import '../../sources/platform_keys.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
-import '../widgets/cover_palette.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/play_tap_area.dart';
@@ -91,9 +90,6 @@ class _HomePageV2State extends State<HomePageV2> {
   String? _familiarCover;
   String? _hotCover;
   String? _newCover;
-
-  /// 批 3：从「每日推荐」当天封面取到的代表色，用来铺那张卡的主光场。
-  Color? _dailyGlow;
 
   bool get _feedReady => _feed != null && !_feed!.isEmpty;
 
@@ -168,14 +164,6 @@ class _HomePageV2State extends State<HomePageV2> {
         _hotCover = covers.hot;
         _newCover = covers.newBoard;
       });
-      // 光场颜色单独一次异步取：取色失败就不铺光，不阻塞首页出图。
-      final daily = covers.daily;
-      if (daily != null) {
-        CoverPalette.colorFor(daily).then((color) {
-          if (!mounted || color == null) return;
-          setState(() => _dailyGlow = color);
-        });
-      }
       if (feed.isEmpty && _feedRetry < 3) {
         _feedRetry++;
         Future.delayed(const Duration(seconds: 2), () {
@@ -523,7 +511,6 @@ class _HomePageV2State extends State<HomePageV2> {
                   Color(0xFF8B9DB5),
                 ],
                 coverUrls: dailyCovers,
-                glowColor: _dailyGlow,
                 onTap: _openDaily,
                 onPlay: _playDaily,
               ),
@@ -706,7 +693,6 @@ class _PlayCardData {
     required this.caption,
     required this.colors,
     this.coverUrls = const <String>[],
-    this.glowColor,
     required this.onTap,
     required this.onPlay,
   });
@@ -730,12 +716,6 @@ class _PlayCardData {
   /// 拼成一条竖条墙，再压一层同色相的暗罩统一色调 —— 卡的语义没变，
   /// 只是卡面从"色块"变成"内容的取样"。
   final List<String> coverUrls;
-
-  /// 批 3：主光场的颜色（只有首页「每日推荐」这一张卡给值）。
-  ///
-  /// 从当天封面上取到的代表色，在卡背后铺一团柔光，让这张卡像是
-  /// 被一束从封面里透出来的光托着。其余两张卡传 null，就没有光。
-  final Color? glowColor;
 
   /// 点卡身：进页面，**不**起播（用户 2026-12-29 定稿）。
   final VoidCallback onTap;
@@ -888,37 +868,9 @@ class _PlayCardState extends State<_PlayCard> {
       ),
     );
 
-    final glow = data.glowColor;
-    Widget surface = card;
-    if (glow != null) {
-      // 主光场：卡背后两团同色柔光，近处一圈紧、远处一圈散，
-      // 让这张卡看起来是被封面里透出来的光托着，而不是贴了个彩色描边。
-      // 悬停时两团光各亮一档，配合下面的 2px 上移，像被托得更高一点。
-      final glowAlpha = _hovered ? .30 : .22;
-      surface = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          boxShadow: [
-            BoxShadow(
-              color: glow.withValues(alpha: glowAlpha),
-              blurRadius: 42,
-              spreadRadius: -2,
-              offset: const Offset(0, 10),
-            ),
-            BoxShadow(
-              color: glow.withValues(alpha: glowAlpha * .45),
-              blurRadius: 90,
-              spreadRadius: 6,
-              offset: const Offset(0, 16),
-            ),
-          ],
-        ),
-        child: card,
-      );
-    }
-
-    // 批 3：整张卡悬停上移 2px（"被托起"，不是放大变胖）。
-    // 播放卡是全站最常被点的元素，抬起手感就落在这里。
+    // 批 5：卡背后的主光场撤掉了——光场上移到整窗底色层（CanvasBackdrop），
+    // 一处光源照亮整块玻璃，不再只围着一张卡、也不会在导航栏边界被切断。
+    // 卡自己只保留 2px 悬停抬起。
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -928,7 +880,7 @@ class _PlayCardState extends State<_PlayCard> {
         curve: Curves.easeOut,
         builder: (context, dy, child) =>
             Transform.translate(offset: Offset(0, dy), child: child),
-        child: surface,
+        child: card,
       ),
     );
   }

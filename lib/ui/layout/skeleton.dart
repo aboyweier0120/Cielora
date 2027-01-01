@@ -20,14 +20,60 @@ class LayoutSkeleton {
   /// 导航栏折叠宽度（8pt 栅格对齐）。
   static const double sidebarCollapsedWidth = 64;
 
-  /// 顶栏高度。
-  static const double topBarHeight = 60;
+  /// 顶栏高度（V3 三块玻璃：玻璃件 40 高、上下各留 12 呼吸）。
+  static const double topBarHeight = 64;
 
-  /// 播放条高度（横跨全宽）。
+  /// 播放条总高（单行 + 贴顶进度线，横跨全宽）。
+  ///
+  /// 2027-01-01 拍板「进度 P1 呼吸式」：总高 76→84，
+  /// 就是给进度线让出独立的一条呼吸带，内容区少 8（首页几乎无感）。
   static const double playerBarHeight = 84;
 
-  /// 播放条封面尺寸。
-  static const double playerArtSize = 56;
+  /// 播放条玻璃面高度：总高减掉底下 8 的悬浮缝。
+  static const double playerBarGlassHeight = 76;
+
+  /// P1 进度带：线在玻璃上沿 12 起、粗 3，滑块让到控件行上方。
+  /// 进度条左右内缩（让开 20 的玻璃圆角），和封面左边距分开算。
+  static const double playerProgressInset = 20;
+  static const double playerProgressThickness = 3;
+
+  /// 封面顶距：玻璃 76 里给进度带让 20，剩下 56 装 50 的封面。
+  static const double playerContentTop = 20;
+
+  /// 播放条封面尺寸。保持偶数 50 是为了解码尺寸（size×2 = 100）
+  /// 与 ImageCache 键对齐，改这个值会影响封面缓存命中。
+  static const double playerArtSize = 50;
+
+  // ---------------- 整窗分层的玻璃几何（批 5 / PS 式两层）----------------
+
+  /// 顶栏玻璃件高度。
+  static const double topGlassHeight = 40;
+
+  /// 玻璃件与窗口左右边的距离。
+  static const double shellGlassInset = 8;
+
+  /// 玻璃件之间的缝（三块玻璃靠缝分开，不靠描边）。
+  static const double topGlassGap = 8;
+
+  /// 顶栏左块宽度：品牌标 28 + ‹ 32 + › 32 + 内边距。
+  static const double topBrandBlockWidth = 120;
+
+  /// 顶栏右块宽度：主题 30 + 设置 30 + 三圆点 60 + 内边距。
+  static const double topActionBlockWidth = 160;
+
+  /// 顶栏常驻搜索框宽度 / 搜索态加宽一档。
+  /// 280 由第三轮线稿 W2 定稿：刚好装下「图标 15 + 间距 8 + 提示语 11 字 ≈ 143
+  /// + 左右内边距 24」，与左块 120 的比例 1 : 2.33（原 420 是 1 : 3.5，看着头重）。
+  /// 聚焦后生长 +200 到 480，生长比 1.71×，右端落在 x=616、标题区仍余 518。
+  static const double topSearchWidth = 280;
+  static const double topSearchWidthExpanded = 480;
+
+  /// 左栏玻璃面：左右各 8、上离顶栏 12、下离播放条 8。
+  static const double railGlassTopGap = 12;
+  static const double railGlassRadius = 16;
+
+  /// 播放条与顶栏玻璃件的圆角。
+  static const double playerGlassRadius = 20;
 
   /// 桌面窗口最小尺寸，低于此值不保证可用。
   static const double minWindowWidth = 1024;
@@ -56,8 +102,9 @@ class LayoutSkeleton {
   /// 清空与确认之间的间距（线稿 2026-12-29 定的 4）。
   static const double searchClearGap = 4;
 
-  /// 窗口三按钮单宽；高度等于顶栏高，悬停才能铺满整条。
-  static const double windowButtonWidth = 46;
+  /// 窗口三按钮的格位在 design_tokens 的 AppWindowChrome 里
+  /// （3 个 26×26 格、格距 2、整组 82），
+  /// 两套标题栏风格共用同一占位，这里不再单独定义单宽。
 
   /// 问候行字号与字距：顶栏里最主要的一行信息，比正文大一档并加粗。
   static const double greetingFontSize = 15;

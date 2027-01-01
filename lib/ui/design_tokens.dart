@@ -111,21 +111,22 @@ enum TitleBarStyle {
   apple,
 }
 
-/// 窗口底渐变（观感规范 v1 §2 · 中间档：浅 6% / 深 8%，135°）。
+/// 窗口底渐变（观感规范 v1 §2 · 批 4 方案 B：有彩的方向性色场，135°）。
 ///
-/// 玻璃要"有光可折"，页底就不能是纯白或纯黑的平色；
-/// 但差值必须小到看不出"有颜色"，所以两端只差 6%/8%。
+/// 玻璃要"有光可折"，底太平就会糊成一块。批 1~3 用的是几乎无彩的灰阶渐变，
+/// 结果所有半透面后面都是同一个灰，模糊看不出来。现在给两端各加一点色相：
+/// 深色「冷蓝 → 微紫」、浅色「冷白 → 淡蓝紫」，差值仍小到不会跳成彩色海报。
 abstract final class AppGradient {
   static const LinearGradient canvasLight = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFFCFDFF), Color(0xFFEDF1F9)],
+    colors: [Color(0xFFF4F7FF), Color(0xFFDCE4F6)],
   );
 
   static const LinearGradient canvasDark = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF0A0B0F), Color(0xFF161922)],
+    colors: [Color(0xFF0B1120), Color(0xFF1D1730)],
   );
 
   /// 页面自己铺底时用的中间色：不透明的 Scaffold 也不会退回纯白/纯黑。
@@ -144,14 +145,35 @@ abstract final class AppGradient {
 ///
 /// 不是照抄苹果：圆点 12 是顶栏图标 24 的一半，间隙 8 与顶栏图标间隙同一套，
 /// 命中区宽 20 刚好相切不打架、高 28 与图标命中区齐平。
+/// 窗口三按钮的统一格位。2027-01-01 拍板「方案 B 等格」：
+///
+/// 两套风格共用 3 个 26×26 的格子、格距 2，整组占位 82 / 82 ——
+/// 切「标题栏风格」时右块宽度一格都不动，只换格子里画什么：
+/// 苹果画 Ø13 的圆点，Windows 画 22×22 圆角 6 的方块（图标 13）。
+/// 改造前是圆点 Ø12/命中 20×28/占位 60 对 方块 46×32/占位 138，差 78px，
+/// 既偏挤又让右块横跳。
 abstract final class AppWindowChrome {
-  static const double dotDiameter = 12;
-  static const double dotGap = 8;
-  static const double hitWidth = 20;
-  static const double hitHeight = 28;
+  /// 单个格子的边长（也是命中区宽高）。
+  static const double cell = 26;
 
-  /// 整组宽 = 3 × 命中区宽，别再按 3 × 46 的方块算。
-  static const double groupWidth = hitWidth * 3;
+  /// 格子之间的缝。3 格 2 缝 = 82。
+  static const double cellGap = 2;
+  static const double hitWidth = cell;
+  static const double hitHeight = cell;
+
+  /// 圆点直径（画在格子里，不撑满）。
+  static const double dotDiameter = 13;
+
+  /// Windows 方块边长与圆角。
+  static const double squareSize = 22;
+  static const double squareRadius = 6;
+
+  /// 格子内图标的字号：方块里 13，圆点里 8。
+  static const double squareIconSize = 13;
+  static const double dotIconSize = 8;
+
+  /// 整组占位：3 格 + 2 缝 = 82，两套风格完全一致。
+  static const double groupWidth = cell * 3 + cellGap * 2;
 
   /// 距窗口右边：与卡片内留白 16 同节奏，不贴边。
   static const double rightInset = 12;
@@ -179,3 +201,4 @@ abstract final class AppLayout {
   static const double mobileDockHeight = 64;
   static const double mobileChromeHeight = 152;
 }
+
