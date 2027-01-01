@@ -13,6 +13,7 @@ import '../layout/skeleton.dart';
 import 'audio_quality_sheet.dart';
 import 'favorite_button.dart';
 import 'player_queue_view.dart';
+import 'player_progress_frame.dart';
 import 'shell_glass_panel.dart';
 import 'song_artwork.dart';
 import 'state_selector.dart';
@@ -95,73 +96,81 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                 ),
                 child: SizedBox(
                   height: LayoutSkeleton.playerBarGlassHeight,
-                  child: ShellGlassPanel(
-                    radius: LayoutSkeleton.playerGlassRadius,
-                    strong: true,
-                    child: Stack(
+                  child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      // 进度线：整条横跨，左右内缩让开 20 的玻璃圆角；
-                      // 盒子 20 高是为了拖拽热区，线本身 3px 落在 top 12 那条。
-                      Positioned(
-                        left: LayoutSkeleton.playerProgressInset,
-                        right: LayoutSkeleton.playerProgressInset,
-                        top: 4,
-                        height: 20,
-                        child: _DesktopProgressBar(
-                          player: widget.player,
-                          hasSong: song != null,
-                          slim: true,
+                      Positioned.fill(
+                        child: ShellGlassPanel(
+                          radius: LayoutSkeleton.playerGlassRadius,
+                          strong: true,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                top: LayoutSkeleton.playerContentTop,
+                                bottom: 2,
+                                child: Row(
+                                  children: [
+                                    // 左区：封面 + 歌名/歌手 + 喜欢（可被挤压，先保中间控件）
+                                    Expanded(
+                                      flex: 3,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(left: 16),
+                                        child: _buildTrackInfo(
+                                          context,
+                                          song,
+                                          colorScheme,
+                                        ),
+                                      ),
+                                    ),
+                                    // 中区定宽：左右两个 Expanded 等分，播放键就落在窗口正中。
+                                    // 定宽里再套 FittedBox：控件总宽 176，窗口窄到 1024 也不会挤爆。
+                                    SizedBox(
+                                      width: 176,
+                                      child: Center(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: _buildCenterControls(
+                                            context,
+                                            song,
+                                            colorScheme,
+                                            inverseFill,
+                                            inverseInk,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    // 右区：时间 + 音质 + 歌词 + 音量 + 队列
+                                    Expanded(
+                                      flex: 3,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(right: 12),
+                                        child: _buildRightUtilities(
+                                          context,
+                                          colorScheme,
+                                          compactWidth: compactWidth,
+                                          position: position,
+                                          duration: duration,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      Positioned.fill(
-                        top: LayoutSkeleton.playerContentTop,
-                        bottom: 2,
-                        child: Row(
-                          children: [
-                            // 左区：封面 + 歌名/歌手 + 喜欢（可被挤压，先保中间控件）
-                            Expanded(
-                              flex: 3,
-                              child: Padding(
-                                padding: const EdgeInsets.only(left: 16),
-                                child: _buildTrackInfo(context, song, colorScheme),
-                              ),
-                            ),
-                            // 中区定宽：左右两个 Expanded 等分，播放键就落在窗口正中。
-                            // 定宽里再套 FittedBox：控件总宽 152，窗口窄到 1024 也不会挤爆。
-                            SizedBox(
-                              width: 176,
-                              child: Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: _buildCenterControls(
-                                    context,
-                                    song,
-                                    colorScheme,
-                                    inverseFill,
-                                    inverseInk,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            // 右区：时间 + 音质 + 歌词 + 音量 + 队列
-                            Expanded(
-                              flex: 3,
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: _buildRightUtilities(
-                                  context,
-                                  colorScheme,
-                                  compactWidth: compactWidth,
-                                  position: position,
-                                  duration: duration,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      // 外框进度：压在最上层，只在它自己的上沿 13px 带子里收鼠标。
+                      // 高度必须与玻璃严格等高（76）：多给 1px，下沿就会掉到
+                      // 条体外面那道 8px 悬浮缝里，和玻璃棱边错开成双线。
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: LayoutSkeleton.playerBarGlassHeight,
+                        child: PlayerProgressFrame(player: widget.player),
                       ),
                     ],
-                  ),
                   ),
                 ),
               );
@@ -349,16 +358,21 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         // 时间戳：单行后没地方挂第二行，压成「已播 / 总长」贴在右侧。
+        // 必须直接听 positionNotifier：只听 player 时，时钟要等到下一次状态变化
+        // 才跳一次（实测会停在 00:57 不动，而外框已经走到 01:34）。
         if (!compactWidth)
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Text(
-              '${_fmt(position)} / ${_fmt(duration)}',
-              maxLines: 1,
-              softWrap: false,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            child: ValueListenableBuilder<Duration>(
+              valueListenable: widget.player.positionNotifier,
+              builder: (context, livePosition, _) => Text(
+                '${_fmt(livePosition)} / ${_fmt(duration)}',
+                maxLines: 1,
+                softWrap: false,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
@@ -564,211 +578,6 @@ class _DesktopCoverTriggerState extends State<_DesktopCoverTrigger> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DesktopProgressBar extends StatefulWidget {
-  const _DesktopProgressBar({
-    required this.player,
-    required this.hasSong,
-    this.slim = false,
-  });
-
-  final PlayerController player;
-  final bool hasSong;
-
-  /// 批 5：贴在播放条玻璃上沿的细线形态——不出时间文字、轨道 2px。
-  final bool slim;
-
-  @override
-  State<_DesktopProgressBar> createState() => _DesktopProgressBarState();
-}
-
-class _DesktopProgressBarState extends State<_DesktopProgressBar> {
-  late Listenable _listenable;
-  double? _draggingProgress;
-  Song? _draggingSong;
-  int? _draggingRequestSerial;
-
-  @override
-  void initState() {
-    super.initState();
-    _listenable = Listenable.merge([
-      widget.player,
-      widget.player.positionNotifier,
-    ]);
-  }
-
-  @override
-  void didUpdateWidget(covariant _DesktopProgressBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.player != widget.player) {
-      _listenable = Listenable.merge([
-        widget.player,
-        widget.player.positionNotifier,
-      ]);
-    }
-  }
-
-  bool _sameTrack(Song? a, Song? b) {
-    if (a == null || b == null) return false;
-    return a.source == b.source && a.id == b.id && a.hash == b.hash;
-  }
-
-  bool _isDragValidForCurrentSong() {
-    return _draggingSong != null &&
-        _sameTrack(_draggingSong, widget.player.currentSong) &&
-        _draggingRequestSerial == widget.player.playRequestSerial;
-  }
-
-  void _clearDragState() {
-    _draggingProgress = null;
-    _draggingSong = null;
-    _draggingRequestSerial = null;
-  }
-
-  String _formatDuration(Duration duration) {
-    final totalSeconds = duration.inSeconds.clamp(0, 359999);
-    final minutes = totalSeconds ~/ 60;
-    final seconds = totalSeconds % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return RepaintBoundary(
-      child: TickerAwareListenableBuilder(
-        listenable: _listenable,
-        builder: (context, _) {
-          final duration = widget.player.duration;
-          final durationMs = duration.inMilliseconds;
-          final position = widget.player.positionNotifier.value;
-          final liveProgress = durationMs > 0
-              ? (position.inMilliseconds / durationMs).clamp(0.0, 1.0)
-              : 0.0;
-          final dragActive =
-              _draggingProgress != null && _isDragValidForCurrentSong();
-          final sliderValue = dragActive ? _draggingProgress! : liveProgress;
-          final displayPosition = dragActive && durationMs > 0
-              ? Duration(
-                  milliseconds: (_draggingProgress! * durationMs).round(),
-                )
-              : position;
-
-          return Row(
-            children: [
-              if (!widget.slim)
-                SizedBox(
-                  width: 42,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      _formatDuration(displayPosition),
-                      maxLines: 1,
-                      softWrap: false,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: SizedBox(
-                  height: widget.slim ? 20 : 24,
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      // P1：线 3px、滑块直径 12、hover 光圈 13 —— 比"2px + 8"松一档，
-                      // 线自己占一条，不用再跟控件行抢 20px。
-                      trackHeight: widget.slim
-                          ? LayoutSkeleton.playerProgressThickness
-                          : 3,
-                      activeTrackColor: widget.slim
-                          ? colorScheme.onSurface.withValues(alpha: .62)
-                          : null,
-                      inactiveTrackColor: widget.slim
-                          ? colorScheme.onSurface.withValues(alpha: .14)
-                          : null,
-                      thumbShape: RoundSliderThumbShape(
-                        enabledThumbRadius: widget.slim ? 6 : 5,
-                      ),
-                      overlayShape: RoundSliderOverlayShape(
-                        overlayRadius: widget.slim ? 13 : 11,
-                      ),
-                    ),
-                    child: playbackSlider(
-                      value: sliderValue,
-                      onChangeStart: (!widget.hasSong || durationMs <= 0)
-                          ? null
-                          : (value) {
-                              setState(() {
-                                _draggingSong = widget.player.currentSong;
-                                _draggingRequestSerial =
-                                    widget.player.playRequestSerial;
-                                _draggingProgress = value;
-                              });
-                            },
-                      onChanged: (!widget.hasSong || durationMs <= 0)
-                          ? null
-                          : (value) {
-                              setState(() {
-                                if (_draggingSong == null) {
-                                  _draggingSong = widget.player.currentSong;
-                                  _draggingRequestSerial =
-                                      widget.player.playRequestSerial;
-                                }
-                                if (_isDragValidForCurrentSong()) {
-                                  _draggingProgress = value;
-                                }
-                                // 只在手势结束后清空绑定，防止后续移动绑定新曲。
-                              });
-                            },
-                      onChangeEnd: (!widget.hasSong || durationMs <= 0)
-                          ? null
-                          : (value) {
-                              final dragSong = _draggingSong;
-                              final dragSerial = _draggingRequestSerial;
-                              final valid = _isDragValidForCurrentSong();
-                              setState(_clearDragState);
-                              if (!valid) return;
-                              unawaited(
-                                widget.player.seek(
-                                  Duration(
-                                    milliseconds: (value * durationMs).round(),
-                                  ),
-                                  expectedSong: dragSong,
-                                  expectedPlayRequest: dragSerial,
-                                ),
-                              );
-                            },
-                    ),
-                  ),
-                ),
-              ),
-              if (!widget.slim)
-                SizedBox(
-                  width: 42,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      _formatDuration(duration),
-                      maxLines: 1,
-                      softWrap: false,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
       ),
     );
   }

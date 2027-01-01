@@ -42,6 +42,21 @@ class ShellGlassPanel extends StatelessWidget {
     final faceBottom = dark ? (strong ? .045 : .030) : (strong ? .34 : .22);
     final edge = dark ? .12 : .55;
 
+    // 浅色主题的播放条要压暗一档：进度画的是「光沿着棱边推进」，
+    // 底色接近纯白时白线只比底色亮二十几级，等于画不出来。
+    // 压暗用「叠一层淡紫灰」而不是「换不透明色块」：墙纸的渐变仍透出来，
+    // 才还是玻璃；换成实色，浅色主题的播放条就成一块紫板了。
+    final lightStrong = !dark && strong;
+    final gradientColors = lightStrong
+        ? [
+            const Color(0xFF4A4468).withValues(alpha: .34),
+            const Color(0xFF3B3655).withValues(alpha: .44),
+          ]
+        : [
+            Colors.white.withValues(alpha: faceTop),
+            Colors.white.withValues(alpha: faceBottom),
+          ];
+
     return Container(
       padding: padding,
       clipBehavior: Clip.antiAlias,
@@ -50,12 +65,11 @@ class ShellGlassPanel extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: faceTop),
-            Colors.white.withValues(alpha: faceBottom),
-          ],
+          colors: gradientColors,
         ),
-        border: Border.all(color: Colors.white.withValues(alpha: edge)),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: lightStrong ? .34 : edge),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: dark ? .22 : .07),
@@ -73,10 +87,14 @@ class ShellGlassPanel extends StatelessWidget {
           end: Alignment.bottomCenter,
           stops: const [0, .28, .82, 1],
           colors: [
-            Colors.white.withValues(alpha: dark ? .12 : .40),
+            Colors.white.withValues(
+              alpha: dark ? .12 : (lightStrong ? .24 : .40),
+            ),
             Colors.white.withValues(alpha: 0),
             Colors.black.withValues(alpha: 0),
-            Colors.black.withValues(alpha: dark ? .10 : .05),
+            Colors.black.withValues(
+              alpha: dark ? .10 : (lightStrong ? .12 : .05),
+            ),
           ],
         ),
       ),

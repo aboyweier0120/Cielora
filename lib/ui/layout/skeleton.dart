@@ -32,10 +32,28 @@ class LayoutSkeleton {
   /// 播放条玻璃面高度：总高减掉底下 8 的悬浮缝。
   static const double playerBarGlassHeight = 76;
 
-  /// P1 进度带：线在玻璃上沿 12 起、粗 3，滑块让到控件行上方。
-  /// 进度条左右内缩（让开 20 的玻璃圆角），和封面左边距分开算。
+  /// P1 进度带（已被外框进度取代，仅保留给旧文档与测试引用）。
+  /// 线在玻璃上沿 12 起、粗 3，滑块让到控件行上方。
   static const double playerProgressInset = 20;
   static const double playerProgressThickness = 3;
+
+  // ---------------- 播放条外框进度（2027-01-01 定稿 M3+M6）----------------
+
+  /// 进度画在条体自己的一圈外框上，四条边不一样重：
+  /// 上 2 / 左 2 / 右 1.5 / 下 1 —— 主次靠把跟随边压细压暗做出来。
+  static const double playerFrameTopThickness = 2;
+  static const double playerFrameLeftThickness = 2;
+  static const double playerFrameRightThickness = 1.5;
+  static const double playerFrameBottomThickness = 1;
+
+  /// hover 时上沿向下长到的粗细（只长上沿，其余三边不动）。
+  static const double playerFrameTopThicknessHover = 5;
+
+  /// 外框圆角，与玻璃面同值：框线就压在玻璃轮廓上。
+  static const double playerFrameRadius = 20;
+
+  /// 唯一交互区高度：上沿那一条带子，压在控件行（20）上方，不碰任何按钮。
+  static const double playerFrameHitHeight = 13;
 
   /// 封面顶距：玻璃 76 里给进度带让 20，剩下 56 装 50 的封面。
   static const double playerContentTop = 20;
