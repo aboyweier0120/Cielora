@@ -433,23 +433,6 @@ class GlassSurfacePainter extends CustomPainter {
         }
         // 左边一段
         canvas.drawLine(Offset(1, r), Offset(1, size.height - r), side);
-        // 下沿压一道暗线把体积收住：光从上面来，底边只能是最沉的那条。
-        canvas.drawRect(
-          Rect.fromLTWH(r, size.height - 2.2, size.width - 2 * r, 1.6),
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [
-                Colors.black.withValues(alpha: _rimAlpha * .55),
-                Colors.black.withValues(alpha: _rimAlpha * .85),
-                Colors.black.withValues(alpha: _rimAlpha * .45),
-              ],
-              stops: const [0, .72, 1],
-            ).createShader(
-              Rect.fromLTWH(r, size.height - 2.2, size.width - 2 * r, 1.6),
-            ),
-        );
         // 右下圆弧：只剩一点点反光
         canvas.drawArc(
           Rect.fromCircle(
