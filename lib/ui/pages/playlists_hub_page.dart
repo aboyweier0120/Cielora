@@ -11,6 +11,7 @@ import '../navigation/content_route.dart';
 import '../widgets/artwork.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
+import '../widgets/retryable_network_image.dart';
 import '../widgets/song_action_sheets.dart';
 import '../widgets/song_actions.dart';
 import '../widgets/sync_actions.dart';
@@ -965,10 +966,9 @@ class _AccountCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     )
-                  : Image.network(
-                      avatarUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
+                  : RetryableNetworkImage(
+                      url: avatarUrl,
+                      placeholderBuilder: (_) => Container(
                         color: scheme.onSurface.withValues(alpha: .08),
                         child: Icon(
                           Icons.person_rounded,

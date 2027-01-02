@@ -26,6 +26,7 @@ import '../services/macos_system_service.dart';
 import '../services/network_probe.dart';
 import '../services/next_track_prebuffer.dart';
 import '../services/local_lyrics_service.dart';
+import '../services/log_service.dart';
 import '../services/quality_policy.dart';
 import '../services/url_warm_cache.dart';
 import '../services/music_audio_handler.dart';
@@ -37,6 +38,8 @@ import '../services/playback_history_service.dart';
 import '../services/playback_stats_service.dart';
 import '../services/super_lyric_service.dart';
 import '../sources/music_source.dart';
+import '../sources/source_runtime.dart';
+import '../sources/track_ref.dart';
 import '../services/netease_image_provider.dart';
 import 'download_controller.dart';
 import 'local_music_controller.dart';
@@ -448,6 +451,23 @@ class PlayerController extends ChangeNotifier {
   bool get hasPendingResumePosition => _resumePosition != null;
 
   List<LyricLine> lyrics = const [];
+
+  /// 播放条左区副行是否切到「当前歌词行」。
+  ///
+  /// 只是 UI 的临时查看态：不持久化、不写设置，换歌自动回歌手名。
+  /// 放在 controller 而不是播放条自己的 State，是因为播放条会随外壳重建，
+  /// State 里的临时值容易在重建时被吃掉。
+  bool barLyricLineVisible = false;
+
+  void toggleBarLyricLine() {
+    barLyricLineVisible = !barLyricLineVisible;
+    LogService.instance.record(
+      '播放条副行点击：切到${barLyricLineVisible ? "歌词" : "歌手"}'
+      '（歌词 ${lyrics.length} 行，当前行 $activeLyricIndex）',
+      tag: 'lyric',
+    );
+    notifyListeners();
+  }
   PlaybackMode _playbackMode = PlaybackMode.playlistLoop;
   PlaybackMode get playbackMode => _playbackMode;
   set playbackMode(PlaybackMode mode) {
@@ -2854,6 +2874,11 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> loadLyrics(Song song, {int? expectedLyricSession}) async {
+    // 换歌就把播放条副行收回歌手名：上一条的歌词已经不是这首歌的了。
+    if (barLyricLineVisible) {
+      barLyricLineVisible = false;
+      notifyListeners();
+    }
     final cache = cacheService;
     final cacheKey = 'cache_lyric_${song.hash}';
 
@@ -2896,6 +2921,38 @@ class PlayerController extends ChangeNotifier {
       } catch (_) {}
     }
 
+    // 1.5 插件歌词：内置接口已按合规口径移除（apiUri 会直接抛
+    // 「未配置内置接口」），插件曲目的歌词只能由插件 getLyric 提供。
+    final track = SourceRuntime.trackFor(song);
+    LogService.instance.record(
+      '歌词取词：id=${song.id} '
+      'track=${track == null ? "非插件曲目" : "${track.sourceId}/${track.platform.key}"}',
+      tag: 'lyric',
+    );
+    if (track != null) {
+      final pluginLines = await _pluginLyrics(track);
+      LogService.instance.record(
+        '插件歌词：解析到 ${pluginLines.length} 行',
+        tag: 'lyric',
+      );
+      if (!_isLyricRequestActive(song, expectedLyricSession)) return;
+      if (pluginLines.isNotEmpty) {
+        _applyOrStageLyrics(
+          song,
+          pluginLines,
+          expectedLyricSession: expectedLyricSession,
+        );
+        if (cache != null) {
+          unawaited(
+            cache.write(cacheKey, {
+              'lines': pluginLines.map((l) => l.toCache()).toList(),
+            }),
+          );
+        }
+        return;
+      }
+    }
+
     // 2. 只有缓存过期或缺失才联网。
     try {
       final fresh = await _api.lyrics(song);
@@ -2928,6 +2985,59 @@ class PlayerController extends ChangeNotifier {
       }
     }
     _syncLoadedLyricsOutputs(song, expectedLyricSession: expectedLyricSession);
+  }
+
+  /// 走插件 `getLyric` 取词：内置接口已移除，这是插件曲目唯一的歌词来源。
+  Future<List<LyricLine>> _pluginLyrics(TrackRef track) async {
+    try {
+      final manager = await SourceRuntime.ensure();
+      final payload = await manager
+          .lyric(track)
+          .timeout(const Duration(seconds: 12));
+      if (payload == null || payload.isEmpty) {
+        LogService.instance.record('插件歌词：payload 为空', tag: 'lyric');
+        return const [];
+      }
+      LogService.instance.record(
+        '插件歌词：lrc=${payload.lrc?.length ?? 0} krc=${payload.krc?.length ?? 0}',
+        tag: 'lyric',
+      );
+      final raw = payload.lrc ?? '';
+      final direct = parseLyrics(raw);
+      if (direct.isNotEmpty) return direct;
+      // 少数插件只回逐字歌词（krc/qrc），有的话也按 LRC 试着解析。
+      final fromKrc = parseLyrics(payload.krc);
+      if (fromKrc.isNotEmpty) return fromKrc;
+      // 有的插件把时间写成「[秒数]文本」（如 `[0.75]作词：苏瓦`），
+      // 不是标准 `[mm:ss.xx]`，标准解析器一行都读不出来，改写一遍再试。
+      final rewritten = parseLyrics(_rewriteSecondStamps(raw));
+      if (rewritten.isNotEmpty) return rewritten;
+      final sample = raw.replaceAll('\n', ' ⏎ ').trim();
+      LogService.instance.record(
+        '插件歌词解析不出行，样本：'
+        '${sample.length > 200 ? sample.substring(0, 200) : sample}',
+        tag: 'lyric',
+      );
+      return const [];
+    } catch (error) {
+      LogService.instance.record('插件歌词失败：$error', tag: 'lyric');
+      return const [];
+    }
+  }
+
+  /// `[12.3]` / `[12]` → `[00:12.30]`，把我们不认识的秒数时间戳改写成标准 LRC。
+  static final RegExp _secondStamp = RegExp(r'\[(\d+(?:\.\d+)?)\]');
+
+  static String _rewriteSecondStamps(String raw) {
+    if (raw.isEmpty) return raw;
+    return raw.replaceAllMapped(_secondStamp, (match) {
+      final seconds = double.tryParse(match.group(1)!);
+      if (seconds == null || seconds < 0) return match.group(0)!;
+      final minutes = seconds ~/ 60;
+      final rest = seconds - minutes * 60;
+      return '[${minutes.toString().padLeft(2, '0')}:'
+          '${rest.toStringAsFixed(2).padLeft(5, '0')}]';
+    });
   }
 
   Future<void> togglePlay({PlayOrigin origin = PlayOrigin.userTap}) async {

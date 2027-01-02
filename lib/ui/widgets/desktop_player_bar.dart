@@ -17,7 +17,6 @@ import 'player_progress_frame.dart';
 import 'shell_glass_panel.dart';
 import 'song_artwork.dart';
 import 'state_selector.dart';
-import 'toast.dart';
 
 /// Material Slider 的指示器通过 OverlayPortal 挂在最近的 Overlay 上。
 /// macOS 切换播放页时要同步移除滑块和浮层，否则 AXTree 会拒绝整次更新。
@@ -67,6 +66,25 @@ class DesktopPlayerBar extends StatefulWidget {
 }
 
 class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
+  /// 当前应显示的歌词行；没有歌词或还没定位到行时返回 null。
+  String? _currentLyricText() {
+    final lines = widget.player.lyrics;
+    if (lines.isEmpty) return null;
+    final index = widget.player.activeLyricIndex;
+    if (index < 0 || index >= lines.length) return null;
+    // LRC 里前奏/间奏常留一行只有时间戳、没有字的空行，此时当前行是空的。
+    // 直接取当前行会让副行在播放中突然退回歌手名，所以往前找最近一行有字的。
+    for (var i = index; i >= 0; i--) {
+      final text = lines[i].text.trim();
+      if (text.isNotEmpty) return text;
+    }
+    return null;
+  }
+
+  void _toggleLyricLine() {
+    widget.player.toggleBarLyricLine();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -123,9 +141,11 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                                       ),
                                     ),
                                     // 中区定宽：左右两个 Expanded 等分，播放键就落在窗口正中。
-                                    // 定宽里再套 FittedBox：控件总宽 176，窗口窄到 1024 也不会挤爆。
+                                    // 定宽里再套 FittedBox：控件总宽 228（收藏 32 + 模式 32 +
+                                    // 上一首/播放/下一首 40·44·40 + 四个 10 间距），
+                                    // 窗口窄到 1024 也不会挤爆。
                                     SizedBox(
-                                      width: 176,
+                                      width: 230,
                                       child: Center(
                                         child: FittedBox(
                                           fit: BoxFit.scaleDown,
@@ -223,60 +243,67 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
       );
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // 副行：默认歌手名，点一下换成本首的当前歌词行（不记忆，换歌复位）。
+    final showLyricLine = widget.player.barLyricLineVisible;
+    // 副行用 onSurface 系实色：浅色 .78 / 深色 .92。
+    // 原来走 onSurfaceVariant 的 .82，11px 细字压在灰玻璃上实测只有 1.3 倍对比，
+    // 基本糊在一起；提亮 + 抬到 12/w500 之后才达到小字该有的可读性。
+    final subColor = colorScheme.onSurface.withValues(
+      alpha: isDark ? .92 : .78,
+    );
+
     return Row(
       children: [
         _DesktopCoverTrigger(song: song, onTap: widget.onOpenPlayer),
         const SizedBox(width: 12),
         Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            onTap: widget.onOpenPlayer,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 歌名/歌手按观感规范的字号档（13 / 11）压住层级：
-                  // 原来歌名走 titleSmall、歌手走 bodySmall，两者都随主题排版走，
-                  // 在 84 高的条里一大一小差得太开，看着像两行不相干的字。
-                  Text(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 歌名单独可点：进播放页。副行另有自己的点击（切歌词），
+                // 所以两者不再共用一个大 InkWell，免得点副行也跳页。
+                InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  onTap: widget.onOpenPlayer,
+                  child: Text(
                     song.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 13.5,
                       height: 1.25,
                       letterSpacing: .1,
                       fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface.withValues(alpha: .95),
+                      color: colorScheme.onSurface,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    song.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.3,
-                      fontWeight: FontWeight.w400,
-                      color: colorScheme.onSurfaceVariant.withValues(
-                        alpha: .82,
+                ),
+                const SizedBox(height: 3),
+                // 歌词行必须跟着播放位置重算：播放条的 notifyListeners 挂在
+                // playerStateStream 上，只有播放/暂停/缓冲这类状态变化才重建；
+                // 歌词推进走的是 positionNotifier 的连续时间轴。之前副行只在
+                // 点开那一刻算一次，那句歌词就钉死在条上不动了。
+                showLyricLine
+                    ? ValueListenableBuilder<Duration>(
+                        valueListenable: widget.player.positionNotifier,
+                        builder: (context, _, _) => _LyricToggleLine(
+                          text: _currentLyricText() ?? song.artist,
+                          color: subColor,
+                          onTap: _toggleLyricLine,
+                        ),
+                      )
+                    : _LyricToggleLine(
+                        text: song.artist,
+                        color: subColor,
+                        onTap: _toggleLyricLine,
                       ),
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
-        ),
-        const SizedBox(width: 4),
-        FavoriteIconButton(
-          song: song,
-          auth: widget.auth,
-          size: 34,
-          iconSize: 18,
         ),
       ],
     );
@@ -290,32 +317,38 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
     Color inverseInk,
   ) {
     final hasSong = song != null;
-    // 单行布局：这一区只剩播控键，进度条已经上收到玻璃上沿。
+    // P6 定稿：中区五键，收藏在左端、播放模式在右端，两端同宽 32，
+    // 中间的上一首/播放/下一首 40·44·40 夹在中间，整组 228 关于播放键居中。
+    // 收藏原来挂在左区末尾，跟播放模式一左一右不对称，才被挪进来。
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        PlaybackModeButton(
-          player: widget.player,
-          color: colorScheme.onSurfaceVariant,
-          iconSize: 17,
-          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-        ),
-        const SizedBox(width: 7),
+        hasSong
+            ? FavoriteIconButton(
+                song: song,
+                auth: widget.auth,
+                size: 32,
+                iconSize: 18,
+                density: VisualDensity.standard,
+              )
+            // 没歌时占同宽空位，保证播放键仍停在窗口中线。
+            : const SizedBox.square(dimension: 32),
+        const SizedBox(width: 10),
         IconButton(
           tooltip: '上一首',
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-          iconSize: 20,
+          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+          iconSize: 21,
           onPressed: hasSong ? () => unawaited(widget.player.previous()) : null,
           icon: const Icon(Icons.skip_previous_rounded),
         ),
-        const SizedBox(width: 7),
+        const SizedBox(width: 10),
         SizedBox.square(
-          dimension: 34,
+          dimension: 44,
           child: IconButton(
             tooltip: widget.player.isPlaying ? '暂停 (空格)' : '播放 (空格)',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
             style: IconButton.styleFrom(
               backgroundColor: inverseFill,
               foregroundColor: inverseInk,
@@ -327,7 +360,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                 : () => unawaited(widget.player.togglePlay()),
             icon: widget.player.isBuffering
                 ? SizedBox.square(
-                    dimension: 14,
+                    dimension: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: inverseInk,
@@ -337,18 +370,25 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                     widget.player.isPlaying
                         ? Icons.pause_rounded
                         : Icons.play_arrow_rounded,
-                    size: 20,
+                    size: 24,
                   ),
           ),
         ),
-        const SizedBox(width: 7),
+        const SizedBox(width: 10),
         IconButton(
           tooltip: '下一首',
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-          iconSize: 20,
+          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+          iconSize: 21,
           onPressed: hasSong ? () => unawaited(widget.player.next()) : null,
           icon: const Icon(Icons.skip_next_rounded),
+        ),
+        const SizedBox(width: 10),
+        PlaybackModeButton(
+          player: widget.player,
+          color: colorScheme.onSurfaceVariant,
+          iconSize: 17,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
         ),
       ],
     );
@@ -369,7 +409,16 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
     required Duration position,
     required Duration duration,
   }) {
-    final isMac = defaultTargetPlatform == TargetPlatform.macOS;
+    // 右区这套小字/图标的墨色：不再用 onSurfaceVariant。
+    // 浅色主题下 onSurfaceVariant 是 #6E6F76，再叠 .92 在灰紫玻璃上只有 1.6 倍对比，
+    // 时间和音质徽标基本读不出来（深色主题没事，所以只坏一半）。
+    // 统一换成 onSurface 系实色：浅色主题 onSurface 是纯黑，压到 .74 刚好；
+    // 深色主题 onSurface 是纯白，抬到 .86。
+    final ink = colorScheme.onSurface.withValues(alpha: isDark ? .86 : .74);
+    final inkFaint = colorScheme.onSurface.withValues(
+      alpha: isDark ? .52 : .46,
+    );
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -387,11 +436,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                     TextSpan(text: _fmt(livePosition)),
                     TextSpan(
                       text: ' / ${_fmt(duration)}',
-                      style: TextStyle(
-                        color: colorScheme.onSurfaceVariant.withValues(
-                          alpha: .45,
-                        ),
-                      ),
+                      style: TextStyle(color: inkFaint),
                     ),
                   ],
                 ),
@@ -403,7 +448,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                   fontWeight: FontWeight.w500,
                   letterSpacing: .2,
                   fontFeatures: const [FontFeature.tabularFigures()],
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: .92),
+                  color: ink,
                 ),
               ),
             ),
@@ -423,8 +468,10 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
               decoration: BoxDecoration(
                 // 原来是一圈 outlineVariant 描边：浅底上那圈线几乎看不见、
                 // 深底上又浮成一条灰边。改成一层淡淡的实底，两个主题都柔。
+                // 浅色主题原来只给 .055，徽标等于贴在玻璃上没有依托，
+                // 提到 .085 才有一块「底」，字色同步换 onSurface 实色。
                 color: colorScheme.onSurface.withValues(
-                  alpha: isDark ? .10 : .055,
+                  alpha: isDark ? .10 : .085,
                 ),
                 borderRadius: BorderRadius.circular(5),
               ),
@@ -437,32 +484,17 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                   height: 1,
                   fontWeight: FontWeight.w600,
                   letterSpacing: .5,
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: .95),
+                  color: colorScheme.onSurface.withValues(
+                    alpha: isDark ? .9 : .78,
+                  ),
                 ),
               ),
             ),
           ),
         ),
-        if (widget.player.isDesktopLyricsSupported) ...[
-          SizedBox(width: compactWidth ? 2 : 4),
-          IconButton(
-            tooltip: isMac ? '状态栏歌词' : '桌面歌词',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            iconSize: 19,
-            color: widget.player.desktopLyricsEnabled
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
-            onPressed: () async {
-              final next = !widget.player.desktopLyricsEnabled;
-              await widget.player.setDesktopLyricsEnabled(next);
-              if (next && widget.player.desktopLyricsEnabled) {
-                Toast.show(isMac ? '已开启状态栏歌词' : '已开启桌面歌词');
-              }
-            },
-            icon: const Icon(Icons.lyrics_outlined),
-          ),
-        ],
+        // P6 定稿：右区保留现状四项（时间 / 音质 / 音量 / 队列）。
+        // 桌面歌词开关从这里撤掉——播放页、设置页和系统菜单里都有入口，
+        // 播放条上多一个「三横线」只会让右区拥挤。
         SizedBox(width: compactWidth ? 2 : 4),
         // 应用内独立音量控制：窄窗口折叠为点击弹出滑块按钮，宽窗口直接内联展示滑块（均支持滚轮微调）
         if (compactWidth)
@@ -470,7 +502,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
             player: widget.player,
             size: 32,
             iconSize: 20,
-            iconColor: colorScheme.onSurfaceVariant,
+            iconColor: ink,
             backgroundColor: Colors.transparent,
           )
         else
@@ -497,7 +529,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                         height: 32,
                       ),
                       iconSize: 20,
-                      color: colorScheme.onSurfaceVariant,
+                      color: ink,
                       onPressed: () => unawaited(widget.player.toggleMute()),
                       icon: Icon(_volumeIcon(volume)),
                     ),
@@ -506,6 +538,18 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                       child: SliderTheme(
                         data: SliderTheme.of(context).copyWith(
                           trackHeight: 3,
+                          // 滑杆原来吃主题默认色：浅色主题的未走部分是
+                          // surfaceVariant，躺在这条灰紫玻璃上几乎消失。
+                          // 这里显式给色，两个主题都用 onSurface 系。
+                          activeTrackColor: colorScheme.onSurface.withValues(
+                            alpha: isDark ? .78 : .66,
+                          ),
+                          inactiveTrackColor: colorScheme.onSurface.withValues(
+                            alpha: isDark ? .20 : .16,
+                          ),
+                          thumbColor: colorScheme.onSurface.withValues(
+                            alpha: isDark ? .95 : .82,
+                          ),
                           thumbShape: const RoundSliderThumbShape(
                             enabledThumbRadius: 5.5,
                           ),
@@ -537,7 +581,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
           iconSize: 21,
           color: widget.queueOpen
               ? colorScheme.primary
-              : colorScheme.onSurfaceVariant,
+              : ink,
           onPressed: widget.onToggleQueue,
           icon: const Icon(Icons.queue_music_rounded),
         ),
@@ -752,6 +796,68 @@ class DesktopVolumeButton extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// 播放条左区副行：平时是歌手名，点一下换成当前歌词行，再点切回。
+///
+/// 只做点击时的下划线提示，不改字号字重，避免这一行在播放中反复抖动；
+/// 是否显示歌词不写进设置，换歌也自动回到歌手。
+class _LyricToggleLine extends StatefulWidget {
+  const _LyricToggleLine({
+    required this.text,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String text;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  State<_LyricToggleLine> createState() => _LyricToggleLineState();
+}
+
+class _LyricToggleLineState extends State<_LyricToggleLine> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          // Align 把点击区撑满整列宽度：文字只有三五个字宽，
+          // 只按文字宽度收点击的话，鼠标十次有八次落在字旁边的空白上。
+          // 悬停只提亮一个档位、不画下划线——播放条上一条横线太像「链接」，
+          // 压在这行小字下面反而显得脏。
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              widget.text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.3,
+                letterSpacing: .1,
+                fontWeight: FontWeight.w500,
+                color: _hovering
+                    ? widget.color.withValues(
+                        alpha: (widget.color.a + .16).clamp(0.0, 1.0),
+                      )
+                    : widget.color,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

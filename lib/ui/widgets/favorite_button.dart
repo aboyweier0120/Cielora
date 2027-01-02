@@ -46,12 +46,16 @@ class FavoriteIconButton extends StatelessWidget {
     required this.auth,
     this.size = 40,
     this.iconSize = 20,
+    // 默认 compact 是给列表行用的（行高紧）。播放条这种要精确对齐的场合，
+    // 必须传 standard：compact 会给按钮外框多留 8px，把整组控件撑歪。
+    this.density = VisualDensity.compact,
   });
 
   final Song song;
   final AuthController auth;
   final double size;
   final double iconSize;
+  final VisualDensity density;
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +76,7 @@ class FavoriteIconButton extends StatelessWidget {
                 ? () => FavoriteAction.toggle(context, auth, song)
                 : null,
             iconSize: iconSize,
-            visualDensity: VisualDensity.compact,
+            visualDensity: density,
             constraints: BoxConstraints.tightFor(width: size, height: size),
             padding: EdgeInsets.zero,
             icon: Icon(

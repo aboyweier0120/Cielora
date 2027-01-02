@@ -29,6 +29,7 @@ class RetryableNetworkImage extends StatelessWidget {
     this.cacheWidth,
     this.cacheHeight,
     this.placeholderBuilder,
+    this.filterQuality,
   });
 
   final String url;
@@ -38,6 +39,7 @@ class RetryableNetworkImage extends StatelessWidget {
   final AlignmentGeometry alignment;
   final int? cacheWidth;
   final int? cacheHeight;
+  final FilterQuality? filterQuality;
 
   /// 仅在加载失败时显示。
   final WidgetBuilder? placeholderBuilder;
@@ -67,6 +69,7 @@ class RetryableNetworkImage extends StatelessWidget {
         width: width,
         height: height,
         alignment: alignment,
+        filterQuality: filterQuality ?? FilterQuality.medium,
         gaplessPlayback: true,
         errorBuilder: (context, error, stackTrace) => fallback(context),
       );
@@ -80,6 +83,7 @@ class RetryableNetworkImage extends StatelessWidget {
       alignment: alignment,
       cacheWidth: cacheWidth,
       cacheHeight: cacheHeight,
+      filterQuality: filterQuality ?? FilterQuality.medium,
       gaplessPlayback: true,
       errorBuilder: (context, error, stackTrace) => fallback(context),
     );

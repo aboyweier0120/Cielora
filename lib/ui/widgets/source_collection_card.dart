@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../sources/source_collection.dart';
 import '../design_tokens.dart';
+import 'retryable_network_image.dart';
 
 /// 歌手 / 专辑 / 歌单这类「集合」结果的卡片。
 ///
@@ -49,10 +50,9 @@ class SourceCollectionCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     )
-                  : Image.network(
-                      collection.coverUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
+                  : RetryableNetworkImage(
+                      url: collection.coverUrl!,
+                      placeholderBuilder: (_) => Container(
                         color: scheme.onSurface.withValues(alpha: .06),
                       ),
                     ),

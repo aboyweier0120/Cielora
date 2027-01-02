@@ -15,6 +15,7 @@ import '../../services/source_catalog_service.dart';
 import '../design_tokens.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/retryable_network_image.dart';
 import '../widgets/song_actions.dart';
 import 'collection_detail_page.dart';
 import '../navigation/content_route.dart';
@@ -1062,27 +1063,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
                 borderRadius: BorderRadius.circular(AppRadius.lg),
                 child: SizedBox.square(
                   dimension: 132,
-                  child: coverUrl == null || coverUrl.isEmpty
-                      ? Container(
-                          color: scheme.onSurface.withValues(alpha: .06),
-                          child: Icon(
-                            Icons.queue_music_rounded,
-                            size: 40,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        )
-                      : Image.network(
-                          coverUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            color: scheme.onSurface.withValues(alpha: .06),
-                            child: Icon(
-                              Icons.queue_music_rounded,
-                              size: 40,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
+                  child: _SheetCover(title: title, url: coverUrl, radius: AppRadius.lg),
                 ),
               ),
               const SizedBox(width: 20),
@@ -1318,26 +1299,12 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: sheet.coverUrl == null
-                      ? Container(
-                          color: scheme.onSurface.withValues(alpha: .06),
-                          child: Icon(
-                            Icons.queue_music_rounded,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        )
-                      : Image.network(
-                          sheet.coverUrl!,
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          errorBuilder: (_, _, _) => Container(
-                            color: scheme.onSurface.withValues(alpha: .06),
-                            child: Icon(
-                              Icons.queue_music_rounded,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
+                  child: _SheetCover(
+                    title: sheet.title,
+                    url: sheet.coverUrl,
+                    radius: AppRadius.sm,
+                    cacheWidth: 400,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -1367,6 +1334,67 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 歌单 / 榜单 / 集合封面：首字色块垫底，真封面到了再盖上去。
+///
+/// 之前这里直接 `Image.network`，网易云的封面一律 403——它的图床只认带
+/// User-Agent 的请求，而裸 Image.network 不带。结果是同一屏里酷狗那几张
+/// 有图、网易那几张全掉成「一块灰 + 一个音符图标」，用户滑到后面就看见
+/// 一片空白。改成 [RetryableNetworkImage]（网易专属 UA 通道）之后，
+/// 即使真取不到图，也只是退回首字色块，不会再有灰块。
+class _SheetCover extends StatelessWidget {
+  const _SheetCover({
+    required this.title,
+    this.url,
+    this.radius = AppRadius.sm,
+    this.cacheWidth,
+  });
+
+  final String title;
+  final String? url;
+  final double radius;
+  final int? cacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = title.trim();
+    final head = text.isEmpty ? '音' : text.characters.first;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(
+            color: AppPalette.coverOf(text.isEmpty ? '音乐' : text),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    head,
+                    style: const TextStyle(
+                      fontSize: 48,
+                      height: 1,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFFEEF1F5),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (url != null && url!.trim().isNotEmpty)
+            RetryableNetworkImage(
+              url: url!.trim(),
+              cacheWidth: cacheWidth,
+              placeholderBuilder: (_) => const SizedBox.shrink(),
+            ),
+        ],
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../design_tokens.dart';
+import 'retryable_network_image.dart';
 
 /// 封面六态（发现页 C-1 线稿 §5.6）。
 ///
@@ -101,20 +102,22 @@ class CollectionCover extends StatelessWidget {
   }
 
   Widget _image(String url, {double? width, double? height}) {
-    return Image.network(
-      url,
-      width: width,
-      height: height,
-      fit: BoxFit.cover,
-      cacheWidth: cacheWidth,
-      gaplessPlayback: true,
-      // 图没到之前先挂首字色块：慢网下不至于先空一块（2026-12-31 单源实测踩到）。
-      frameBuilder: (context, child, frame, wasSyncLoaded) {
-        if (wasSyncLoaded || frame != null) return child;
-        return _mono();
-      },
-      // 断网/图挂了不能留破图，退到首字色块。
-      errorBuilder: (_, _, _) => _mono(),
+    // 底下一层永远是首字色块：图没到就露着它（不会先空一块），图到了再盖上去。
+    // 走 RetryableNetworkImage 而不是 Image.network：网易云的封面在
+    // HttpClient 头里带 User-Agent 才给图，裸 Image.network 一律 403，
+    // 于是「源明明给了封面、这里却全是灰块」。
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _mono(),
+        RetryableNetworkImage(
+          url: url,
+          width: width,
+          height: height,
+          cacheWidth: cacheWidth,
+          placeholderBuilder: (_) => const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 

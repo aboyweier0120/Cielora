@@ -13,6 +13,7 @@ import '../widgets/expandable_intro.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
+import '../widgets/retryable_network_image.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/song_actions.dart';
 import '../widgets/state_selector.dart';
@@ -408,14 +409,12 @@ class _ArtistHeader extends StatelessWidget {
             if (avatar == null)
               const _ArtistPosterFallback()
             else
-              Image.network(
-                avatar,
-                fit: BoxFit.cover,
+              RetryableNetworkImage(
+                url: avatar,
                 alignment: Alignment.topCenter,
                 cacheWidth: 720,
                 cacheHeight: 720,
-                errorBuilder: (context, error, stackTrace) =>
-                    const _ArtistPosterFallback(),
+                placeholderBuilder: (_) => const _ArtistPosterFallback(),
               ),
             DecoratedBox(
               decoration: BoxDecoration(

@@ -24,6 +24,7 @@ import '../../sources/platform_keys.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
 import '../widgets/liquid_glass_ui.dart';
+import '../widgets/retryable_network_image.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/play_tap_area.dart';
 import '../widgets/toast.dart';
@@ -993,12 +994,10 @@ class _PlayCardBackdrop extends StatelessWidget {
         ),
         if (url != null)
           Positioned.fill(
-            child: Image.network(
-              url,
-              fit: BoxFit.cover,
+            child: RetryableNetworkImage(
+              url: url,
               filterQuality: FilterQuality.low,
-              // 封面挂了不能把整张卡变成灰块，露出下面的兜底渐变即可。
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              placeholderBuilder: (_) => const SizedBox.shrink(),
             ),
           ),
         if (url != null)
@@ -1311,11 +1310,10 @@ class _BoardCover extends StatelessWidget {
             _fallback(scheme)
           else
             Positioned.fill(
-              child: Image.network(
-                image,
-                fit: BoxFit.cover,
+              child: RetryableNetworkImage(
+                url: image,
                 filterQuality: FilterQuality.low,
-                errorBuilder: (_, _, _) => _fallback(scheme),
+                placeholderBuilder: (_) => _fallback(scheme),
               ),
             ),
           // 灰罩：把任意一张背景图压成同一个调子，下面的白字才有对比度。
@@ -1871,10 +1869,9 @@ class _FeedCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 child: (cover == null || cover.isEmpty)
                     ? _coverFallback(scheme)
-                    : Image.network(
-                        cover,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => _coverFallback(scheme),
+                    : RetryableNetworkImage(
+                        url: cover,
+                        placeholderBuilder: (_) => _coverFallback(scheme),
                       ),
               ),
             ),

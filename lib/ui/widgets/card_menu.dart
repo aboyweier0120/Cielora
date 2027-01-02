@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -140,17 +141,30 @@ class _MenuLayerState extends State<_MenuLayer> {
               autofocus: true,
               child: Material(
                 type: MaterialType.transparency,
-                child: GlassSurface(
-                  radius: widget.radius,
-                  weight: GlassWeight.panel,
-                  padding: EdgeInsets.all(widget.padding),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      for (final item in widget.items)
-                        if (item == null) _divider(scheme) else _row(scheme, item),
-                    ],
+                // 菜单挂在 Overlay 上，玻璃面板本身只有半透明填充、没有取景，
+                // 压在深色页面上就退成一块死黑的方块（用户实机反馈「没做玻璃材质」）。
+                // 这里补一层 BackdropFilter：把菜单背后的内容糊开再透上来，
+                // 深色主题下也读得出「浮在内容上的一块玻璃」。
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(widget.radius),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: GlassSurface(
+                      radius: widget.radius,
+                      weight: GlassWeight.panel,
+                      padding: EdgeInsets.all(widget.padding),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          for (final item in widget.items)
+                            if (item == null)
+                              _divider(scheme)
+                            else
+                              _row(scheme, item),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
+import '../../services/local_library_service.dart';
 import '../../sources/source_collection.dart';
 import '../../sources/source_runtime.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/song_actions.dart';
+import '../widgets/toast.dart';
 
 /// 歌手页 / 专辑页 / 歌单页共用的详情页。
 ///
@@ -130,6 +132,41 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
     await widget.player.playSong(playable.first, queue: playable);
   }
 
+  /// 「收藏」：把这张榜 / 这张歌单整体存进本地歌单。
+  ///
+  /// 口径和发现页那张大卡上的「收藏」完全一样：以集合标题建歌单，
+  /// 同名歌单已存在就往后追加，不弹输入框（这台机器上弹层里的
+  /// 输入行点不动，重命名统一放「我的 → 歌单」里做）。
+  Future<void> _favorite() async {
+    final songs = _songs.where((s) => s.hash.trim().isNotEmpty).toList();
+    if (songs.isEmpty) {
+      Toast.info('这个列表没有可收藏的曲目');
+      return;
+    }
+    final store = LocalLibraryService.instance;
+    final name = widget.title ?? widget.collection.title;
+    LocalPlaylist? existing;
+    for (final playlist in store.playlists) {
+      if (playlist.name == name) {
+        existing = playlist;
+        break;
+      }
+    }
+    final int added;
+    if (existing == null) {
+      final playlist = await store.createPlaylist(name, songs: songs);
+      added = playlist.songCount;
+    } else {
+      added = await store.addSongsToPlaylist(existing.id, songs);
+    }
+    if (!mounted) return;
+    if (added <= 0) {
+      Toast.info('「$name」里已经有这些歌了');
+      return;
+    }
+    Toast.show('已把 $added 首存进「$name」，在「我的 → 歌单」里可见');
+  }
+
   @override
   Widget build(BuildContext context) {
     final collection = widget.collection;
@@ -173,8 +210,11 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                   meta: _loading ? null : '${_songs.length} 首',
                   onPrimary: _songs.isEmpty ? null : _playAll,
                   onSecondary: _songs.isEmpty ? null : _playShuffle,
-                  onTertiary: _loading ? null : _load,
-                  tertiaryLabel: '刷新',
+                  // 第三枚从「刷新」换成「收藏」：刷新属于偶尔用一次的动作，
+                  // 缩到右栏列头的小图标里；收藏才是这一页最想让人点的第二动作。
+                  onTertiary: _loading || _songs.isEmpty ? null : _favorite,
+                  tertiaryLabel: '收藏',
+                  tertiaryIcon: Icons.favorite_border_rounded,
                 )
               : null,
           miniPlayer: widget.embedded
@@ -189,13 +229,12 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                 showBack: widget.embedded || widget.titleInTopBar ? false : null,
                 subtitle: subtitle,
                 actions: [
-                  // 分栏时「刷新」在左栏第三枚按钮上，列头不再重复。
-                  if (!split)
-                    IconButton(
-                      tooltip: '刷新',
-                      onPressed: _loading ? null : _load,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
+                  // 刷新在所有版式下都在列头（分栏时左栏第三枚让给「收藏」）。
+                  IconButton(
+                    tooltip: '刷新',
+                    onPressed: _loading ? null : _load,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                 ],
               ),
             ),
@@ -229,7 +268,21 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                       ),
                     ),
                     const Spacer(),
-                    if (_songs.isNotEmpty)
+                    // 窄窗没有左栏，收藏就落在这行按钮的首位。
+                    if (_songs.isNotEmpty) ...[
+                      OutlinedButton.icon(
+                        onPressed: _favorite,
+                        icon: const Icon(
+                          Icons.favorite_border_rounded,
+                          size: 16,
+                        ),
+                        label: const Text('收藏'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       FilledButton.icon(
                         onPressed: _playAll,
                         icon: const Icon(Icons.play_arrow_rounded, size: 18),
@@ -239,6 +292,7 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
