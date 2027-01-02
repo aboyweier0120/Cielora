@@ -148,6 +148,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                                           context,
                                           colorScheme,
                                           compactWidth: compactWidth,
+                                          isDark: isDark,
                                           position: position,
                                           duration: duration,
                                         ),
@@ -236,21 +237,33 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 歌名/歌手按观感规范的字号档（13 / 11）压住层级：
+                  // 原来歌名走 titleSmall、歌手走 bodySmall，两者都随主题排版走，
+                  // 在 84 高的条里一大一小差得太开，看着像两行不相干的字。
                   Text(
                     song.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.25,
+                      letterSpacing: .1,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface.withValues(alpha: .95),
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     song.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.3,
+                      fontWeight: FontWeight.w400,
+                      color: colorScheme.onSurfaceVariant.withValues(
+                        alpha: .82,
+                      ),
                     ),
                   ),
                 ],
@@ -258,6 +271,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
             ),
           ),
         ),
+        const SizedBox(width: 4),
         FavoriteIconButton(
           song: song,
           auth: widget.auth,
@@ -283,25 +297,25 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
         PlaybackModeButton(
           player: widget.player,
           color: colorScheme.onSurfaceVariant,
-          iconSize: 18,
-          constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+          iconSize: 17,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 7),
         IconButton(
           tooltip: '上一首',
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-          iconSize: 22,
+          iconSize: 20,
           onPressed: hasSong ? () => unawaited(widget.player.previous()) : null,
           icon: const Icon(Icons.skip_previous_rounded),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 7),
         SizedBox.square(
-          dimension: 36,
+          dimension: 34,
           child: IconButton(
             tooltip: widget.player.isPlaying ? '暂停 (空格)' : '播放 (空格)',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
             style: IconButton.styleFrom(
               backgroundColor: inverseFill,
               foregroundColor: inverseInk,
@@ -313,7 +327,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                 : () => unawaited(widget.player.togglePlay()),
             icon: widget.player.isBuffering
                 ? SizedBox.square(
-                    dimension: 15,
+                    dimension: 14,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: inverseInk,
@@ -323,15 +337,16 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                     widget.player.isPlaying
                         ? Icons.pause_rounded
                         : Icons.play_arrow_rounded,
-                    size: 22,
+                    size: 20,
                   ),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 7),
         IconButton(
           tooltip: '下一首',
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+          iconSize: 20,
           onPressed: hasSong ? () => unawaited(widget.player.next()) : null,
           icon: const Icon(Icons.skip_next_rounded),
         ),
@@ -350,6 +365,7 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
     BuildContext context,
     ColorScheme colorScheme, {
     required bool compactWidth,
+    required bool isDark,
     required Duration position,
     required Duration duration,
   }) {
@@ -365,13 +381,29 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
             padding: const EdgeInsets.only(right: 8),
             child: ValueListenableBuilder<Duration>(
               valueListenable: widget.player.positionNotifier,
-              builder: (context, livePosition, _) => Text(
-                '${_fmt(livePosition)} / ${_fmt(duration)}',
+              builder: (context, livePosition, _) => Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: _fmt(livePosition)),
+                    TextSpan(
+                      text: ' / ${_fmt(duration)}',
+                      style: TextStyle(
+                        color: colorScheme.onSurfaceVariant.withValues(
+                          alpha: .45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 maxLines: 1,
                 softWrap: false,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: .2,
                   fontFeatures: const [FontFeature.tabularFigures()],
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: .92),
                 ),
               ),
             ),
@@ -385,19 +417,27 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
             onTap: () => showPlaybackQualityPicker(context, widget.player),
             borderRadius: BorderRadius.circular(AppRadius.xs),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              height: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 7),
+              alignment: Alignment.center,
               decoration: BoxDecoration(
-                border: Border.all(color: colorScheme.outlineVariant),
-                borderRadius: BorderRadius.circular(AppRadius.xs),
+                // 原来是一圈 outlineVariant 描边：浅底上那圈线几乎看不见、
+                // 深底上又浮成一条灰边。改成一层淡淡的实底，两个主题都柔。
+                color: colorScheme.onSurface.withValues(
+                  alpha: isDark ? .10 : .055,
+                ),
+                borderRadius: BorderRadius.circular(5),
               ),
               child: Text(
                 widget.player.playbackQualityBadge,
                 maxLines: 1,
                 softWrap: false,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 10.5,
-                  color: colorScheme.onSurfaceVariant,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: .5,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: .95),
                 ),
               ),
             ),
@@ -462,15 +502,15 @@ class _DesktopPlayerBarState extends State<DesktopPlayerBar> {
                       icon: Icon(_volumeIcon(volume)),
                     ),
                     SizedBox(
-                      width: 82,
+                      width: 78,
                       child: SliderTheme(
                         data: SliderTheme.of(context).copyWith(
                           trackHeight: 3,
                           thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 5,
+                            enabledThumbRadius: 5.5,
                           ),
                           overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 11,
+                            overlayRadius: 12,
                           ),
                         ),
                         child: playbackSlider(

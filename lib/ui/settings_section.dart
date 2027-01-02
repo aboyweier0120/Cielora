@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 enum SettingsSection {
   source,
   play,
-  lyric,
   appearance,
   local,
   storage,
@@ -31,7 +30,6 @@ extension SettingsSectionMeta on SettingsSection {
   String get label => switch (this) {
     SettingsSection.source => '音源与插件',
     SettingsSection.play => '播放',
-    SettingsSection.lyric => '歌词',
     SettingsSection.appearance => '外观与主题',
     SettingsSection.local => '下载',
     SettingsSection.storage => '存储',
@@ -43,7 +41,6 @@ extension SettingsSectionMeta on SettingsSection {
   IconData get icon => switch (this) {
     SettingsSection.source => Icons.hub_rounded,
     SettingsSection.play => Icons.play_circle_fill_rounded,
-    SettingsSection.lyric => Icons.lyrics_rounded,
     SettingsSection.appearance => Icons.palette_rounded,
     SettingsSection.local => Icons.download_rounded,
     SettingsSection.storage => Icons.storage_rounded,

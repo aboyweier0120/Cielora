@@ -324,8 +324,6 @@ class _SettingsPageState extends State<SettingsPage> {
         return _sourcePanes();
       case SettingsSection.play:
         return _playPanes(context);
-      case SettingsSection.lyric:
-        return _lyricPanes(context);
       case SettingsSection.appearance:
         return _appearancePanes(context);
       case SettingsSection.local:
@@ -570,16 +568,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-    ];
-  }
-
-  // ---------------------------------------------------------------- 歌词
-
-  List<SettingsPane> _lyricPanes(BuildContext context) {
-    return [
+      // 歌词原本是独立的一章。2027-01-02 用户要求并进「播放」：
+      // 歌词就是播放这件事的一部分，单独一章只剩两张卡，翻起来比用起来费劲。
       SettingsPane(
-        id: 'lyric.display',
-        label: '歌词显示',
+        id: 'play.lyric',
+        label: '歌词',
         keywords: ['歌词', '桌面歌词', '状态栏', '悬浮窗', '延迟', '对齐', '同步', '逐字', '偏移', '字体', '大小'],
         children: [
           SettingsCard(
@@ -625,7 +618,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       if (player.desktopLyricsEnabled && player.isDesktopLyricsStyleSupported)
         SettingsPane(
-          id: 'lyric.style',
+          id: 'play.lyric.style',
           label: '桌面歌词外观',
           keywords: ['透明度', '颜色', '字号', '锁定', '位置', '字体'],
           children: [DesktopLyricsSettingsPage(player: player, embedded: true)],

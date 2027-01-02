@@ -218,7 +218,10 @@ class _ShellTopBarState extends State<ShellTopBar> {
               Expanded(child: _titleArea(context)),
               const SizedBox(width: LayoutSkeleton.topGlassGap),
               // ------------------------------- 右块：主题 / 设置 / 窗口三按钮
-              _glassBlock(
+              // 设置态齿轮收掉之后，玻璃块本身也要跟着少一格宽：不然齿轮那格会
+              // 空在月亮左边（2027-01-02 用户指出）。宽度和齿轮一起动画收，
+              // 月亮仍然停在齿轮原来的格位上，右沿钉死不动。
+              _animatedGlassBlock(
                 context,
                 width: rightBlockWidth,
                 child: Row(
@@ -263,11 +266,15 @@ class _ShellTopBarState extends State<ShellTopBar> {
 
   /// 右块宽度：两套标题栏风格现在共用同一套格位（3×26 + 2 缝 = 82），
   /// 所以这里不再跟着标题栏样式变宽变窄，右块永远不横跳。
+  ///
+  /// 图标格数跟着设置态走：首页是「月亮 + 齿轮」两格，进设置后齿轮收掉，
+  /// 只剩月亮一格 —— 玻璃块因此窄 34，不会在左边留一块空底。
   double _rightBlockWidth() {
+    final iconSlots = widget.settingsMode ? 1 : 2;
     return AppWindowChrome.gapToIcons +
         AppWindowChrome.groupWidth +
         AppWindowChrome.rightInset +
-        LayoutSkeleton.topBarIconButtonSize * 2 +
+        LayoutSkeleton.topBarIconButtonSize * iconSlots +
         LayoutSkeleton.shellGlassInset;
   }
 
@@ -282,6 +289,21 @@ class _ShellTopBarState extends State<ShellTopBar> {
       width: width,
       height: LayoutSkeleton.topGlassHeight,
       child: ShellGlassPanel(radius: pill ? AppRadius.pill : 14, child: child),
+    );
+  }
+
+  /// 宽度可动画的玻璃块：设置态右块要靠它从"两格"收成"一格"。
+  Widget _animatedGlassBlock(
+    BuildContext context, {
+    required double width,
+    required Widget child,
+  }) {
+    return AnimatedContainer(
+      duration: AppMotion.normal,
+      curve: AppMotion.ease,
+      width: width,
+      height: LayoutSkeleton.topGlassHeight,
+      child: ShellGlassPanel(radius: 14, child: child),
     );
   }
 
