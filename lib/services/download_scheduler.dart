@@ -342,7 +342,8 @@ class DownloadScheduler {
         if (_downloadAttempts[key] != attempt) return;
         final prefs = await SharedPreferences.getInstance();
         if (_downloadAttempts[key] != attempt) return;
-        final saveLyricsFile = prefs.getBool(saveLyricsFileKey) ?? false;
+        // 2027-01-02：与 DownloadController.restore 同一个默认值（默认保存）。
+        final saveLyricsFile = prefs.getBool(saveLyricsFileKey) ?? true;
         final preWriteStat = await DownloadOwnership.regularFileStat(path);
         if (_downloadAttempts[key] != attempt) return;
         if (preWriteStat == null ||

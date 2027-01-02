@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
+import '../adaptive_layout.dart';
 import '../design_tokens.dart';
+import 'choice_dialog.dart';
 import 'toast.dart';
 
 extension PlaybackQualityText on PlayerController {
@@ -105,6 +107,55 @@ Future<AudioQuality?> showAudioQualitySheet({
   String? subtitle,
   Future<void> Function()? retry,
 }) {
+  // 桌面：音质以前走的是从底部升起的面板，跟设置页其它选项「居中卡片」
+  // 长得完全不一样（同一页里两种弹层）。2027-01-02 统一成同一块玻璃卡。
+  if (AdaptiveLayout.isDesktop) {
+    return showAdaptiveChoice<AudioQuality>(
+      context: context,
+      title: title,
+      description: subtitle,
+      builder: (panelContext, close) {
+        final colorScheme = Theme.of(panelContext).colorScheme;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final quality in AudioQuality.values)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                leading: Icon(_iconForQuality(quality), size: 20),
+                title: Text(quality.label),
+                subtitle: Text(quality.badge),
+                trailing: selected == quality
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: 20,
+                        color: colorScheme.primary,
+                      )
+                    : null,
+                onTap: () => close(quality),
+              ),
+            if (retry != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('重新获取所选在线音质'),
+                  onPressed: () {
+                    close();
+                    retry();
+                  },
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   return showModalBottomSheet<AudioQuality>(
     context: context,
     showDragHandle: true,

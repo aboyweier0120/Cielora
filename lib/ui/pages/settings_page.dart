@@ -1111,7 +1111,9 @@ class _DownloadsSettingsBlockState extends State<_DownloadsSettingsBlock> {
             SettingsSwitchTile(
               icon: Icons.lyrics_outlined,
               title: '同时保存 LRC 歌词',
-              subtitle: '下载时保留独立歌词文件；内嵌失败时会自动保存',
+              subtitle: downloads.saveLyricsFile
+                  ? '歌曲旁边存一份同名 .lrc，拷到别的播放器也能看歌词；该曲没有歌词就跳过'
+                  : '已关闭：只把歌词写进音频标签，不另存 .lrc 文件',
               value: downloads.saveLyricsFile,
               onChanged: (enabled) async {
                 await downloads.setSaveLyricsFile(enabled);
@@ -1402,14 +1404,12 @@ class _CustomCacheDialogState extends State<_CustomCacheDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    return Dialog(
-      backgroundColor: scheme.surface,
-      insetPadding: const EdgeInsets.all(24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 12, 12),
+    // 跟设置页其它选项同一块玻璃（2027-01-02 材质统一）。
+    return GlassDialogShell(
+      maxWidth: 420,
+      maxHeightFactor: 1,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 12, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1485,8 +1485,7 @@ class _CustomCacheDialogState extends State<_CustomCacheDialog> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

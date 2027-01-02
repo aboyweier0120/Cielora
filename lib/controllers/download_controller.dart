@@ -195,8 +195,11 @@ class DownloadController extends ChangeNotifier {
       _playLosslessCacheLimit =
           prefs.getInt(_playLosslessCacheLimitKey) ??
           AppConfig.playLosslessCacheMaxBytes;
+      // 2027-01-02：同名 .lrc 默认保存。下载本来就要落一份文件到用户自己的
+      // 机器上，歌词是它的附属物；不默认存的话，用户把歌拷到别的播放器就只剩
+      // 光秃秃一首曲子。开关仍在设置页「下载」章，可以单独关掉。
       _saveLyricsFile =
-          prefs.getBool(DownloadScheduler.saveLyricsFileKey) ?? false;
+          prefs.getBool(DownloadScheduler.saveLyricsFileKey) ?? true;
       _downloadTitleFirst = prefs.getBool(_downloadTitleFirstKey) ?? false;
       _service.titleFirst = _downloadTitleFirst;
       _downloadEnabled = prefs.getBool(downloadEnabledKey) ?? false;
