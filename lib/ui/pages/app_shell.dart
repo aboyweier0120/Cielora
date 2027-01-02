@@ -205,6 +205,20 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       embedded: true,
       // 「我的」页里已经有页签表达当前在哪一段，页内不再重复一遍大标题。
       titleInTopBar: true,
+      // 「我的 → 本地」那一条三段切换已经表达了段位，页内不再叠第二层页签。
+      showSegment: false,
+      initialSegment: 0,
+    );
+    // 播放缓存段：同一页的另一种起始段位，供「我的 → 本地 → 播放缓存」用。
+    final cachePage = DownloadedSongsPage(
+      api: widget.api,
+      auth: widget.auth,
+      player: widget.player,
+      downloads: widget.downloads,
+      embedded: true,
+      titleInTopBar: true,
+      showSegment: false,
+      initialSegment: 1,
     );
     final localPage = LocalSongsPage(
       player: widget.player,
@@ -213,31 +227,22 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       embedded: true,
       titleInTopBar: true,
     );
-    // 左栏「下载」一级入口（2027-01-02 拉进来的）：原来下载只藏在
-    // 「我的」的页签里，找起来要先进我的再切。这里单独建一份实例，
-    // 和「我的」里那份各活各的，互不影响保活状态。
-    final downloadsTabPage = DownloadedSongsPage(
-      api: widget.api,
-      auth: widget.auth,
-      player: widget.player,
-      downloads: widget.downloads,
-      embedded: true,
-      titleInTopBar: true,
-    );
+    // 下载不再占左栏一级位（2027-01-02 定）：回到「我的 → 本地音乐 → 已下载」，
+    // 主流的做法也都把它当成"我的库"里的一个筛选，而不是一块独立内容。
     // 顺序必须与左栏 tabs 完全一致：
-    // 0 首页 / 1 发现 / 2 最近播放 / 3 下载 / 4 我的
+    // 0 首页 / 1 发现 / 2 最近播放 / 3 我的
     // 最近播放已经升成分区一级导航（PRD FR-07.6），「我的」里不再重复挂一份。
     final pages = <Widget>[
       homePage,
       discoverPage,
       historyPage,
-      downloadsTabPage,
       PlaylistsHubPage(
         api: widget.api,
         auth: widget.auth,
         player: widget.player,
         downloads: downloadsPage,
         local: localPage,
+        cache: cachePage,
       ),
     ];
     _portraitPages = pages;
@@ -1928,8 +1933,6 @@ class _KaNavigationRailState extends State<_KaNavigationRail> {
       _RailTab(t.navHome, Icons.home_outlined, Icons.home_rounded),
       _RailTab(t.navDiscover, Icons.explore_outlined, Icons.explore_rounded),
       _RailTab(t.navRecent, Icons.history_outlined, Icons.history_rounded),
-      // 下载：一级入口（只有中文，i18n 未做英文，直接给字面量）
-      const _RailTab('下载', Icons.download_outlined, Icons.download_rounded),
       _RailTab(
         t.navMine,
         Icons.library_music_outlined,

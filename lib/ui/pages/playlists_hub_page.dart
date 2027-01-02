@@ -32,6 +32,7 @@ class PlaylistsHubPage extends StatefulWidget {
     required this.player,
     required this.downloads,
     required this.local,
+    required this.cache,
     this.initialTab = 0,
   });
 
@@ -40,6 +41,9 @@ class PlaylistsHubPage extends StatefulWidget {
   final PlayerController player;
   final Widget downloads;
   final Widget local;
+
+  /// 播放缓存那一段（[DownloadedSongsPage] 固定在缓存段的实例）。
+  final Widget cache;
   final int initialTab;
 
   @override
@@ -47,7 +51,7 @@ class PlaylistsHubPage extends StatefulWidget {
 }
 
 class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
-  static const _labels = ['收藏', '歌单', '本地音乐'];
+  static const _labels = ['收藏', '歌单', '本地'];
 
   late int _tab = widget.initialTab.clamp(0, _labels.length - 1);
 
@@ -79,7 +83,11 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
             children: [
               _LikedSongsTab(auth: widget.auth, player: widget.player),
               _PlaylistsTab(player: widget.player, auth: widget.auth),
-              _LocalMusicTab(downloads: widget.downloads, local: widget.local),
+              _LocalMusicTab(
+                downloads: widget.downloads,
+                local: widget.local,
+                cache: widget.cache,
+              ),
             ],
           ),
         ),
@@ -889,18 +897,24 @@ class _PlaylistInitialCover extends StatelessWidget {
 // ---------------------------------------------------------------- 本地音乐
 
 class _LocalMusicTab extends StatefulWidget {
-  const _LocalMusicTab({required this.downloads, required this.local});
+  const _LocalMusicTab({
+    required this.downloads,
+    required this.local,
+    required this.cache,
+  });
 
   final Widget downloads;
   final Widget local;
+  final Widget cache;
 
   @override
   State<_LocalMusicTab> createState() => _LocalMusicTabState();
 }
 
 class _LocalMusicTabState extends State<_LocalMusicTab> {
-  // 已下载并进这一段：默认看本地音乐，切一下就看下载好的。
-  static const _labels = ['本地音乐', '已下载'];
+  // 下载不再占左栏一级位：本地音乐 / 已下载 / 播放缓存 都在这一段里平铺一段切换，
+  // 不再往下叠第二层页签。
+  static const _labels = ['本地音乐', '已下载', '播放缓存'];
   int _index = 0;
 
   @override
@@ -919,7 +933,7 @@ class _LocalMusicTabState extends State<_LocalMusicTab> {
         Expanded(
           child: IndexedStack(
             index: _index,
-            children: [widget.local, widget.downloads],
+            children: [widget.local, widget.downloads, widget.cache],
           ),
         ),
       ],

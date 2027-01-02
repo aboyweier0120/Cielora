@@ -33,6 +33,8 @@ class DownloadedSongsPage extends StatefulWidget {
     required this.downloads,
     this.embedded = false,
     this.titleInTopBar = false,
+    this.showSegment = true,
+    this.initialSegment = 0,
   });
 
   final MusicApi api;
@@ -46,6 +48,15 @@ class DownloadedSongsPage extends StatefulWidget {
   /// 作为内层路由打开时为 true：标题由外壳顶栏显示，页内不再重复（docs §2.5 A2）。
   final bool titleInTopBar;
 
+  /// 页顶「已下载 / 播放缓存」这一条是否显示。
+  ///
+  /// 挂在「我的 → 本地」里时由上层那一条三段切换统一表达（本地音乐 / 已下载 /
+  /// 播放缓存），这里就不再叠一层，避免出现三排页签。
+  final bool showSegment;
+
+  /// 起始段：0 = 已下载，1 = 播放缓存。上层按自己的段位各建一份实例。
+  final int initialSegment;
+
   @override
   State<DownloadedSongsPage> createState() => _DownloadedSongsPageState();
 }
@@ -57,7 +68,11 @@ class _DownloadedSongsPageState extends State<DownloadedSongsPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialSegment.clamp(0, 1),
+    );
   }
 
   @override
@@ -179,23 +194,26 @@ class _DownloadedSongsPageState extends State<DownloadedSongsPage>
             },
           ),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(58),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: AnimatedBuilder(
-              animation: _tabController,
-              builder: (context, _) {
-                return AppSegmentedControl<int>(
-                  values: const [0, 1],
-                  selected: _tabController.index,
-                  labelBuilder: (index) => index == 0 ? '已下载' : '播放缓存',
-                  onSelected: (index) => _tabController.animateTo(index),
-                );
-              },
-            ),
-          ),
-        ),
+        bottom: !widget.showSegment
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(58),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: AnimatedBuilder(
+                    animation: _tabController,
+                    builder: (context, _) {
+                      return AppSegmentedControl<int>(
+                        values: const [0, 1],
+                        selected: _tabController.index,
+                        labelBuilder: (index) =>
+                            index == 0 ? '已下载' : '播放缓存',
+                        onSelected: (index) => _tabController.animateTo(index),
+                      );
+                    },
+                  ),
+                ),
+              ),
       ),
       extendBody: true,
       body: AdaptiveContentPadding(
