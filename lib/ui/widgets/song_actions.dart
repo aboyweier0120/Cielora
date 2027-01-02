@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
-import '../pages/comment_page.dart';
 import '../pages/song_detail_page.dart';
 import 'song_action_sheets.dart';
 import 'toast.dart';
@@ -85,7 +84,13 @@ List<SongSheetAction> buildSongActions({
         title: downloader.isDownloaded(song) ? '已下载' : '下载',
         onTap: () => downloader.download(song, player.downloadQuality),
       ),
-    if (onViewArtist != null)
+    // 「查看歌手」只在真有歌手数据时出现。
+    //
+    // 插件源的曲目只有 artist 字符串、没有 artists 结构（点进去必然没东西可看，
+    // 以前还会静默 return，用户看到的就是「点了没反应」）。所以这里按数据判，
+    // 不按调用方传没传判。
+    if (onViewArtist != null &&
+        song.artists.any((a) => a.name.trim().isNotEmpty))
       SongSheetAction(
         icon: Icons.person_outline_rounded,
         title: '查看歌手',
@@ -97,11 +102,9 @@ List<SongSheetAction> buildSongActions({
         title: '查看专辑',
         onTap: onViewAlbum,
       ),
-    SongSheetAction(
-      icon: Icons.forum_outlined,
-      title: '查看评论',
-      onTap: () => openCommentPage(context, song),
-    ),
+    // 「查看评论」已移除（2027-01-02）：评论只接酷狗 / 网易云两家自有接口，
+    // MusicFree 协议没有评论方法，插件源的曲目点了只会弹「只支持酷狗/网易云」。
+    // 与其留一个永远打不开的入口，不如不出现。
     SongSheetAction(
       icon: Icons.info_outline_rounded,
       title: '歌曲信息',

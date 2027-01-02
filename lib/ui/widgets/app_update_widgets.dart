@@ -5,6 +5,7 @@ import '../../models/app_version.dart';
 import '../../services/app_update_service.dart';
 import '../../services/music_api.dart';
 import 'toast.dart';
+import 'choice_dialog.dart';
 
 class AppUpdateBanner extends StatelessWidget {
   const AppUpdateBanner({
@@ -136,7 +137,7 @@ Future<void> showAppUpdateDialog({
 
       return PopScope(
         canPop: !force,
-        child: AlertDialog(
+        child: GlassAlertDialog(
           icon: const Icon(Icons.system_update_alt_rounded),
           title: Text(force ? '发现重要更新' : '发现新版本 ${version.versionName}'),
           content: ConstrainedBox(

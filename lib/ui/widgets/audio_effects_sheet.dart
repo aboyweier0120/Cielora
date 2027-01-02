@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../controllers/player_controller.dart';
+import 'glass_sheet.dart';
 
 Future<void> showAudioEffectsSheet({
   required BuildContext context,
@@ -269,12 +270,11 @@ class _EqualizerPanel extends StatelessWidget {
   }
 
   Future<void> _showPresetPicker(BuildContext context) async {
-    final preset = await showModalBottomSheet<AudioEffectPreset>(
+    final preset = await showGlassSheet<AudioEffectPreset>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) {
         return Material(
-          color: Theme.of(sheetContext).colorScheme.surface,
+          color: Colors.transparent,
           child: SafeArea(
             top: false,
             child: ListView.separated(

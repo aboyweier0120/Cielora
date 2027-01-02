@@ -6,6 +6,7 @@ import '../adaptive_layout.dart';
 import '../design_tokens.dart';
 import 'choice_dialog.dart';
 import 'toast.dart';
+import 'glass_sheet.dart';
 
 extension PlaybackQualityText on PlayerController {
   String get playbackDetails {
@@ -156,12 +157,10 @@ Future<AudioQuality?> showAudioQualitySheet({
     );
   }
 
-  return showModalBottomSheet<AudioQuality>(
+  return showGlassSheet<AudioQuality>(
     context: context,
-    showDragHandle: true,
     // 矮屏 / 手表上内容可能超出半屏，允许弹层长高到 85% 屏高
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (sheetContext) {
       final colorScheme = Theme.of(sheetContext).colorScheme;
       return SafeArea(

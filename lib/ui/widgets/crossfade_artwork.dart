@@ -18,6 +18,7 @@ class CrossfadeArtwork extends StatelessWidget {
     this.borderRadius = 8,
     this.icon = Icons.music_note_rounded,
     this.outgoingWrapper,
+    this.fallbackText,
   });
 
   final Song song;
@@ -32,6 +33,9 @@ class CrossfadeArtwork extends StatelessWidget {
   /// 旋转容器可用旧角度包裹淡出层。同曲补图时无需补偿旋转。
   final Widget Function(Widget child)? outgoingWrapper;
 
+  /// 没有封面时画首字色块的文字（一般传歌名）；为空则沿用灰底音符。
+  final String? fallbackText;
+
   @override
   Widget build(BuildContext context) {
     return ArtworkTransition(
@@ -43,6 +47,7 @@ class CrossfadeArtwork extends StatelessWidget {
         previewPixels: previewPixels?.call(),
         borderRadius: borderRadius,
         icon: icon,
+        fallbackText: fallbackText,
       ),
     );
   }

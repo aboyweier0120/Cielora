@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../services/cover_service.dart';
 import '../../services/netease_image_provider.dart';
+import '../design_tokens.dart';
 import 'retryable_network_image.dart';
 
 class Artwork extends StatelessWidget {
@@ -18,6 +19,7 @@ class Artwork extends StatelessWidget {
     this.previewPixels,
     this.borderRadius = 8,
     this.icon = Icons.music_note_rounded,
+    this.fallbackText,
   });
 
   final String? url;
@@ -28,6 +30,14 @@ class Artwork extends StatelessWidget {
 
   final double borderRadius;
   final IconData icon;
+
+  /// 没有封面时用来画首字色块的文字（一般传歌名）。
+  ///
+  /// 2027-01-02 用户拍板：插件源（酷我榜单等）只回歌名 / 歌手 / 歌曲 id，
+  /// 根本不给封面地址，行封面就只能是占位。占位从「灰底音符」换成本项目
+  /// 集合封面一直在用的「首字色块」（深底 + 白色首字 + 按标题散列出颜色），
+  /// 视觉上读成「有封面」，而不是一片灰。
+  final String? fallbackText;
 
   /// 与封面组件共用解码尺寸和 ImageCache 键，取色不另发一次缩略图请求。
   static ImageProvider provider(String url, int width, int height) {
@@ -63,7 +73,7 @@ class Artwork extends StatelessWidget {
     final imageUrl = url;
     final pixels = previewPixels;
     if (imageUrl == null || imageUrl.isEmpty) {
-      return pixels == null ? _Fallback(icon: icon) : _playerPlaceholder();
+      return _noCover();
     }
     if (imageUrl.startsWith('content://')) {
       return _ContentUriImage(
@@ -71,6 +81,7 @@ class Artwork extends StatelessWidget {
         size: size,
         borderRadius: borderRadius,
         icon: icon,
+        fallbackText: fallbackText,
       );
     }
     // 固定尺寸按 2 倍图取，铺满容器的大封面取 1024。
@@ -85,7 +96,7 @@ class Artwork extends StatelessWidget {
         height: dimension,
         cacheWidth: full,
         cacheHeight: full,
-        errorBuilder: (_, _, _) => _Fallback(icon: icon),
+        errorBuilder: (_, _, _) => _Fallback(icon: icon, text: fallbackText, size: size),
       );
     }
     return RetryableNetworkImage(
@@ -104,13 +115,21 @@ class Artwork extends StatelessWidget {
     child: Center(child: Icon(icon, color: Colors.white54, size: 48)),
   );
 
+  /// 没有可用封面时的统一兜底：有歌名就画首字色块，没有才退回灰底音符。
+  Widget _noCover() {
+    if ((fallbackText ?? '').trim().isNotEmpty) {
+      return _Fallback(icon: icon, text: fallbackText, size: size);
+    }
+    return _playerPlaceholder();
+  }
+
   Widget _withPreview(String url, int full, int pixels) {
     final preview = Image(
       image: provider(url, pixels, pixels),
       fit: BoxFit.cover,
       frameBuilder: (_, child, frame, sync) =>
-          sync || frame != null ? child : _playerPlaceholder(),
-      errorBuilder: (_, _, _) => _playerPlaceholder(),
+          sync || frame != null ? child : _noCover(),
+      errorBuilder: (_, _, _) => _noCover(),
     );
     return Image(
       image: provider(url, full, full),
@@ -134,12 +153,14 @@ class _ContentUriImage extends StatelessWidget {
     required this.size,
     required this.borderRadius,
     required this.icon,
+    required this.fallbackText,
   });
 
   final String uri;
   final double size;
   final double borderRadius;
   final IconData icon;
+  final String? fallbackText;
 
   int get _targetSizePx =>
       size.isFinite ? (size * 2).round().clamp(96, 512) : 512;
@@ -148,7 +169,7 @@ class _ContentUriImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final albumId = int.tryParse(uri.split('/').last);
     if (albumId == null || albumId <= 0) {
-      return _Fallback(icon: icon);
+      return _Fallback(icon: icon, text: fallbackText, size: size);
     }
     final sizePx = _targetSizePx;
     return Image(
@@ -161,7 +182,7 @@ class _ContentUriImage extends StatelessWidget {
       width: size.isFinite ? size : null,
       height: size.isFinite ? size : null,
       gaplessPlayback: true,
-      errorBuilder: (_, _, _) => _Fallback(icon: icon),
+      errorBuilder: (_, _, _) => _Fallback(icon: icon, text: fallbackText, size: size),
     );
   }
 }
@@ -246,14 +267,49 @@ class _ContentAlbumArtProvider extends ImageProvider<_ContentAlbumArtProvider> {
 }
 
 class _Fallback extends StatelessWidget {
-  const _Fallback({required this.icon});
+  const _Fallback({required this.icon, this.text, this.size = 0});
 
   final IconData icon;
+
+  /// 有值就画首字色块（同集合封面的 0 张图处理），没有才退回灰渐变音符。
+  final String? text;
+
+  /// 组件边长，只用来算首字字号（0 表示未知，走兜底字号）。
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final raw = text?.trim();
+    var head = (raw != null && raw.isNotEmpty) ? raw.characters.first : null;
+    // 「一眼万年」「二泉映月」这类首字是横线/竖线，单独成图会像一根加载失败的条，
+    // 这种情况下取第二个字，读起来仍能辨认是哪首歌。
+    if (head != null && raw!.characters.length > 1) {
+      const flat = {'一', '二', '三', '十', '丨', '—', '－', '_'};
+      if (flat.contains(head)) head = raw.characters.elementAt(1);
+    }
+    // 没有封面时用首字色块：深底 + 白字，和集合封面 mono 态同一套取色。
+    if (head != null) {
+      // 字号跟着格子走：列表行 46 的格子约 20px，大封面按比例放大。
+      // size 是 infinity（播放页大封面）时按 320 估算，居中显示。
+      final extent = size.isFinite && size > 0 ? size : 320.0;
+      final fontSize = (extent * .44).clamp(14.0, 200.0);
+      return ColoredBox(
+        color: AppPalette.coverOf(raw!),
+        child: Center(
+          child: Text(
+            head,
+            style: TextStyle(
+              fontSize: fontSize,
+              height: 1,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFFEEF1F5),
+            ),
+          ),
+        ),
+      );
+    }
     // 黑白双套配色下，封面占位也用中性灰玻璃质感，不再出现彩色渐变。
     return DecoratedBox(
       decoration: BoxDecoration(

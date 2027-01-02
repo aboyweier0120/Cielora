@@ -17,6 +17,7 @@ import '../widgets/sync_actions.dart';
 import '../widgets/toast.dart';
 import 'local_playlist_page.dart';
 import 'login_page.dart';
+import '../widgets/glass_sheet.dart';
 
 /// 「我的」页：账号卡 + 「收藏 / 歌单 / 本地音乐」三段。
 ///
@@ -307,10 +308,8 @@ class _PlaylistsTabState extends State<_PlaylistsTab> {
     LocalPlaylist playlist,
     List<SongSheetAction> actions,
   ) async {
-    final picked = await showModalBottomSheet<SongSheetAction>(
+    final picked = await showGlassSheet<SongSheetAction>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) {
         final scheme = Theme.of(sheetContext).colorScheme;
         return SafeArea(

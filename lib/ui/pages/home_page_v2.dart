@@ -13,6 +13,7 @@ import '../widgets/glass_surface.dart';
 import '../../models/music_models.dart';
 import '../../services/app_events.dart';
 import '../../services/cache_service.dart';
+import '../../services/card_cover_store.dart';
 import '../../services/daily_mix_service.dart';
 import '../../services/familiar_mix_service.dart';
 import '../../services/home_feed_service.dart';
@@ -178,6 +179,7 @@ class _HomePageV2State extends State<HomePageV2> {
     Navigator.of(context).push(
       contentRoute<void>(
         title: '今日推荐',
+        titleOptionalOnWide: true,
         builder: (_) => DailyMixPage(
           api: widget.api,
           auth: widget.auth,
@@ -226,6 +228,7 @@ class _HomePageV2State extends State<HomePageV2> {
     Navigator.of(context).push(
       contentRoute<void>(
         title: title,
+        titleOptionalOnWide: true,
         builder: (_) => SourceCatalogPage(
           player: widget.player,
           auth: widget.auth,
@@ -289,14 +292,19 @@ class _HomePageV2State extends State<HomePageV2> {
   }
 
   /// 歌单卡：进歌单详情（二级页，壳层与播放条保持常驻）。
-  void _openSheet(CatalogItem item) {
+  void _openSheet(CatalogItem item, {String? heroCover}) {
     Navigator.of(context).push(
       contentRoute<void>(
         title: item.collection.title,
+        // 歌单详情在宽屏下自带左栏标题，顶栏中段留空。
+        titleOptionalOnWide: true,
         builder: (_) => CollectionDetailPage(
           player: widget.player,
           auth: widget.auth,
           collection: item.collection,
+          // 榜单大卡进来时把卡面那张图带进去：详情页左栏和外面大卡同一张图，
+          // 而不是插件给的另一张（用户 2027-01-02 指出两处封面不一致）。
+          heroCover: heroCover,
           embedded: true,
           titleInTopBar: true,
         ),
@@ -417,7 +425,7 @@ class _HomePageV2State extends State<HomePageV2> {
     String day,
     Set<String> used,
   ) {
-    final key = 'home-card-cover.$slot';
+    final key = CardCoverStore.keyOf(slot);
     final saved = prefs?.getString(key);
     if (saved != null) {
       final sep = saved.indexOf('|');
@@ -671,7 +679,7 @@ class _HomePageV2State extends State<HomePageV2> {
       onPlayAll: songs.isEmpty ? null : () => _playFromRow(songs, 0),
       onOpenBoard: _feed?.hotBoard == null
           ? null
-          : () => _openSheet(_feed!.hotBoard!),
+          : () => _openSheet(_feed!.hotBoard!, heroCover: _hotCover),
     );
   }
 
@@ -700,7 +708,7 @@ class _HomePageV2State extends State<HomePageV2> {
       onPlayAll: songs.isEmpty ? null : () => _playFromRow(songs, 0),
       onOpenBoard: _feed?.newBoard == null
           ? null
-          : () => _openSheet(_feed!.newBoard!),
+          : () => _openSheet(_feed!.newBoard!, heroCover: _newCover),
     );
   }
 }

@@ -44,9 +44,42 @@ class DailyMixService {
       final cached = _readSnapshot(prefs);
       if (cached != null && cached.date == today) return cached.songs;
     }
-    final songs = await _build(prefs, today);
-    if (songs.isNotEmpty) await _writeSnapshot(prefs, today, songs);
-    return songs;
+    final built = await _build(prefs, today);
+    if (built.songs.isNotEmpty) {
+      await _writeSnapshot(prefs, today, built.songs, built.covers);
+    }
+    return built.songs;
+  }
+
+  /// 今天这批的「来源封面」：抽到歌的那几份榜单各自的长图封面。
+  ///
+  /// 为什么不拿 `Song.coverUrl` 拼：各源榜单返回的曲目大多不带封面（列表里
+  /// 那些灰音符占位就是证据），用它拼只会得到一格一格灰底。首页三张播放卡
+  /// 的卡面也是同一个道理，用的是榜单/歌单封面而不是曲目封面。
+  static Future<List<String>> loadCovers() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = _readSnapshot(prefs);
+    if (cached != null &&
+        cached.date == dateKey(DateTime.now()) &&
+        cached.covers.isNotEmpty) {
+      return cached.covers;
+    }
+    // 旧快照还没有 covers 字段：现场问一次榜单目录，只取封面、不重抽曲目。
+    try {
+      final groups = await SourceRuntime.topLists();
+      final urls = <String>[];
+      for (final group in groups) {
+        for (final item in group.items.take(3)) {
+          final url = item.coverUrl?.trim() ?? '';
+          if (url.isEmpty || urls.contains(url)) continue;
+          urls.add(url);
+          if (urls.length >= _maxCollections) return urls;
+        }
+      }
+      return urls;
+    } catch (_) {
+      return const <String>[];
+    }
   }
 
   /// 今天这批是否已经生成过（首页用来决定「立即播放」还是先转圈）。
@@ -56,13 +89,15 @@ class DailyMixService {
     return cached != null && cached.date == dateKey(DateTime.now());
   }
 
-  static Future<List<Song>> _build(
+  static Future<({List<Song> songs, List<String> covers})> _build(
     SharedPreferences prefs,
     String today,
   ) async {
     final recent = _recentHashes(prefs);
     final seen = <String>{};
     final pool = <Song>[];
+    // 抽到歌的那几份榜单的封面，按抽到顺序留 6 张给左栏拼贴用。
+    final covers = <String>[];
 
     try {
       final groups = await SourceRuntime.topLists();
@@ -92,6 +127,10 @@ class DailyMixService {
             pool.add(song);
             if (pool.length >= _poolTarget) break;
           }
+          if (songs.isNotEmpty) {
+            final url = item.coverUrl?.trim() ?? '';
+            if (url.isNotEmpty && !covers.contains(url)) covers.add(url);
+          }
           if (pool.length >= _poolTarget) break;
         }
         if (full || pool.length >= _poolTarget) break;
@@ -100,11 +139,11 @@ class DailyMixService {
       // 音源全挂时返回空列表，页面自己给空态，别把异常抛到 UI。
     }
 
-    if (pool.isEmpty) return const <Song>[];
+    if (pool.isEmpty) return (songs: const <Song>[], covers: covers);
     pool.shuffle(Random(_seed(today)));
     final picked = pool.take(size).toList(growable: false);
     await _rememberRecent(prefs, today, picked);
-    return picked;
+    return (songs: picked, covers: covers);
   }
 
   static String _keyOf(Song song) =>
@@ -119,7 +158,7 @@ class DailyMixService {
     return hash;
   }
 
-  static ({String date, List<Song> songs})? _readSnapshot(
+  static ({String date, List<Song> songs, List<String> covers})? _readSnapshot(
     SharedPreferences prefs,
   ) {
     final raw = prefs.getString(_snapshotKey);
@@ -136,7 +175,15 @@ class DailyMixService {
           .where((song) => song.title.isNotEmpty)
           .toList(growable: false);
       if (songs.isEmpty) return null;
-      return (date: date, songs: songs);
+      final coverList = decoded['covers'];
+      final covers = coverList is List
+          ? coverList
+                .whereType<String>()
+                .map((url) => url.trim())
+                .where((url) => url.isNotEmpty)
+                .toList(growable: false)
+          : const <String>[];
+      return (date: date, songs: songs, covers: covers);
     } catch (_) {
       return null;
     }
@@ -146,6 +193,7 @@ class DailyMixService {
     SharedPreferences prefs,
     String date,
     List<Song> songs,
+    List<String> covers,
   ) async {
     try {
       await prefs.setString(
@@ -153,6 +201,7 @@ class DailyMixService {
         jsonEncode({
           'date': date,
           'songs': [for (final song in songs) song.toCache()],
+          'covers': covers,
         }),
       );
     } catch (_) {

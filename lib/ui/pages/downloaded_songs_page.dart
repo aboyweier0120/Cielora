@@ -21,6 +21,7 @@ import '../widgets/song_action_sheets.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/status_bar_overlay.dart';
 import '../widgets/toast.dart';
+import '../widgets/choice_dialog.dart';
 
 /// 已下载歌曲与播放缓存管理页。
 class DownloadedSongsPage extends StatefulWidget {
@@ -73,7 +74,7 @@ class _DownloadedSongsPageState extends State<DownloadedSongsPage>
     final revision = downloads.scanRevision;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => GlassAlertDialog(
         title: const Text('恢复下载关联？'),
         content: Text(
           '有 $count 首旧下载的路径、大小、修改时间和歌曲标签与记录一致。确认是原来的音乐后，可恢复歌单离线播放。不会改写文件，清空下载时仍保留这些文件。',
@@ -427,7 +428,7 @@ class _DownloadedList extends StatelessWidget {
   void _confirmClearAll(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => GlassAlertDialog(
         title: const Text('清空下载'),
         content: const Text(
           '旧版下载只移除记录，保留文件。新版下载会删除经核对未改动的音频和歌词，删除后无法撤销。只读音乐和进行中的任务不受影响。',
@@ -637,7 +638,7 @@ class _DownloadedSongRow extends StatelessWidget {
               : '同时删除本次下载保存且未改动的歌词。';
           return await showDialog<bool>(
                 context: context,
-                builder: (ctx) => AlertDialog(
+                builder: (ctx) => GlassAlertDialog(
                   scrollable: true,
                   title: const Text('删除本地文件？'),
                   content: Text(
@@ -955,7 +956,7 @@ class _PlayCacheList extends StatelessWidget {
   void _confirmClearCache(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => GlassAlertDialog(
         title: const Text('清空播放缓存'),
         content: const Text('确定要清空所有播放缓存吗？下次播放需要重新加载。'),
         actions: [

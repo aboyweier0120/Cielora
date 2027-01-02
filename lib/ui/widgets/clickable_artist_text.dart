@@ -7,6 +7,7 @@ import '../../services/music_api.dart';
 import '../pages/artist_detail_page.dart';
 import 'toast.dart';
 import '../navigation/content_route.dart';
+import 'glass_sheet.dart';
 
 /// 打开歌手详情页：
 /// - 仅支持酷狗音源，网易云/本地歌曲直接提示拦截；
@@ -71,10 +72,8 @@ Future<void> openArtistDetail({
   if (artists.length == 1) {
     selected = artists.first;
   } else if (artists.length > 1) {
-    selected = await showModalBottomSheet<ArtistRef>(
+    selected = await showGlassSheet<ArtistRef>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) {
         return SafeArea(
           child: ListView.separated(

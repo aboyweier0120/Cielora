@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../../controllers/player_controller.dart';
+import 'glass_sheet.dart';
 
 Future<double?> showPlaybackSpeedSheet({
   required BuildContext context,
   required PlayerController player,
 }) {
-  return showModalBottomSheet<double>(
+  return showGlassSheet<double>(
     context: context,
-    showDragHandle: true,
     // 矮屏 / 手表上内容可能超出半屏，允许弹层长高并滚动
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (sheetContext) {
       return _PlaybackSpeedSheet(player: player);
     },

@@ -10,6 +10,7 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/daily_mix_service.dart';
+import '../../services/card_cover_store.dart';
 import '../../services/music_api.dart';
 import 'artist_detail_page.dart';
 import '../navigation/content_route.dart';
@@ -50,10 +51,23 @@ class _DailyMixPageState extends State<DailyMixPage> {
   Future<List<Song>>? _future;
   bool _autoplayed = false;
 
+  /// 首屏大封面：与首页「每日推荐」卡**同一张图**（首页当天已锁定在 prefs 里）。
+  ///
+  /// 不自己再算一遍的理由见 [CardCoverStore]：首面的牌堆来自每次启动现拉的
+  /// 推荐歌单池，顺序会变，重算必然和首页对不上。
+  String? _heroCover;
+
   @override
   void initState() {
     super.initState();
     _reload();
+    _loadHeroCover();
+  }
+
+  Future<void> _loadHeroCover() async {
+    final url = await CardCoverStore.read(CardCoverStore.slotDaily);
+    if (!mounted || url == null || url == _heroCover) return;
+    setState(() => _heroCover = url);
   }
 
   void _reload({bool force = false}) {
@@ -78,6 +92,14 @@ class _DailyMixPageState extends State<DailyMixPage> {
     if (songs.isEmpty) return;
     widget.player.playSong(songs.first, queue: songs);
     Toast.success('今日推荐：${songs.length} 首');
+  }
+
+  /// 随机播放：只在这一批 30 首里打乱，不串到最近播放的历史队列。
+  void _playShuffle(List<Song> songs) {
+    if (songs.isEmpty) return;
+    final shuffled = List<Song>.of(songs)..shuffle();
+    widget.player.playSong(shuffled.first, queue: shuffled);
+    Toast.success('随机播放：${songs.length} 首');
   }
 
   void _openArtist(Song song) {
@@ -124,42 +146,82 @@ class _DailyMixPageState extends State<DailyMixPage> {
         final loading = snapshot.connectionState != ConnectionState.done;
         final songs = snapshot.data ?? const <Song>[];
         final today = DateTime.now();
+        final subtitle =
+            '${today.month} 月 ${today.day} 日这一批 · 明天 6:00 换新 · 近 '
+            '${DailyMixService.recentDays} 天不重复';
 
-        return GlassPageScaffold(
-          embedded: widget.embedded,
-          miniPlayer: widget.embedded
-              ? null
-              : MiniPlayer(player: widget.player, auth: widget.auth),
-          slivers: [
-            SliverToBoxAdapter(
-              child: GlassPageHeader(
-                title: '今日推荐',
-                showTitle: !widget.titleInTopBar,
-                showBack: widget.titleInTopBar ? false : null,
-                subtitle:
-                    '${today.month} 月 ${today.day} 日这一批 · 明天 6:00 换新 · 近 '
-                    '${DailyMixService.recentDays} 天不重复',
-                count: loading ? null : songs.length,
-                actions: [
-                  IconButton(
-                    tooltip: '换一批',
-                    iconSize: 20,
-                    onPressed: loading ? null : () => _reload(force: true),
-                    icon: const Icon(Icons.refresh_rounded),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            // 集合页 B 版式：够宽就左栏固定 + 右栏独立滚动，不够宽退回单列。
+            final asideWidth = CollectionSplit.asideWidthFor(
+              constraints.maxWidth,
+            );
+            final split = asideWidth != null;
+
+            return GlassPageScaffold(
+              embedded: widget.embedded,
+              asideWidth: asideWidth,
+              aside: split
+                  ? GlassPageAside(
+                      title: '今日推荐',
+                      // 首选与首页大卡同一张图；首页还没锁图时退化成前 4 首拼贴，
+                      // 连 4 张都没有才落到标题首字色块。
+                      covers: _heroCover != null
+                          ? <String?>[_heroCover]
+                          : songs
+                                .take(4)
+                                .map((song) => song.coverUrl)
+                                .toList(growable: false),
+                      coverLoading: loading,
+                      eyebrow: '每天一批 · 按日期换新',
+                      meta: loading
+                          ? null
+                          : '${songs.length} 首 · 近 ${DailyMixService.recentDays} 天不重复',
+                      onPrimary: songs.isEmpty ? null : () => _playAll(songs),
+                      onSecondary: songs.isEmpty
+                          ? null
+                          : () => _playShuffle(songs),
+                      onTertiary: loading ? null : () => _reload(force: true),
+                      tertiaryLabel: '换一批',
+                    )
+                  : null,
+              miniPlayer: widget.embedded
+                  ? null
+                  : MiniPlayer(player: widget.player, auth: widget.auth),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: GlassPageHeader(
+                    title: '今日推荐',
+                    // 分栏时标题与说明都在左栏，右栏只留一行副标题 + 操作。
+                    showTitle: !split && !widget.titleInTopBar,
+                    showBack: widget.titleInTopBar ? false : null,
+                    subtitle: subtitle,
+                    count: loading ? null : songs.length,
+                    actions: [
+                      // 分栏时这两个动作都在左栏了，右栏列头只留副标题与数量。
+                      if (!split) ...[
+                        IconButton(
+                          tooltip: '换一批',
+                          iconSize: 20,
+                          onPressed: loading ? null : () => _reload(force: true),
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                        const SizedBox(width: 4),
+                        FilledButton.icon(
+                          onPressed: songs.isEmpty
+                              ? null
+                              : () => _playAll(songs),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                          label: const Text('播放全部'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  FilledButton.icon(
-                    onPressed: songs.isEmpty ? null : () => _playAll(songs),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: const Text('播放全部'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+                ),
             if (loading)
               const SliverToBoxAdapter(
                 child: Padding(
@@ -218,6 +280,8 @@ class _DailyMixPageState extends State<DailyMixPage> {
                 },
               ),
           ],
+            );
+          },
         );
       },
     );

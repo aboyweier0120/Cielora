@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../widgets/choice_dialog.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/mini_player.dart';
@@ -8,11 +10,28 @@ import '../widgets/toast.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
+import '../../core/pinyin_utils.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../../services/playback_history_service.dart';
 import 'artist_detail_page.dart';
 import '../navigation/content_route.dart';
+
+/// 最近播放的排序方式（2027-01-02 定）。
+///
+/// 只改这一页的**显示顺序**，不动存储：底下的记录始终按播放时间倒序追加，
+/// 排序是视图层的事。四种按用户点名给：时间 / 歌手 / 歌名 A–Z / 歌名 Z–A。
+enum HistorySort {
+  recent('按添加时间', '最近播放的排在前面'),
+  artist('按歌手', '同一歌手的排在一起，再按歌名'),
+  az('按歌名 A–Z', '中文按拼音，数字与英文在前'),
+  za('按歌名 Z–A', '与 A–Z 相反');
+
+  const HistorySort(this.label, this.hint);
+
+  final String label;
+  final String hint;
+}
 
 /// 最近播放：按时间倒序列出播放过的歌，可整队列续播。
 class PlaybackHistoryPage extends StatefulWidget {
@@ -46,10 +65,53 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
   /// 页面上限与存储上限同一个常量（1000），不做分页、首屏给全量。
   final _limit = PlaybackHistoryService.maxRecords;
 
+  /// 当前排序。
+  ///
+  /// **刻意不记住**（2027-01-02 用户定）：这一页每次播放都会往最前面插一条，
+  /// 排序是「这一次想怎么看」，不是一份持久偏好——记住反而会让人下次进来
+  /// 莫名其妙地不是时间序。所以每次打开都从「按添加时间」开始。
+  HistorySort _sort = HistorySort.recent;
+
   @override
   void initState() {
     super.initState();
     _reload();
+  }
+
+  Future<void> _pickSort() async {
+    final picked = await showChoiceDialog<HistorySort>(
+      context: context,
+      title: '排序方式',
+      description: '只改变这一页的显示顺序，播放历史本身照旧按时间记录。',
+      current: _sort,
+      options: [
+        for (final value in HistorySort.values)
+          ChoiceOption(value: value, label: value.label, subtitle: value.hint),
+      ],
+    );
+    if (!mounted || picked == null || picked == _sort) return;
+    setState(() => _sort = picked);
+  }
+
+  /// 按当前排序返回一份新的列表；「按添加时间」直接原样返回（服务层已倒序）。
+  List<Song> _sorted(List<Song> songs) {
+    if (_sort == HistorySort.recent || songs.length < 2) return songs;
+    final list = List<Song>.of(songs);
+    int byTitle(Song a, Song b) => PinyinUtils.comparePinyin(a.title, b.title);
+    switch (_sort) {
+      case HistorySort.recent:
+        return songs;
+      case HistorySort.artist:
+        list.sort((a, b) {
+          final byArtist = PinyinUtils.comparePinyin(a.artist, b.artist);
+          return byArtist != 0 ? byArtist : byTitle(a, b);
+        });
+      case HistorySort.az:
+        list.sort(byTitle);
+      case HistorySort.za:
+        list.sort((a, b) => byTitle(b, a));
+    }
+    return list;
   }
 
   void _reload() {
@@ -59,26 +121,14 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
   }
 
   Future<void> _confirmClear() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassConfirm(
       context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('清空播放历史'),
-          content: const Text('确定要清空全部播放历史吗？此操作不可恢复。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('清空'),
-            ),
-          ],
-        );
-      },
+      title: '清空播放历史',
+      message: '这条记录删掉之后不可恢复，播放历史和统计都会一起归零。',
+      confirmLabel: '清空',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await widget.player.clearPlaybackHistory();
     } catch (_) {
@@ -86,6 +136,18 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
       return;
     }
     Toast.success('已清空播放历史');
+    if (mounted) _reload();
+  }
+
+  /// 从播放历史里移除一首（右键菜单）。
+  Future<void> _removeFromHistory(Song song) async {
+    try {
+      await widget.player.removeFromPlaybackHistory(song);
+    } catch (_) {
+      Toast.error('未能移除这首');
+      return;
+    }
+    Toast.success('已从播放历史移除');
     if (mounted) _reload();
   }
 
@@ -118,6 +180,18 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
     widget.player.playSong(song, queue: List<Song>.of(all));
   }
 
+  void _playAll(List<Song> songs) {
+    if (songs.isEmpty) return;
+    widget.player.playSong(songs.first, queue: List<Song>.of(songs));
+  }
+
+  void _playShuffle(List<Song> songs) {
+    if (songs.isEmpty) return;
+    final shuffled = List<Song>.of(songs)..shuffle();
+    widget.player.playSong(shuffled.first, queue: shuffled);
+    Toast.success('随机播放：${songs.length} 首');
+  }
+
   void _showMore(Song song, {Offset? at}) {
     showSongRowMenu(
       context: context,
@@ -125,7 +199,11 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
       player: widget.player,
       auth: widget.auth,
       globalPosition: at,
+      // 「查看歌手」只对真有歌手数据的歌出现（菜单里按 song.artists 判）。
       onViewArtist: () => _openArtist(song),
+      // 历史页专属：一首一首删，比「清空全部」常用得多。
+      onRemove: () => _removeFromHistory(song),
+      removeLabel: '从播放历史移除',
     );
   }
 
@@ -135,32 +213,79 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
       future: _future,
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
-        final songs = snapshot.data ?? const <Song>[];
+        // 排序只影响显示：行点击、播放全部、随机播放都跟着这一份顺序走。
+        final songs = _sorted(snapshot.data ?? const <Song>[]);
+        final subtitle =
+            '${_sort.label} · 最多 ${PlaybackHistoryService.maxRecords} 首';
 
-        return GlassPageScaffold(
-          embedded: widget.embedded,
-          miniPlayer: widget.embedded
-              ? null
-              : MiniPlayer(player: widget.player, auth: widget.auth),
-          slivers: [
-            SliverToBoxAdapter(
-              child: GlassPageHeader(
-                title: '最近播放',
-                // 内层路由的标题归外壳顶栏（「← 最近播放」），页内只留副标题 + 操作。
-                showTitle: !widget.titleInTopBar,
-                showBack: widget.titleInTopBar ? false : null,
-                subtitle:
-                    '按时间倒序排，最多 ${PlaybackHistoryService.maxRecords} 首',
-                count: loading ? null : songs.length,
-                actions: [
-                  IconButton(
-                    tooltip: '清空历史',
-                    onPressed: songs.isEmpty ? null : _confirmClear,
-                    icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final asideWidth = CollectionSplit.asideWidthFor(
+              constraints.maxWidth,
+            );
+            final split = asideWidth != null;
+
+            return GlassPageScaffold(
+              embedded: widget.embedded,
+              asideWidth: asideWidth,
+              aside: split
+                  ? GlassPageAside(
+                      title: '最近播放',
+                      covers: songs
+                          .take(4)
+                          .map((song) => song.coverUrl)
+                          .toList(growable: false),
+                      coverLoading: loading,
+                      eyebrow: _sort.label,
+                      meta: loading
+                          ? null
+                          : '${songs.length} 首 · 最多 ${PlaybackHistoryService.maxRecords} 首',
+                      onPrimary: songs.isEmpty
+                          ? null
+                          : () => _playAll(songs),
+                      onSecondary: songs.isEmpty
+                          ? null
+                          : () => _playShuffle(songs),
+                      // 清空是破坏性操作：跟上面两枚同款外框，颜色走 error。
+                      onTertiary: songs.isEmpty ? null : _confirmClear,
+                      tertiaryLabel: '清空播放历史',
+                      tertiaryIcon: Icons.delete_outline_rounded,
+                      tertiaryDanger: true,
+                    )
+                  : null,
+              miniPlayer: widget.embedded
+                  ? null
+                  : MiniPlayer(player: widget.player, auth: widget.auth),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: GlassPageHeader(
+                    title: '最近播放',
+                    // 分栏时标题归左栏（内层路由则归外壳顶栏）。
+                    showTitle: !split && !widget.titleInTopBar,
+                    showBack: widget.titleInTopBar ? false : null,
+                    subtitle: subtitle,
+                    count: loading ? null : songs.length,
+                    actions: [
+                      // 清空已经挪到左栏、跟随机播放同款；这里是排序——
+                      // 垃圾桶换成了「排序」图标，两处重复的问题就此消掉。
+                      IconButton(
+                        tooltip: '排序方式',
+                        onPressed: songs.isEmpty ? null : _pickSort,
+                        icon: const Icon(Icons.sort_rounded, size: 20),
+                      ),
+                      // 不分栏（窄窗口）没有左栏，清空得留个入口。
+                      if (!split)
+                        IconButton(
+                          tooltip: '清空播放历史',
+                          onPressed: songs.isEmpty ? null : _confirmClear,
+                          icon: const Icon(
+                            Icons.delete_sweep_outlined,
+                            size: 20,
+                          ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
             if (loading)
               const SliverToBoxAdapter(
                 child: Padding(
@@ -217,6 +342,8 @@ class _PlaybackHistoryPageState extends State<PlaybackHistoryPage> {
                 },
               ),
           ],
+            );
+          },
         );
       },
     );

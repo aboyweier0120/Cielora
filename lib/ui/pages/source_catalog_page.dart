@@ -306,6 +306,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     await Navigator.of(context).push(
       contentRoute<void>(
         title: item.collection.title,
+        titleOptionalOnWide: true,
         builder: (_) => CollectionDetailPage(
           player: widget.player,
           auth: widget.auth,
@@ -440,8 +441,14 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
             ),
           )
         else ...[
+          // hasScrollBody: true —— 这一格**自带**滚动体（左栏分组与右栏曲目各滚各的）。
+          //
+          // 用 false 时 SliverFillRemaining 会按 child 内容撑高，于是外层
+          // CustomScrollView 也变得能滚：滚轮一划就把整条 Row（连左栏的
+          // 「排行榜」标题）一起推上去，右栏第一排卡片被顶到看不见，
+          // 左栏却还停在自己的滚动位置——两套滚动打架（2027-01-02 用户截图现象）。
           SliverFillRemaining(
-            hasScrollBody: false,
+            hasScrollBody: true,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 // 内容区太窄就没地方摆左栏，退化成顶部的分组下拉。
@@ -1281,6 +1288,7 @@ class _SourceCatalogPageState extends State<SourceCatalogPage> {
     Navigator.of(context).push(
       contentRoute<void>(
         title: collection.title,
+        titleOptionalOnWide: true,
         builder: (_) => CollectionDetailPage(
           player: widget.player,
           auth: widget.auth,

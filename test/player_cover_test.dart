@@ -199,10 +199,12 @@ void main() {
         await tester.pump();
         await finishTransition();
         _expectCover(tester, null, '新封面未到时不保留旧图');
+        // 2027-01-02 起，没有封面时画的是歌名首字色块（用户拍板），
+        // 占位不再是灰底音符图标，这里跟着断言首字。
         expect(
           find.descendant(
             of: find.byType(CrossfadeArtwork),
-            matching: find.byIcon(Icons.music_note_rounded),
+            matching: find.text('曲'),
           ),
           findsOneWidget,
         );

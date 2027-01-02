@@ -98,6 +98,81 @@ Future<T?> showAdaptiveChoice<T>({
   );
 }
 
+/// 玻璃二次确认弹层。
+///
+/// 2027-01-02 拍板：不可恢复操作（清空历史、删除歌单…）的确认框也走玻璃壳。
+/// 以前各处是系统 [AlertDialog]——白卡、直角阴影，和玻璃外壳完全两套语言。
+///
+/// 返回 true 表示用户确认。取消 / 点遮罩 / Esc 都是 false。
+Future<bool> showGlassConfirm({
+  required BuildContext context,
+  required String title,
+  String? message,
+  String confirmLabel = '确定',
+  String cancelLabel = '取消',
+  bool danger = false,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    barrierColor: const Color(0x57101214),
+    builder: (dialogContext) {
+      final scheme = Theme.of(dialogContext).colorScheme;
+      final textTheme = Theme.of(dialogContext).textTheme;
+      return GlassDialogShell(
+        maxWidth: 420,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (message != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.55,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: Text(cancelLabel),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      backgroundColor: danger ? scheme.error : null,
+                      foregroundColor: danger ? scheme.onError : null,
+                    ),
+                    child: Text(confirmLabel),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  return result == true;
+}
+
 /// 选项列表的便捷封装：内部按 [current] 打勾。
 Future<T?> showChoiceDialog<T>({
   required BuildContext context,
@@ -246,50 +321,166 @@ Future<T?> _showAdaptivePanel<T>({
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
+    // 窄屏底部面板同样走玻璃：底板透明，内容自己包一块 GlassSurface。
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0x57101214),
+    elevation: 0,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
     builder: (sheetContext) {
       final scheme = Theme.of(sheetContext).colorScheme;
+      final dark = Theme.of(sheetContext).brightness == Brightness.dark;
       final textTheme = Theme.of(sheetContext).textTheme;
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title,
-                style: textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              if (description != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.55,
-                    color: scheme.onSurfaceVariant,
+      return GlassSurface(
+        radius: 18,
+        weight: GlassWeight.panel,
+        solidFill: dark
+            ? const Color(0xFF12151C).withValues(alpha: .86)
+            : Colors.white.withValues(alpha: .86),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title,
+                    style: textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: builder(
-                    sheetContext,
-                    ([value]) => Navigator.of(sheetContext).pop(value),
+                  if (description != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.55,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: builder(
+                        sheetContext,
+                        ([value]) => Navigator.of(sheetContext).pop(value),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       );
     },
   );
+}
+
+/// [AlertDialog] 的玻璃版：参数名与 AlertDialog 完全一致，只把底板换掉。
+///
+/// 2027-01-02 用户拍板「看着别扭的，全部换成玻璃弹层」后，全站剩余的
+/// 系统 [AlertDialog]（白底 / 近实底、直角阴影、无磨砂）统一改成这个，
+/// 材料与设置页弹层、歌曲右键菜单同源：14 圆角、78% 实底、18 sigma 磨砂。
+class GlassAlertDialog extends StatelessWidget {
+  const GlassAlertDialog({
+    super.key,
+    this.title,
+    this.icon,
+    this.content,
+    this.actions = const <Widget>[],
+    this.scrollable = false,
+    this.maxWidth = 460,
+  });
+
+  final Widget? title;
+  final Widget? icon;
+  final Widget? content;
+  final List<Widget> actions;
+
+  /// 正文可能很长时置 true：正文区自己可滚，按钮固定在底部。
+  final bool scrollable;
+
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final dialogTheme = Theme.of(context).textTheme;
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (icon != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 0),
+            child: IconTheme.merge(
+              data: IconThemeData(
+                size: 30,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              child: icon!,
+            ),
+          ),
+        if (title != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(22, icon == null ? 20 : 12, 22, 0),
+            child: DefaultTextStyle(
+              style:
+                  dialogTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ) ??
+                  const TextStyle(),
+              child: title!,
+            ),
+          ),
+        if (content != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(22, title == null ? 20 : 10, 22, 0),
+            child: DefaultTextStyle(
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.55,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              child: content!,
+            ),
+          ),
+        if (actions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  // 最后一个是主操作，保持「右实左虚」的习惯。
+                  Theme(
+                    data: Theme.of(context).copyWith(
+                      textButtonTheme: TextButtonThemeData(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 38),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                      ),
+                    ),
+                    child: actions[i],
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+    return GlassDialogShell(
+      maxWidth: maxWidth,
+      child: scrollable ? SingleChildScrollView(child: body) : body,
+    );
+  }
 }

@@ -13,6 +13,7 @@ import '../design_tokens.dart';
 import '../widgets/app_section.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/toast.dart';
+import '../widgets/choice_dialog.dart';
 
 class LogViewerPage extends StatefulWidget {
   const LogViewerPage({super.key, this.embedded = false});
@@ -124,7 +125,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
     if (hasFilter) {
       final choice = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => GlassAlertDialog(
           title: const Text('选择导出范围'),
           content: Text(
             '当前已设置筛选（共 ${_filteredEntries.length} 条记录）。\n请选择导出完整全量日志还是仅导出当前筛选结果：',
@@ -220,7 +221,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
   }) {
     showDialog<void>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (dialogCtx) => GlassAlertDialog(
         title: Row(
           children: [
             const Icon(Icons.check_circle_rounded, color: Colors.green),
@@ -304,7 +305,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
   Future<void> _handleClearLogs() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => GlassAlertDialog(
         title: const Text('清空本地日志'),
         content: const Text('确定要清空本地所有已存储的日志记录吗？清空后将无法找回。'),
         actions: [

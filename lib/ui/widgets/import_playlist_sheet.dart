@@ -9,16 +9,15 @@ import '../../services/playlist_import_service.dart';
 import '../design_tokens.dart';
 import 'app_section.dart';
 import 'toast.dart';
+import 'glass_sheet.dart';
 
 Future<void> showImportPlaylistSheet({
   required BuildContext context,
   required MusicApi api,
   required AuthController auth,
-}) => showModalBottomSheet<void>(
+}) => showGlassSheet<void>(
   context: context,
   isScrollControlled: true,
-  showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surface,
   builder: (_) => ImportPlaylistSheet(api: api, auth: auth),
 );
 

@@ -2,6 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../../dev/frame_probe.dart';
 
+/// 内层路由的标题。
+///
+/// [optionalOnWide] 为真表示：这一页在**宽屏下自带标题**（集合页的左栏），
+/// 外壳顶栏就别再写一遍。窄屏没有左栏，标题仍由顶栏承担。
+class InnerPageTitle {
+  const InnerPageTitle(this.text, {this.optionalOnWide = false});
+
+  final String text;
+  final bool optionalOnWide;
+
+  @override
+  bool operator ==(Object other) =>
+      other is InnerPageTitle &&
+      other.text == text &&
+      other.optionalOnWide == optionalOnWide;
+
+  @override
+  int get hashCode => Object.hash(text, optionalOnWide);
+}
+
 /// 内容区二级页路由：标题交给外壳顶栏（「← 标题」）。
 ///
 /// 外壳在内容区挂了自己的内层 Navigator（见 docs/information-architecture.md §2.5），
@@ -16,6 +36,9 @@ import '../../dev/frame_probe.dart';
 /// );
 /// ```
 ///
+/// [titleOptionalOnWide]：给「宽屏下左栏自带标题」的集合页用（每日推荐 / 歌单详情 /
+/// 最近播放）。宽屏时顶栏中段留空，只当拖动把手；窄屏仍显示标题。
+///
 /// 转场刻意**不用** [MaterialPageRoute]：Windows 上 Material 的默认转场是
 /// `ZoomPageTransitionsBuilder`（`page_transitions_theme.dart:767`），它把整页
 /// 从 0.85 缩放并淡入 300ms，每帧都要对整窗重绘合成；而外壳里常驻 7 处
@@ -24,10 +47,14 @@ import '../../dev/frame_probe.dart';
 Route<T> contentRoute<T>({
   required String title,
   required WidgetBuilder builder,
+  bool titleOptionalOnWide = false,
 }) {
   final probe = frameProbeEnabled ? (Stopwatch()..start()) : null;
   return _ContentRoute<T>(
-    settings: RouteSettings(name: title),
+    settings: RouteSettings(
+      name: title,
+      arguments: titleOptionalOnWide ? const {'titleOptionalOnWide': true} : null,
+    ),
     builder: (context) {
       final page = builder(context);
       if (probe == null) return page;

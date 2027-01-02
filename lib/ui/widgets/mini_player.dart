@@ -124,6 +124,7 @@ class MiniPlayer extends StatelessWidget {
                                     song: song,
                                     size: 50,
                                     borderRadius: 12,
+                                    fallbackText: song.title,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(

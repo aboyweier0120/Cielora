@@ -298,6 +298,8 @@ class _DiscoverPageV2State extends State<DiscoverPageV2> {
     Navigator.of(context).push(
       contentRoute<void>(
         title: title,
+        // 目录页宽屏自带左栏（排行榜 / 各标签列），顶栏中段留空。
+        titleOptionalOnWide: true,
         builder: (_) => SourceCatalogPage(
           player: widget.player,
           auth: widget.auth,

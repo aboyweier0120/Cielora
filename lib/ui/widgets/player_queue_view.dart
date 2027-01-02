@@ -12,17 +12,18 @@ import 'scroll_to_list_row.dart';
 import 'song_artwork.dart';
 import 'state_selector.dart';
 import 'toast.dart';
+import 'choice_dialog.dart';
+import 'glass_sheet.dart';
 
 void showPlayerQueue(
   BuildContext context, {
   required PlayerController player,
   required AuthController auth,
 }) {
-  showModalBottomSheet<void>(
+  showGlassSheet<void>(
     context: context,
-    showDragHandle: true,
     // 横屏默认半屏高度扣去标题后，往往看不到一首完整的歌曲。
-    scrollControlDisabledMaxHeightRatio: .88,
+    maxHeightRatio: .88,
     builder: (sheetContext) => SafeArea(
       child: PlayerQueueView(
         player: player,
@@ -116,7 +117,7 @@ class _PlayerQueueViewState extends State<PlayerQueueView> {
     final current = player.currentSong;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => GlassAlertDialog(
         title: const Text('清空播放队列？'),
         content: const Text('仅保留当前歌曲，不影响原歌单。'),
         actions: [

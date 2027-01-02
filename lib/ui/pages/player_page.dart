@@ -35,7 +35,6 @@ import '../widgets/state_selector.dart';
 import '../widgets/toast.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/clickable_artist_text.dart';
-import 'comment_page.dart';
 import 'song_detail_page.dart';
 import 'desktop_lyrics_settings_page.dart';
 import 'rhythm_game/rhythm_game_page.dart';
@@ -1201,13 +1200,6 @@ class _LandscapeHeader extends StatelessWidget {
             subtitle: '专辑、发行年份、时长、音源',
             onTap: () => openSongDetailPage(context, song, api: player.api),
           ),
-        if (!isAndroid && supportsComments(song))
-          SongSheetAction(
-            icon: Icons.comment_outlined,
-            title: '查看评论',
-            subtitle: '热门 / 最新、楼层回复',
-            onTap: () => openCommentPage(context, song),
-          ),
         if (song.source == SongSource.kugou)
           SongSheetAction(
             icon: Icons.playlist_add_rounded,
@@ -1403,6 +1395,7 @@ class _LandscapeArtworkShowcaseState extends State<_LandscapeArtworkShowcase> {
                       size: double.infinity,
                       previewPixels: _coverPreviewPixels,
                       borderRadius: widget.compact ? 15 : 21,
+                      fallbackText: widget.song.title,
                     ),
                   ),
                 ),
@@ -2090,13 +2083,6 @@ class _TopBar extends StatelessWidget {
           subtitle: '专辑、发行年份、时长、音源',
           onTap: () => openSongDetailPage(context, song, api: player.api),
         ),
-        if (supportsComments(song))
-          SongSheetAction(
-            icon: Icons.comment_outlined,
-            title: '查看评论',
-            subtitle: '热门 / 最新、楼层回复',
-            onTap: () => openCommentPage(context, song),
-          ),
         if (song.source == SongSource.kugou)
           SongSheetAction(
             icon: Icons.playlist_add_rounded,
@@ -2260,6 +2246,7 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
                       size: double.infinity,
                       previewPixels: _coverPreviewPixels,
                       borderRadius: artworkRadius,
+                      fallbackText: widget.song.title,
                     ),
                   ),
                 ),
@@ -2352,6 +2339,7 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
                   size: double.infinity,
                   previewPixels: _coverPreviewPixels,
                   borderRadius: 12,
+                  fallbackText: widget.song.title,
                 ),
               ),
             ),
@@ -2841,16 +2829,6 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
                       onPressed: () => _setLyricScale(_lyricScale + 0.1),
                       icon: Icons.text_increase_rounded,
                     ),
-                    // 歌词页也放一个评论入口，避免必须滑回封面页才能看评论。
-                    if (supportsComments(widget.song)) ...[
-                      SizedBox(width: widget.isWatch ? 4 : 8),
-                      _GlassIconButton(
-                        tooltip: '查看评论',
-                        size: widget.isWatch ? 30 : null,
-                        onPressed: () => openCommentPage(context, widget.song),
-                        icon: Icons.comment_outlined,
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -4068,9 +4046,8 @@ class _CommentEntry extends StatelessWidget {
     return ListenableBuilder(
       listenable: player,
       builder: (context, _) {
-        final showComments = supportsComments(song);
         final showGame = player.playerGameEnabled;
-        if (!showComments && !showGame) {
+        if (!showGame) {
           return const SizedBox.shrink();
         }
         return Align(
@@ -4078,32 +4055,6 @@ class _CommentEntry extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 评论按钮（与进度条右缘对齐）
-              if (showComments)
-                Tooltip(
-                  message: '查看评论',
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                      onTap: () => openCommentPage(context, song),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 6,
-                        ),
-                        child: Icon(
-                          Icons.comment_outlined,
-                          size: 22,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-              if (showComments && showGame) const SizedBox(width: 4),
-
               // 音乐游戏按钮（默认关闭，可在右上角更多菜单或设置中开启）
               if (showGame)
                 Tooltip(

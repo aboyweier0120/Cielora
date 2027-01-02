@@ -163,6 +163,42 @@ class PlaybackHistoryService {
     }
   }
 
+  /// 从播放历史里移除一首歌（按 hash，忽略大小写）。
+  ///
+  /// [record] 已经按 hash 去重，所以一首歌在历史里最多一条，删一条即可。
+  Future<void> remove(Song song) {
+    final normalizedHash = song.hash.trim().toLowerCase();
+    if (normalizedHash.isEmpty) return Future<void>.value();
+    return _enqueueWrite(() async {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key);
+      if (raw == null) return;
+      List<dynamic> list;
+      try {
+        list = List<dynamic>.of(jsonDecode(raw) as List);
+      } catch (_) {
+        return;
+      }
+      final before = list.length;
+      list.removeWhere((item) {
+        if (item is! Map) return false;
+        final existing = item['hash'];
+        return existing is String &&
+            existing.trim().toLowerCase() == normalizedHash;
+      });
+      if (list.length == before) return;
+      final encoded = jsonEncode(list);
+      await _writePref(prefs, _key, encoded);
+      _cachedRaw = encoded;
+      _cachedSongs = list
+          .whereType<Map<String, dynamic>>()
+          .map(Song.fromCache)
+          .where((s) => s.hash.isNotEmpty)
+          .toList(growable: false);
+      revision.value++;
+    });
+  }
+
   /// 清空播放历史。
   Future<void> clear() {
     return _enqueueWrite(() async {

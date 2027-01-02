@@ -2580,6 +2580,10 @@ class PlayerController extends ChangeNotifier {
   /// 清空播放历史。
   Future<void> clearPlaybackHistory() => _historyService.clear();
 
+  /// 从播放历史里移除一首（最近播放页的右键菜单）。
+  Future<void> removeFromPlaybackHistory(Song song) =>
+      _historyService.remove(song);
+
   Future<void> setPlaybackSpeed(double speed) async {
     final clamped = speed.clamp(0.5, 3.0);
     if ((playbackSpeed - clamped).abs() < 0.001) {

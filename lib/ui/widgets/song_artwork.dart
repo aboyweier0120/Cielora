@@ -80,6 +80,8 @@ class _SongArtworkState extends State<SongArtwork> {
       size: widget.size,
       borderRadius: widget.borderRadius,
       icon: widget.icon,
+      // 取不到封面（插件源不给图）时按歌名首字上色，而不是灰底音符。
+      fallbackText: widget.song.title,
     );
   }
 }

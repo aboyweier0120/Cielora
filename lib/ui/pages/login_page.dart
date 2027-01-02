@@ -10,6 +10,8 @@ import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/toast.dart';
+import '../widgets/choice_dialog.dart';
+import '../widgets/glass_sheet.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({
@@ -119,18 +121,20 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       barrierDismissible: true,
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.xl),
-          ),
-          icon: Icon(
-            Icons.error_outline_rounded,
-            color: colorScheme.error,
-            size: 38,
-          ),
-          title: const Text(
-            '登录失败',
-            style: TextStyle(fontWeight: FontWeight.bold),
+        return GlassAlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                color: colorScheme.error,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '登录失败',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -290,9 +294,8 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     }
 
     final generation = _loginGeneration;
-    final selected = await showModalBottomSheet<MobileLoginAccount>(
+    final selected = await showGlassSheet<MobileLoginAccount>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (context) =>
           _AccountSelectionSheet(accounts: accounts, message: message),

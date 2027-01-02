@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +10,10 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/music_models.dart';
 import 'artwork.dart';
+import 'glass_surface.dart';
 import 'song_artwork.dart';
 import 'toast.dart';
+import 'glass_sheet.dart';
 
 class SongSheetAction {
   const SongSheetAction({
@@ -64,75 +68,136 @@ Future<void> showDesktopActionsMenu({
           as RenderBox?;
   if (overlay == null || actions.isEmpty) return;
   final localPosition = overlay.globalToLocal(globalPosition);
-  final colorScheme = Theme.of(context).colorScheme;
-  final selected = await showMenu<SongSheetAction>(
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final scheme = Theme.of(context).colorScheme;
+  final textTheme = Theme.of(context).textTheme;
+  final viewport = overlay.size;
+
+  // 尺寸全部显式给定：自绘浮层没有 Material 的默认内边距可依赖，
+  // 位置也要在弹之前算好，否则会出现「先落错位置再跳一下」。
+  const menuWidth = 266.0;
+  const headerHeight = 46.0;
+  const itemHeight = 40.0;
+  const padV = 8.0;
+  final menuHeight = headerHeight + 1 + actions.length * itemHeight + padV;
+  const gap = 2.0;
+  final left = (localPosition.dx + gap + menuWidth <= viewport.width - 8)
+      ? localPosition.dx + gap
+      : math.max(8.0, localPosition.dx - gap - menuWidth);
+  final top = (localPosition.dy + gap + menuHeight <= viewport.height - 8)
+      ? localPosition.dy + gap
+      : math.max(8.0, localPosition.dy - gap - menuHeight);
+
+  // 2027-01-02 用户定稿：「看着别扭的，全部换成玻璃弹层」。
+  // 原来这里走 Material 的 showMenu——浅色主题是一块不透明的白卡，
+  // 压在磨砂外壳上像贴了张纸。改成自绘浮层后与设置页弹层同材料：
+  // 14 圆角、panel 档、78% 实底、18 sigma 磨砂、无遮罩色。
+  final selected = await showGeneralDialog<SongSheetAction>(
     context: context,
     useRootNavigator: true,
-    position: RelativeRect.fromRect(
-      Rect.fromLTWH(localPosition.dx, localPosition.dy, 1, 1),
-      Offset.zero & overlay.size,
-    ),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-    ),
-    items: [
-      PopupMenuItem<SongSheetAction>(
-        enabled: false,
-        height: subtitle == null ? 28 : 36,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            if (subtitle != null)
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
-        ),
-      ),
-      const PopupMenuDivider(height: 8),
-      for (final action in actions)
-        PopupMenuItem<SongSheetAction>(
-          value: action,
-          height: 38,
-          child: Row(
-            children: [
-              Icon(
-                action.icon,
-                size: 18,
-                color: action.danger
-                    ? colorScheme.error
-                    : colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  action.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: action.danger ? colorScheme.error : null,
+    barrierDismissible: true,
+    barrierLabel: '关闭菜单',
+    barrierColor: Colors.transparent,
+    transitionDuration: Duration.zero,
+    pageBuilder: (dialogContext, _, __) {
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            width: menuWidth,
+            child: GlassSurface(
+              radius: 14,
+              weight: GlassWeight.panel,
+              solidFill: dark
+                  ? const Color(0xFF12151C).withValues(alpha: .78)
+                  : Colors.white.withValues(alpha: .78),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                            if (subtitle != null)
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        height: 1,
+                        color: scheme.onSurface.withValues(alpha: .10),
+                      ),
+                      for (final action in actions)
+                        InkWell(
+                          onTap: () =>
+                              Navigator.of(dialogContext).pop(action),
+                          child: SizedBox(
+                            height: itemHeight,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    action.icon,
+                                    size: 18,
+                                    color: action.danger
+                                        ? scheme.error
+                                        : scheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Text(
+                                      action.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: action.danger
+                                            ? scheme.error
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: padV),
+                    ],
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-    ],
+        ],
+      );
+    },
   );
   if (selected != null && context.mounted) {
     await selected.onTap();
@@ -148,10 +213,8 @@ Future<void> showSongActionSheet({
   final gridActions = actions.where((a) => a.isGrid).toList();
   final listActions = actions.where((a) => !a.isGrid).toList();
 
-  selected = await showModalBottomSheet<SongSheetAction>(
+  selected = await showGlassSheet<SongSheetAction>(
     context: context,
-    showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (sheetContext) {
       final colorScheme = Theme.of(sheetContext).colorScheme;
       return SafeArea(
@@ -345,10 +408,8 @@ Future<void> showAddToPlaylistSheet({
   final playlists = auth.createdPlaylists
       .where((playlist) => playlist.listId?.isNotEmpty == true)
       .toList();
-  final picked = await showModalBottomSheet<PlaylistSummary>(
+  final picked = await showGlassSheet<PlaylistSummary>(
     context: context,
-    showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (sheetContext) {
       final colorScheme = Theme.of(sheetContext).colorScheme;
       return SafeArea(

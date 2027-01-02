@@ -8,6 +8,7 @@ import '../widgets/settings_tiles.dart' show SettingsPaneHeaderScope;
 
 import '../../controllers/theme_controller.dart';
 import '../widgets/toast.dart';
+import '../widgets/choice_dialog.dart';
 
 /// 个性化设置页面：全局皮肤配色 + 自定义背景图。
 class PersonalizationSettingsPage extends StatefulWidget {
@@ -205,7 +206,7 @@ class _PersonalizationSettingsPageState
   Future<void> _confirmRemove(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => GlassAlertDialog(
         title: const Text('移除背景图'),
         content: const Text('确定要移除自定义背景图吗？'),
         actions: [

@@ -22,11 +22,13 @@ import '../../services/cache_service.dart';
 import '../../services/app_events.dart';
 import '../../services/macos_system_service.dart';
 import '../../services/music_api.dart';
+import '../navigation/content_route.dart';
 import '../widgets/desktop_player_bar.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/badge_aware_progress_ring.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/artwork.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/player_queue_view.dart';
 import '../widgets/shell_glass_panel.dart';
 import '../widgets/shell_top_bar.dart';
@@ -77,7 +79,8 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   /// 内容区内的路由栈：导航栏（首页/发现/我的）只是这个栈的第 0 层，
   /// 二级页 push 进来只占展示区，导航栏、顶栏、播放条都留在外面。
   /// 顶栏左侧问候行据此换成「← 当前二级页标题」（docs §2.3，方案 A）。
-  final ValueNotifier<String?> _innerRouteTitle = ValueNotifier<String?>(null);
+  final ValueNotifier<InnerPageTitle?> _innerRouteTitle =
+      ValueNotifier<InnerPageTitle?>(null);
   late final _innerTitleObserver = _InnerRouteTitleObserver(_innerRouteTitle);
 
   /// 内层栈根页当前选中的导航项：切换导航栏时改它，根页跟着换。
@@ -914,39 +917,48 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             right: 0,
             bottom: 0,
             width: 360,
-            child: Material(
-              elevation: 16,
-              color: colorScheme.surface,
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-                      child: Row(
-                        children: [
-                          Text(
-                            '播放队列',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(16),
+              ),
+              child: GlassSurface(
+                radius: 16,
+                solidFill: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF12151C).withValues(alpha: .88)
+                    : Colors.white.withValues(alpha: .88),
+                shadow: false,
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: SafeArea(
+                    child: Column(
+                      children: [
+                        // 标题交给 PlayerQueueView 自己的行，这里只留关闭键，
+                        // 避免「播放队列」在面板里出现两次。
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              IconButton(
+                                tooltip: '关闭队列 (Esc)',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.close_rounded, size: 20),
+                                onPressed: () => setState(
+                                  () => _desktopQueueVisible = false,
+                                ),
+                              ),
+                            ],
                           ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: '关闭队列 (Esc)',
-                            icon: const Icon(Icons.close_rounded, size: 20),
-                            onPressed: () =>
-                                setState(() => _desktopQueueVisible = false),
+                        ),
+                        Expanded(
+                          child: PlayerQueueView(
+                            player: widget.player,
+                            auth: widget.auth,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: PlayerQueueView(
-                        player: widget.player,
-                        auth: widget.auth,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -973,7 +985,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       // 批 5：顶栏横跨**整窗**（三块玻璃 + 左块放 logo），
       // 左栏、播放条各是一块悬浮玻璃，四周留 8 的缝让 L1 底色透出来。
       // 这样「底色层 → 板块层 → 内容层」才真的叠成 PS 那三层。
-      final topBar = ValueListenableBuilder<String?>(
+      final topBar = ValueListenableBuilder<InnerPageTitle?>(
         valueListenable: _innerRouteTitle,
         builder: (context, innerTitle, _) => ShellTopBar(
           searchController: _searchController,
@@ -1311,7 +1323,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 class _InnerRouteTitleObserver extends NavigatorObserver {
   _InnerRouteTitleObserver(this._title);
 
-  final ValueNotifier<String?> _title;
+  final ValueNotifier<InnerPageTitle?> _title;
   final List<Route<dynamic>> _stack = <Route<dynamic>>[];
 
   /// 本 observer 当前跟着的那个内层 Navigator。
@@ -1345,7 +1357,17 @@ class _InnerRouteTitleObserver extends NavigatorObserver {
     // 但显示返回箭头前先问一句「内层栈真的能 pop 吗」：canPop 是权威事实，
     // 计数只是记账。两者不一致时以 canPop 为准，宁可不显示，也不给一个点不动的按钮。
     final canPop = navigator?.canPop() ?? false;
-    final next = pageDepth > 1 && canPop ? (top?.settings.name ?? '返回') : null;
+    final InnerPageTitle? next;
+    if (pageDepth > 1 && canPop) {
+      final arguments = top?.settings.arguments;
+      next = InnerPageTitle(
+        top?.settings.name ?? '返回',
+        optionalOnWide:
+            arguments is Map && arguments['titleOptionalOnWide'] == true,
+      );
+    } else {
+      next = null;
+    }
     if (_title.value != next) _title.value = next;
   }
 

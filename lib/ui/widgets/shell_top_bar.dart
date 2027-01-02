@@ -5,6 +5,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../services/window_bridge.dart';
 import '../design_tokens.dart';
 import '../layout/skeleton.dart';
+import '../navigation/content_route.dart';
 import 'brand_mark.dart';
 import 'shell_glass_panel.dart';
 import 'window_controls.dart';
@@ -55,7 +56,10 @@ class ShellTopBar extends StatefulWidget {
   final VoidCallback? onOpenAbout;
 
   /// 内容区里是否压着二级页：非空时中间留空处显示这一页的标题。
-  final String? innerTitle;
+  ///
+  /// 带 [InnerPageTitle.optionalOnWide] 的页在宽屏下不显示——那种页自己
+  /// 在左栏写了标题（集合页 B 版式），顶栏再写一遍就是两处重复。
+  final InnerPageTitle? innerTitle;
 
   /// 左块「‹」：内层页 → 回上一层；结果页 → 退回进来前那一格（快照留着）。
   /// 为 null 时按钮压暗不可点。
@@ -312,23 +316,36 @@ class _ShellTopBarState extends State<ShellTopBar> {
     final title = widget.innerTitle;
     if (title == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: LayoutSkeleton.spaceXs),
-        child: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: LayoutSkeleton.topBarTitleFontSize,
-            letterSpacing: -.2,
-            height: 1.2,
-            fontWeight: FontWeight.w800,
-            color: scheme.onSurface.withValues(alpha: .94),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 「标题可选」的页（集合页 B 版式）在宽屏下把标题交给左栏：
+        // 中段空出来，正好继续当窗口拖动把手。
+        //
+        // 阈值 620 是照着两种窗口宽度定的：1336 窗口的中段约 725（隐藏），
+        // 1024 窗口约 414（显示）。这两个宽度对外正好对应「内容区分不分栏」，
+        // 所以宽屏看得见左栏标题时顶栏是空的，窄屏退回单列时顶栏顶上。
+        if (title.optionalOnWide && constraints.maxWidth >= 620) {
+          return const SizedBox.shrink();
+        }
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: LayoutSkeleton.spaceXs),
+            child: Text(
+              title.text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LayoutSkeleton.topBarTitleFontSize,
+                letterSpacing: -.2,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurface.withValues(alpha: .94),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

@@ -16,6 +16,7 @@ import '../pages/collection_detail_page.dart';
 import '../settings_section.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/app_section.dart';
+import '../widgets/choice_dialog.dart';
 import '../widgets/glass_page.dart';
 import '../widgets/source_collection_card.dart';
 import '../widgets/song_actions.dart';
@@ -422,7 +423,8 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final current = _selectedId;
     if (current == null) return best;
     final now = _queries[current];
-    final hasHitsNow = now != null && !now.loading && !now.failed && now.count > 0;
+    final hasHitsNow =
+        now != null && !now.loading && !now.failed && now.count > 0;
     if (!hasHitsNow) return best;
     final curIdx = _indexOfSource(current);
     final bestIdx = _indexOfSource(best);
@@ -564,6 +566,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     Navigator.of(context).push(
       contentRoute<void>(
         title: collection.title,
+        titleOptionalOnWide: true,
         builder: (_) => CollectionDetailPage(
           player: widget.player,
           auth: auth,
@@ -1280,9 +1283,7 @@ class _FailureDialog extends StatelessWidget {
     if (raw.contains('未实现') || lower.contains('not implement')) {
       return '这个插件没写搜索，只支持取地址';
     }
-    if (lower.contains('network') ||
-        raw.contains('连接') ||
-        raw.contains('网络')) {
+    if (lower.contains('network') || raw.contains('连接') || raw.contains('网络')) {
       return '网络没连上，检查一下代理或网络';
     }
     return raw.length > 42 ? '${raw.substring(0, 42)}…' : raw;
@@ -1293,67 +1294,57 @@ class _FailureDialog extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Dialog(
-      // 不透明面板：失败明细要一眼能读，半透明会让下面的列表透上来（线稿口径）。
-      backgroundColor: scheme.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 18,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: scheme.onSurface.withValues(alpha: .12)),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '这 ${failures.length} 个源没搜成',
-                style: textTheme.titleMedium?.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                ),
+    // 失败明细也走同一块玻璃：不再单独一块实底 Dialog，避免弹层材料两套。
+    return GlassDialogShell(
+      maxWidth: 520,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '这 ${failures.length} 个源没搜成',
+              style: textTheme.titleMedium?.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
               ),
-              const SizedBox(height: 4),
-              Text(
-                '其他源的结果不受影响，照样在下面听',
-                style: textTheme.bodySmall?.copyWith(
-                  fontSize: 12,
-                  color: scheme.onSurfaceVariant,
-                ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '其他源的结果不受影响，照样在下面听',
+              style: textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                color: scheme.onSurfaceVariant,
               ),
-              const SizedBox(height: 10),
-              for (final query in failures) _row(context, query),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '连败 $demotedAfter 次的源，下一轮不再自动搜',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: scheme.onSurfaceVariant.withValues(alpha: .75),
-                      ),
+            ),
+            const SizedBox(height: 10),
+            for (final query in failures) _row(context, query),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '连败 $demotedAfter 次的源，下一轮不再自动搜',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: scheme.onSurfaceVariant.withValues(alpha: .75),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('知道了'),
-                  ),
-                  const SizedBox(width: 4),
-                  FilledButton.tonal(
-                    onPressed: onRetryAll,
-                    child: const Text('全部重试'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('知道了'),
+                ),
+                const SizedBox(width: 4),
+                FilledButton.tonal(
+                  onPressed: onRetryAll,
+                  child: const Text('全部重试'),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -1410,11 +1401,7 @@ class _FailureDialog extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           if (demoted)
-            _pill(
-              context,
-              label: '恢复自动搜',
-              onTap: () => onRestore(query),
-            )
+            _pill(context, label: '恢复自动搜', onTap: () => onRestore(query))
           else
             _pill(context, label: '重试', onTap: () => onRetry(query)),
         ],

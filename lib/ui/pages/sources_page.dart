@@ -838,7 +838,7 @@ class _SourcesPageState extends State<SourcesPage> {
     if (store == null || _busy) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => GlassAlertDialog(
         title: const Text('删除音源'),
         content: Text('确定删除「${plugin.manifest.name}」吗？删除后需要重新导入才能继续使用。'),
         actions: <Widget>[
@@ -1553,7 +1553,7 @@ class _SourcesPageState extends State<SourcesPage> {
   Future<void> _removeLx(LxScriptRecord record) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => GlassAlertDialog(
         title: const Text('删除这个取链源？'),
         content: Text('「${_lxNameOf(record)}」会从列表移除，之后取不到地址时不再用它兜底。'),
         actions: <Widget>[

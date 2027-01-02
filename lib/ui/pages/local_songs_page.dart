@@ -24,6 +24,7 @@ import '../widgets/song_action_sheets.dart';
 import '../widgets/song_actions.dart';
 import '../widgets/state_selector.dart';
 import '../widgets/status_bar_overlay.dart';
+import '../widgets/glass_sheet.dart';
 
 class LocalSongsPage extends StatefulWidget {
   const LocalSongsPage({
@@ -221,10 +222,8 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
 
   /// 打开「扫描目录设置」：桌面端可增删根目录，全平台支持勾选/排除子目录。
   void _showFolderFilterSheet() {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       isScrollControlled: true,
       builder: (sheetContext) {
         final colorScheme = Theme.of(sheetContext).colorScheme;

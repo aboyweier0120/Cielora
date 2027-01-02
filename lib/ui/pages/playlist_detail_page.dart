@@ -35,6 +35,8 @@ import '../widgets/scroll_to_top_button.dart';
 import '../widgets/state_selector.dart';
 import 'artist_detail_page.dart';
 import '../navigation/content_route.dart';
+import '../widgets/choice_dialog.dart';
+import '../widgets/glass_sheet.dart';
 
 /// 缓存中完整歌单歌曲列表的 key 后缀。
 const _fullSongsCacheSuffix = '_full';
@@ -122,10 +124,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   }
 
   Future<void> _showSortSheet(BuildContext context) async {
-    final selected = await showModalBottomSheet<_SongSortMode>(
+    final selected = await showGlassSheet<_SongSortMode>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) {
         final colorScheme = Theme.of(sheetContext).colorScheme;
         final options = [
@@ -1002,7 +1002,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       context: context,
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
+        return GlassAlertDialog(
           title: const Text('删除歌曲'),
           content: Text(
             keepFile ? '是否同时移除下载记录？音频和歌词会保留。' : '这首歌已下载到本地，是否同时删除本地文件？',
@@ -1070,9 +1070,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   Future<void> _sharePlaylist() async {
     if (_isExportingPlaylist) return;
-    final action = await showModalBottomSheet<_PlaylistShareAction>(
+    final action = await showGlassSheet<_PlaylistShareAction>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1201,10 +1200,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     }
     if (options.isEmpty) return;
 
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) {
         final colorScheme = Theme.of(sheetContext).colorScheme;
         return SafeArea(
@@ -1325,7 +1322,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     return showDialog<bool>(
       context: context,
       builder: (context) {
-        return AlertDialog(
+        return GlassAlertDialog(
           title: Text(title),
           content: Text(message),
           actions: [

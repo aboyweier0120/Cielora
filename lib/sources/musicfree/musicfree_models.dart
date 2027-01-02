@@ -122,7 +122,10 @@ TrackRef trackFromMfItem(
     title: (raw['title'] ?? '').toString(),
     artist: (raw['artist'] ?? '').toString(),
     album: raw['album']?.toString(),
-    coverUrl: raw['artwork']?.toString(),
+    // 只认 `artwork` 会漏掉一大半插件：实测榜单/歌单详情返回的条目里
+    // 封面字段是 `coverImg` / `picUrl` / `img` 的都有，于是整页行封面全灰。
+    // 集合条目那边早就用 `_coverOf` 挨个试，曲目这边漏了同一份兜底。
+    coverUrl: _coverOf(raw),
     duration: _durationFrom(durationRaw),
     qualities: qualities.isEmpty ? fallbackQualities : qualities,
     extra: <String, dynamic>{

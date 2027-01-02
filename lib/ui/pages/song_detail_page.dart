@@ -5,6 +5,8 @@ import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../design_tokens.dart';
 import '../widgets/app_section.dart';
+import '../widgets/glass_page.dart';
+import '../widgets/glass_surface.dart';
 import '../navigation/content_route.dart';
 
 /// 打开歌曲详细信息页（与「查看评论」同层级，从歌曲操作弹层进入）。
@@ -93,90 +95,96 @@ class _SongDetailPageState extends State<SongDetailPage> {
   @override
   Widget build(BuildContext context) {
     final song = _song;
-    return Scaffold(
-      appBar: AppBar(centerTitle: false, title: const Text('歌曲信息')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.md,
-          AppSpacing.lg,
-          AppSpacing.xl,
-        ),
-        children: [
-          AppPageTitle(
-            eyebrow: '歌曲信息',
+    // 2027-01-02 用户点出：这一页原来是一整块不透明的 Scaffold + AppBar，
+    // 压在磨砂外壳上像另一个应用；而且页内 AppBar、页内小标题、外壳顶栏
+    // 三处都在写「歌曲信息」。现在换成本项目的玻璃页壳：
+    // 背景交给外壳、只留一处大标题（歌名），分组卡也走玻璃材料。
+    return GlassPageScaffold(
+      embedded: true,
+      slivers: [
+        SliverToBoxAdapter(
+          child: GlassPageHeader(
             title: song.title,
             subtitle: song.artist,
+            // 返回键在外壳顶栏（‹），页内不再重复一枚。
+            showBack: false,
           ),
-          const SizedBox(height: AppSpacing.xl),
-          _InfoGroup(
-            title: '基本信息',
-            tiles: [
-              _InfoTile(
-                icon: Icons.music_note_rounded,
-                label: '歌名',
-                value: song.title,
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              _InfoGroup(
+                title: '基本信息',
+                tiles: [
+                  _InfoTile(
+                    icon: Icons.music_note_rounded,
+                    label: '歌名',
+                    value: song.title,
+                  ),
+                  _InfoTile(
+                    icon: Icons.person_rounded,
+                    label: '歌手',
+                    value: song.artist,
+                  ),
+                  _InfoTile(
+                    icon: Icons.album_rounded,
+                    label: '专辑',
+                    value: _orUnknown(song.albumName),
+                  ),
+                ],
               ),
-              _InfoTile(
-                icon: Icons.person_rounded,
-                label: '歌手',
-                value: song.artist,
+              const SizedBox(height: AppSpacing.lg),
+              _InfoGroup(
+                title: '发行信息',
+                tiles: [
+                  _InfoTile(
+                    icon: Icons.event_rounded,
+                    label: '发行日期',
+                    value: _releaseDateText,
+                  ),
+                  _InfoTile(
+                    icon: Icons.schedule_rounded,
+                    label: '时长',
+                    value: _durationText,
+                  ),
+                  _InfoTile(
+                    icon: Icons.source_rounded,
+                    label: '音源',
+                    value: _sourceText,
+                  ),
+                ],
               ),
-              _InfoTile(
-                icon: Icons.album_rounded,
-                label: '专辑',
-                value: _orUnknown(song.albumName),
+              const SizedBox(height: AppSpacing.lg),
+              _InfoGroup(
+                title: '音源标识',
+                tiles: [
+                  _InfoTile(
+                    icon: Icons.tag_rounded,
+                    label: '歌曲 ID',
+                    value: song.id,
+                    copyable: true,
+                  ),
+                  _InfoTile(
+                    icon: Icons.fingerprint_rounded,
+                    label: 'Hash',
+                    value: song.hash,
+                    copyable: true,
+                  ),
+                  if ((song.albumId ?? '').isNotEmpty)
+                    _InfoTile(
+                      icon: Icons.album_outlined,
+                      label: '专辑 ID',
+                      value: song.albumId!,
+                      copyable: true,
+                    ),
+                ],
               ),
-            ],
+              const SizedBox(height: 24),
+            ]),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          _InfoGroup(
-            title: '发行信息',
-            tiles: [
-              _InfoTile(
-                icon: Icons.event_rounded,
-                label: '发行日期',
-                value: _releaseDateText,
-              ),
-              _InfoTile(
-                icon: Icons.schedule_rounded,
-                label: '时长',
-                value: _durationText,
-              ),
-              _InfoTile(
-                icon: Icons.source_rounded,
-                label: '音源',
-                value: _sourceText,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _InfoGroup(
-            title: '音源标识',
-            tiles: [
-              _InfoTile(
-                icon: Icons.tag_rounded,
-                label: '歌曲 ID',
-                value: song.id,
-                copyable: true,
-              ),
-              _InfoTile(
-                icon: Icons.fingerprint_rounded,
-                label: 'Hash',
-                value: song.hash,
-                copyable: true,
-              ),
-              if ((song.albumId ?? '').isNotEmpty)
-                _InfoTile(
-                  icon: Icons.album_outlined,
-                  label: '专辑 ID',
-                  value: song.albumId!,
-                  copyable: true,
-                ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -215,19 +223,26 @@ class _InfoGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AppSectionHeader(title: title),
         const SizedBox(height: AppSpacing.sm),
-        AppPanel(
-          padding: EdgeInsets.zero,
+        // 分组卡走玻璃材料（与外壳同源），不再用不透明的 AppPanel。
+        Container(
+          decoration: glassCardDecoration(context, radius: 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var i = 0; i < tiles.length; i++) ...[
                 tiles[i],
-                if (i != tiles.length - 1) const Divider(height: 1, indent: 56),
+                if (i != tiles.length - 1)
+                  Divider(
+                    height: 1,
+                    indent: 56,
+                    color: scheme.onSurface.withValues(alpha: .08),
+                  ),
               ],
             ],
           ),

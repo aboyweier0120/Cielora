@@ -7,6 +7,7 @@ import '../../controllers/player_controller.dart';
 import '../../services/playback_stats_service.dart';
 import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
+import '../widgets/choice_dialog.dart';
 
 /// 播放统计页面：展示累计播放次数、听歌时长、最常听歌手/歌曲 Top 10。
 class PlaybackStatsPage extends StatefulWidget {
@@ -37,7 +38,7 @@ class _PlaybackStatsPageState extends State<PlaybackStatsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
+        return GlassAlertDialog(
           title: const Text('清空播放统计'),
           content: const Text('确定要清空全部播放统计吗？此操作不可恢复。'),
           actions: [
